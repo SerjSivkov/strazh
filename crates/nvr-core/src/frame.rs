@@ -1,11 +1,12 @@
 //! Frame and geometry primitives.
 //!
-//! Frames are reference counted (`Arc<[u8]>`) so a single decoded frame can be
-//! shared by motion detection, object detection, preview and recording without
-//! copying. The production pipeline replaces the per-frame allocation with a
-//! pool of pre-allocated buffers; see `docs/04-architecture.md`.
+//! Frames are reference counted (`Arc<FrameBuffer>`) so one decoded frame can
+//! be shared by motion, detection, preview and recording without copying. The
+//! buffer comes from a [`FramePool`] and is returned to it when the last
+//! `Arc` is dropped. See `architecture/adr-0006-frame-pool.md`.
 
-use std::sync::Arc;
+use std::fmt;
+use std::sync::{Arc, Condvar, Mutex};
 
 use thiserror::Error;
 
@@ -15,6 +16,8 @@ pub enum FrameError {
     InvalidSize { expected: usize, actual: usize },
     #[error("invalid frame dimensions: {width}x{height}")]
     InvalidDimensions { width: u32, height: u32 },
+    #[error("frame buffer is not available")]
+    BufferUnavailable,
 }
 
 /// Planar and packed pixel formats the pipeline understands.
@@ -105,6 +108,111 @@ impl Rect {
     }
 }
 
+struct PoolInner {
+    free: Mutex<Vec<Vec<u8>>>,
+    available: Condvar,
+    frame_size: usize,
+}
+
+/// Fixed-size buffer pool shared by one capture source.
+#[derive(Clone)]
+pub struct FramePool {
+    inner: Arc<PoolInner>,
+}
+
+impl FramePool {
+    /// Preallocate `capacity` buffers of `frame_size` bytes.
+    pub fn new(frame_size: usize, capacity: usize) -> Self {
+        let mut free = Vec::with_capacity(capacity);
+        for _ in 0..capacity {
+            free.push(vec![0u8; frame_size]);
+        }
+
+        Self {
+            inner: Arc::new(PoolInner {
+                free: Mutex::new(free),
+                available: Condvar::new(),
+                frame_size,
+            }),
+        }
+    }
+
+    /// Take a buffer, blocking while the pool is exhausted.
+    pub fn acquire(&self) -> FrameBuffer {
+        let mut free = self.inner.free.lock().expect("frame pool mutex poisoned");
+
+        loop {
+            if let Some(data) = free.pop() {
+                return FrameBuffer {
+                    inner: Some(Arc::clone(&self.inner)),
+                    data: Some(data),
+                };
+            }
+
+            free = self
+                .inner
+                .available
+                .wait(free)
+                .expect("frame pool mutex poisoned");
+        }
+    }
+
+    pub fn frame_size(&self) -> usize {
+        self.inner.frame_size
+    }
+
+    /// Number of buffers currently available (for metrics/tests).
+    pub fn available(&self) -> usize {
+        self.inner
+            .free
+            .lock()
+            .expect("frame pool mutex poisoned")
+            .len()
+    }
+}
+
+/// A pooled buffer. Returns itself to the pool on drop.
+pub struct FrameBuffer {
+    inner: Option<Arc<PoolInner>>,
+    data: Option<Vec<u8>>,
+}
+
+impl FrameBuffer {
+    pub fn as_slice(&self) -> &[u8] {
+        self.data.as_deref().unwrap_or(&[])
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [u8] {
+        self.data.as_deref_mut().unwrap_or(&mut [])
+    }
+
+    pub fn len(&self) -> usize {
+        self.data.as_ref().map_or(0, Vec::len)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl Drop for FrameBuffer {
+    fn drop(&mut self) {
+        if let (Some(inner), Some(data)) = (self.inner.take(), self.data.take()) {
+            let mut free = inner.free.lock().expect("frame pool mutex poisoned");
+            free.push(data);
+            inner.available.notify_one();
+        }
+    }
+}
+
+impl fmt::Debug for FrameBuffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FrameBuffer")
+            .field("len", &self.len())
+            .finish()
+    }
+}
+
 /// One decoded video frame.
 #[derive(Debug, Clone)]
 pub struct Frame {
@@ -115,11 +223,14 @@ pub struct Frame {
     /// derived from the frame index; the production pipeline uses the decoder
     /// PTS instead.
     pub pts_us: i64,
-    data: Arc<[u8]>,
+    buffer: Arc<FrameBuffer>,
 }
 
 impl Frame {
     /// Build a frame from owned bytes, validating the expected size.
+    ///
+    /// This allocates a non-pooled buffer and is intended for tests and
+    /// utilities. The hot path uses [`Frame::from_pooled`].
     pub fn new(
         width: u32,
         height: u32,
@@ -127,44 +238,30 @@ impl Frame {
         pts_us: i64,
         data: Vec<u8>,
     ) -> Result<Self, FrameError> {
-        if width == 0 || height == 0 {
-            return Err(FrameError::InvalidDimensions { width, height });
-        }
-
-        let expected = format.frame_size(width, height);
-        if data.len() != expected {
-            return Err(FrameError::InvalidSize {
-                expected,
-                actual: data.len(),
-            });
-        }
-
-        Ok(Self {
-            width,
-            height,
-            format,
-            pts_us,
-            data: data.into(),
-        })
+        let buffer = FrameBuffer {
+            inner: None,
+            data: Some(data),
+        };
+        Self::from_pooled(width, height, format, pts_us, buffer)
     }
 
-    /// Build a frame from bytes that are already reference counted.
-    pub fn from_arc(
+    /// Build a frame from a pooled buffer without copying.
+    pub fn from_pooled(
         width: u32,
         height: u32,
         format: PixelFormat,
         pts_us: i64,
-        data: Arc<[u8]>,
+        buffer: FrameBuffer,
     ) -> Result<Self, FrameError> {
         if width == 0 || height == 0 {
             return Err(FrameError::InvalidDimensions { width, height });
         }
 
         let expected = format.frame_size(width, height);
-        if data.len() != expected {
+        if buffer.len() != expected {
             return Err(FrameError::InvalidSize {
                 expected,
-                actual: data.len(),
+                actual: buffer.len(),
             });
         }
 
@@ -173,31 +270,27 @@ impl Frame {
             height,
             format,
             pts_us,
-            data,
+            buffer: Arc::new(buffer),
         })
     }
 
     pub fn data(&self) -> &[u8] {
-        &self.data
+        self.buffer.as_slice()
     }
 
     /// Luma plane (Y). For YUV420p this is the first `width * height` bytes.
     pub fn luma(&self) -> &[u8] {
-        &self.data[..self.format.luma_size(self.width, self.height)]
+        &self.buffer.as_slice()[..self.format.luma_size(self.width, self.height)]
     }
 
     /// Chroma planes. Only meaningful for planar formats.
     pub fn chroma(&self) -> &[u8] {
         let luma = self.format.luma_size(self.width, self.height);
-        &self.data[luma..]
+        &self.buffer.as_slice()[luma..]
     }
 
     pub fn frame_size(&self) -> usize {
-        self.data.len()
-    }
-
-    pub fn into_arc(self) -> Arc<[u8]> {
-        self.data
+        self.buffer.len()
     }
 }
 
@@ -218,6 +311,30 @@ mod tests {
     fn frame_rejects_wrong_size() {
         let err = Frame::new(4, 4, PixelFormat::Yuv420p, 0, vec![0; 10]).unwrap_err();
         assert!(matches!(err, FrameError::InvalidSize { .. }));
+    }
+
+    #[test]
+    fn pool_reuses_buffers() {
+        let pool = FramePool::new(16, 1);
+        assert_eq!(pool.available(), 1);
+
+        let buffer = pool.acquire();
+        assert_eq!(pool.available(), 0);
+        assert_eq!(buffer.len(), 16);
+
+        drop(buffer);
+        assert_eq!(pool.available(), 1);
+    }
+
+    #[test]
+    fn frame_from_pool_returns_buffer_on_drop() {
+        let pool = FramePool::new(4 * 4 * 3 / 2, 1);
+        let buffer = pool.acquire();
+        let frame = Frame::from_pooled(4, 4, PixelFormat::Yuv420p, 0, buffer).unwrap();
+        assert_eq!(pool.available(), 0);
+
+        drop(frame);
+        assert_eq!(pool.available(), 1);
     }
 
     #[test]

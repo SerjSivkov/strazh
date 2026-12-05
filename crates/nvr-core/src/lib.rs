@@ -11,4 +11,4 @@ pub use config::{
     ArgList, CameraConfig, CameraRole, ConfigError, DetectConfig, FfmpegConfig, FfmpegInput,
     MaskEntry, MotionConfig, NvrConfig, ObjectsConfig, RecordConfig, RecordMode,
 };
-pub use frame::{Frame, FrameError, PixelFormat, Rect};
+pub use frame::{Frame, FrameBuffer, FrameError, FramePool, PixelFormat, Rect};
