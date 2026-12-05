@@ -13,6 +13,10 @@ path = "src/main.rs"
 name = "nvr-core"
 path = "src/bin/nvr-core.rs"
 
+[features]
+default = []
+ort-dynamic = ["nvr-detect/ort-dynamic"]
+
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }

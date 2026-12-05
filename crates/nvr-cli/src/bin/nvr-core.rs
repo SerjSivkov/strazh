@@ -12,6 +12,8 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, RecordOutput};
 use nvr_core::{CameraConfig, NvrConfig};
+#[cfg(feature = "ort-dynamic")]
+use nvr_detect::OrtDetector;
 use nvr_detect::{
     detection_to_rect, get_cluster_candidates, get_cluster_region, get_min_region_size,
     is_object_filtered, prepare_tensor, reduce_detections, DType, Detector, InputSpec, Layout,
@@ -25,6 +27,7 @@ static STOP: AtomicBool = AtomicBool::new(false);
 enum DetectorArg {
     None,
     Onnx,
+    Ort,
 }
 
 #[derive(Parser, Debug)]
@@ -81,9 +84,14 @@ enum Command {
         #[arg(long, value_enum, default_value_t = DetectorArg::None)]
         detector: DetectorArg,
 
-        /// ONNX model path (required with `--detector onnx`).
+        /// ONNX model path (required with `--detector onnx` or `ort`).
         #[arg(long)]
         model: Option<String>,
+
+        /// Shared ONNX Runtime library for `--detector ort`
+        /// (e.g. `sherpa_onnx/lib/libonnxruntime.so`).
+        #[arg(long)]
+        onnx_lib: Option<String>,
 
         /// Detector confidence threshold.
         #[arg(long, default_value_t = 0.25)]
@@ -118,6 +126,7 @@ fn main() -> Result<()> {
             stall_timeout,
             detector,
             model,
+            onnx_lib,
             confidence,
             max_regions,
         } => {
@@ -126,6 +135,14 @@ fn main() -> Result<()> {
                 DetectorArg::Onnx => DetectorOptions::Onnx {
                     model: PathBuf::from(
                         model.context("--model is required with --detector onnx")?,
+                    ),
+                    confidence,
+                    max_regions,
+                },
+                DetectorArg::Ort => DetectorOptions::Ort {
+                    model: PathBuf::from(model.context("--model is required with --detector ort")?),
+                    lib: PathBuf::from(
+                        onnx_lib.context("--onnx-lib is required with --detector ort")?,
                     ),
                     confidence,
                     max_regions,
@@ -210,6 +227,12 @@ enum DetectorOptions {
         confidence: f32,
         max_regions: usize,
     },
+    Ort {
+        model: PathBuf,
+        lib: PathBuf,
+        confidence: f32,
+        max_regions: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -238,6 +261,22 @@ fn coco_labels() -> Vec<String> {
         labels.push(format!("class_{index}"));
     }
     labels
+}
+
+fn shared_detector(
+    detector: Box<dyn Detector>,
+    spec: InputSpec,
+    labels: Vec<String>,
+    max_regions: usize,
+) -> Arc<DetectorShared> {
+    Arc::new(DetectorShared {
+        detector: Mutex::new(detector),
+        spec,
+        labels,
+        min_region: get_min_region_size(spec.width, spec.height),
+        max_regions,
+        nms: NmsConfig::default(),
+    })
 }
 
 fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>) -> Result<()> {
@@ -274,17 +313,62 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                 model = %model.display(),
                 confidence,
                 max_regions,
-                "ONNX detector loaded"
+                "ONNX detector loaded (tract)"
             );
 
-            Some(Arc::new(DetectorShared {
-                detector: Mutex::new(Box::new(onnx)),
-                spec,
-                labels,
-                min_region: get_min_region_size(spec.width, spec.height),
-                max_regions: *max_regions,
-                nms: NmsConfig::default(),
-            }))
+            Some(shared_detector(Box::new(onnx), spec, labels, *max_regions))
+        }
+        DetectorOptions::Ort {
+            model,
+            lib,
+            confidence,
+            max_regions,
+        } => {
+            #[cfg(feature = "ort-dynamic")]
+            {
+                let spec = InputSpec {
+                    width: 640,
+                    height: 640,
+                    layout: Layout::Nchw,
+                    pixel_format: ModelPixelFormat::Rgb,
+                    dtype: DType::F32Normalized,
+                };
+                let labels = coco_labels();
+                let ort = OrtDetector::new(
+                    model,
+                    lib,
+                    spec,
+                    labels.clone(),
+                    *confidence,
+                    OutputFormat::Yolo { class_count: 80 },
+                )
+                .with_context(|| {
+                    format!(
+                        "failed to load ONNX Runtime {} / model {}",
+                        lib.display(),
+                        model.display()
+                    )
+                })?;
+
+                tracing::info!(
+                    model = %model.display(),
+                    lib = %lib.display(),
+                    confidence,
+                    max_regions,
+                    "ONNX detector loaded (ort load-dynamic)"
+                );
+
+                Some(shared_detector(Box::new(ort), spec, labels, *max_regions))
+            }
+
+            #[cfg(not(feature = "ort-dynamic"))]
+            {
+                let _ = (model, lib, confidence, max_regions);
+                anyhow::bail!(
+                    "nvr-core was built without the ort-dynamic feature; \
+                     rebuild with `--features ort-dynamic`"
+                );
+            }
         }
     };
 
