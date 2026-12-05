@@ -25,6 +25,7 @@ libc = { workspace = true }
 nvr-capture = { path = "../nvr-capture" }
 nvr-core = { path = "../nvr-core" }
 nvr-detect = { path = "../nvr-detect" }
+nvr-events = { path = "../nvr-events" }
 nvr-motion = { path = "../nvr-motion" }
 nvr-track = { path = "../nvr-track" }
 tracing = { workspace = true }

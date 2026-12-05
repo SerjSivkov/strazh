@@ -1,0 +1,10 @@
+[package]
+name = "nvr-events"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+nvr-core = { path = "../nvr-core" }
+nvr-track = { path = "../nvr-track" }

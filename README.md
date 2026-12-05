@@ -105,6 +105,7 @@ docs/
   25-openvino.md           OpenVINO SSD 300 backend
   26-tracker.md            IOU-трекер (M5.1)
   27-zones.md              зоны, inertia, loitering (M5.2)
+  28-events.md             жизненный цикл событий (M5.3)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

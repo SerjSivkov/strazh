@@ -719,6 +719,7 @@ dependencies = [
  "nvr-capture",
  "nvr-core",
  "nvr-detect",
+ "nvr-events",
  "nvr-motion",
  "nvr-track",
  "tracing",
@@ -743,6 +744,14 @@ dependencies = [
  "ort",
  "thiserror",
  "tract-onnx",
+]
+
+[[package]]
+name = "nvr-events"
+version = "0.1.0"
+dependencies = [
+ "nvr-core",
+ "nvr-track",
 ]
 
 [[package]]

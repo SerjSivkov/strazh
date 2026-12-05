@@ -21,6 +21,7 @@ use nvr_detect::{
     is_object_filtered, prepare_tensor, reduce_detections, DType, Detector, InputSpec, Layout,
     ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat, ScoredDetection,
 };
+use nvr_events::{EventChangeKind, EventConfig, EventManager};
 use nvr_motion::MotionDetector;
 use nvr_track::{TrackConfig, Tracker, ZoneTracker};
 
@@ -714,6 +715,8 @@ fn run_camera_once(
     let mut stationary_total = 0u64;
     let mut zone_entries_total = 0u64;
     let mut loitering_total = 0u64;
+    let mut events_started_total = 0u64;
+    let mut events_ended_total = 0u64;
     let mut motion_avg = 0.0f64;
     let mut tracker = Tracker::new(TrackConfig::default());
     let mut zone_tracker = ZoneTracker::from_config(
@@ -721,6 +724,12 @@ fn run_camera_once(
         camera.detect.width,
         camera.detect.height,
         camera.detect.fps,
+    );
+    let mut event_manager = EventManager::new(
+        EventConfig::default(),
+        camera.name.clone(),
+        camera.detect.width,
+        camera.detect.height,
     );
 
     while !STOP.load(Ordering::Relaxed) {
@@ -742,7 +751,8 @@ fn run_camera_once(
                 let detections = detect_frame(&frame, &result.boxes, detector, &filters);
                 detections_total += detections.len() as u64;
 
-                let tracks = tracker.update(unix_time(), detections);
+                let frame_time = unix_time();
+                let tracks = tracker.update(frame_time, detections);
                 tracks_total += tracks.len() as u64;
                 stationary_total += tracks
                     .iter()
@@ -758,6 +768,32 @@ fn run_camera_once(
                     .iter()
                     .filter(|update| !update.loitering_zones.is_empty())
                     .count() as u64;
+
+                let event_changes = event_manager.update(frame_time, &tracks, &zone_updates);
+                for change in &event_changes {
+                    match change.kind {
+                        EventChangeKind::Started => {
+                            events_started_total += 1;
+                            tracing::info!(
+                                camera = %camera.name,
+                                event_id = %change.event.id,
+                                label = %change.event.label,
+                                zones = ?change.event.zones,
+                                "event started"
+                            );
+                        }
+                        EventChangeKind::Ended => {
+                            events_ended_total += 1;
+                            tracing::info!(
+                                camera = %camera.name,
+                                event_id = %change.event.id,
+                                label = %change.event.label,
+                                "event ended"
+                            );
+                        }
+                        EventChangeKind::Updated => {}
+                    }
+                }
             }
         }
 
@@ -774,6 +810,9 @@ fn run_camera_once(
                 stationary_total,
                 zone_entries_total,
                 loitering_total,
+                events_started_total,
+                events_ended_total,
+                active_events = event_manager.active().count(),
                 calibrating = result.calibrating,
                 "stats"
             );
