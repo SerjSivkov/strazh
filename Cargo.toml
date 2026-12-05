@@ -8,6 +8,7 @@ members = [
     "crates/nvr-track",
     "crates/nvr-events",
     "crates/nvr-record",
+    "crates/nvr-api",
     "crates/nvr-cli",
 ]
 

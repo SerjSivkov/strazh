@@ -22,6 +22,7 @@ openvino = ["nvr-detect/openvino"]
 anyhow = { workspace = true }
 clap = { workspace = true }
 libc = { workspace = true }
+nvr-api = { path = "../nvr-api" }
 nvr-capture = { path = "../nvr-capture" }
 nvr-core = { path = "../nvr-core" }
 nvr-detect = { path = "../nvr-detect" }

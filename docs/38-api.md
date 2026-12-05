@@ -1,0 +1,94 @@
+# 38. HTTP API (M7.1)
+
+Axum-сервер с первыми маршрутами, совместимыми с Frigate.
+
+## Запуск
+
+Только API:
+
+```bash
+nvr-core serve --config /opt/nvr/config.yml --addr 0.0.0.0:5000
+```
+
+Вместе с захватом/детекцией:
+
+```bash
+nvr-core run --config /opt/nvr/config.yml \
+  --api-addr 127.0.0.1:5000 \
+  --record-dir /tmp/nvr-cache \
+  --recordings-dir /media/frigate/recordings
+```
+
+Сервер поднимается в отдельном потоке со своим tokio-runtime; `Stats`
+разделяется с потоками камер через `Arc`.
+
+## Маршруты
+
+| Маршрут | Ответ |
+| --- | --- |
+| `GET /api/version` | `{"service":"nvr-core","version":"0.1.0"}` |
+| `GET /api/config` | исходный YAML, `text/yaml; charset=utf-8` |
+| `GET /api/stats` | счётчики по камерам + uptime |
+
+`/api/stats`:
+
+```json
+{
+  "service": "nvr-core",
+  "version": "0.1.0",
+  "uptime_seconds": 123.4,
+  "cameras": {
+    "gcom_00000040": {
+      "frames": 640,
+      "detections": 12,
+      "tracks": 9,
+      "events": 2,
+      "snapshots": 2,
+      "preview_frames": 64,
+      "last_frame_time": 1764890000.0
+    }
+  }
+}
+```
+
+Счётчики обновляются в hot-path без блокировок на кадр: один `Mutex` на
+камеру-мапу, критическая секция — несколько инкрементов.
+
+## Устройство
+
+`crates/nvr-api`:
+
+```rust
+ApiState {
+    config: Arc<NvrConfig>,
+    config_yaml: Arc<String>,
+    stats: Arc<Stats>,
+    db_path: Option<PathBuf>,
+    preview_dir: Option<PathBuf>,
+    snapshot_dir: Option<PathBuf>,
+}
+
+router(state) -> Router
+serve(state, SocketAddr).await
+serve_blocking(state, SocketAddr)
+```
+
+`ApiState` уже содержит пути к БД, preview и snapshots — следующие пункты
+M7.2–M7.6 добавляют маршруты без изменения CLI.
+
+## Тесты
+
+4 теста через `tower::ServiceExt::oneshot` (без сети): version, config
+(заголовок и тело), stats (счётчики), 404.
+
+## Ограничения
+
+- Нет auth (Frigate `auth.enabled`), TLS и CORS.
+- `/api/stats` — упрощённая схема, не полный Frigate (`cpu_usages`,
+  `service`, `detectors`).
+- `run` не перезапускает API-поток при ошибке bind — ошибка только в логе.
+
+## Ссылки
+
+- `crates/nvr-api/src/lib.rs`.
+- `docs/06-api-compat.md`.

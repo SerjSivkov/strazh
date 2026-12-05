@@ -77,6 +77,8 @@ crates/
   nvr-capture/   FFmpeg → rawvideo yuv420p → Frame
   nvr-motion/    motion detection: downscale → blur → diff → threshold →
                  dilate → connected components → boxes
+  nvr-record/    сегменты, SQLite-индекс, retention, VOD, preview
+  nvr-api/       axum: version/config/stats
   nvr-cli/       nvr-bench
 docs/
   01-frigate-analysis.md   как устроен Frigate и где проходит поток кадров  02-cpu-hotspots.md       куда уходит CPU в вашей инсталляции + быстрые победы
@@ -115,6 +117,7 @@ docs/
   35-retention.md          retention и disk guard (M6.3)
   36-vod.md                VOD, clip.mp4 и HLS (M6.4)
   37-preview.md            preview-кадры 1 fps (M6.5)
+  38-api.md                HTTP API: version/config/stats (M7.1)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

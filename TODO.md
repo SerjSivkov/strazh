@@ -141,7 +141,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 ## M7. API
 
-- [ ] **M7.1** axum: `/api/version`, `/api/config`, `/api/stats`.
+- [x] **M7.1** axum: `/api/version`, `/api/config`, `/api/stats`
+      (`crates/nvr-api`, `nvr-core serve`, `--api-addr`, `docs/38`).
 - [ ] **M7.2** `/api/{cam}/recordings/summary`.
 - [ ] **M7.3** `/api/{cam}/recordings/{ts}/snapshot.jpg`.
 - [ ] **M7.4** `/api/preview/{cam}/start/{s}/end/{e}/frames`.

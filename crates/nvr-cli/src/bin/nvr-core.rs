@@ -3,6 +3,7 @@
 //! M2 scope: config-driven capture + motion + optional segment recording with
 //! a per-camera supervisor. Object detection, tracking and the API come later.
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
+use nvr_api::{ApiState, Stats};
 use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, RecordOutput};
 use nvr_core::{CameraConfig, NvrConfig, Rect};
 #[cfg(feature = "openvino")]
@@ -147,6 +149,33 @@ enum Command {
         /// Maximum detector regions per frame.
         #[arg(long, default_value_t = 4)]
         max_regions: usize,
+
+        /// Serve the HTTP API while running (e.g. `127.0.0.1:5000`).
+        #[arg(long)]
+        api_addr: Option<String>,
+    },
+
+    /// Serve only the HTTP API (version, config, stats).
+    Serve {
+        /// Path to a Frigate-compatible YAML config.
+        #[arg(long, short)]
+        config: String,
+
+        /// Listen address.
+        #[arg(long, default_value = "0.0.0.0:5000")]
+        addr: String,
+
+        /// SQLite recordings index.
+        #[arg(long)]
+        db_path: Option<String>,
+
+        /// Preview frames directory.
+        #[arg(long)]
+        preview_dir: Option<String>,
+
+        /// Event snapshots directory.
+        #[arg(long)]
+        snapshot_dir: Option<String>,
     },
 
     /// Export a time range from indexed recordings into one MP4.
@@ -219,6 +248,7 @@ fn main() -> Result<()> {
             openvino_device,
             confidence,
             max_regions,
+            api_addr,
         } => {
             let detector = match detector {
                 DetectorArg::None => DetectorOptions::None,
@@ -262,6 +292,8 @@ fn main() -> Result<()> {
                     snapshot_dir: snapshot_dir.map(PathBuf::from),
                     preview_dir: preview_dir.map(PathBuf::from),
                     preview_fps,
+                    api_addr,
+                    stats: Arc::new(Stats::new()),
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
                     stall_timeout: Duration::from_secs(stall_timeout.max(1)),
                     detector,
@@ -269,6 +301,13 @@ fn main() -> Result<()> {
                 cameras,
             )
         }
+        Command::Serve {
+            config,
+            addr,
+            db_path,
+            preview_dir,
+            snapshot_dir,
+        } => serve_api(&config, &addr, db_path, preview_dir, snapshot_dir),
         Command::Clip {
             db,
             camera,
@@ -325,6 +364,30 @@ fn export_clip_command(
         output.display(),
         segments.len()
     );
+    Ok(())
+}
+
+fn serve_api(
+    config_path: &str,
+    addr: &str,
+    db_path: Option<String>,
+    preview_dir: Option<String>,
+    snapshot_dir: Option<String>,
+) -> Result<()> {
+    let yaml = std::fs::read_to_string(config_path)
+        .with_context(|| format!("failed to read config {config_path}"))?;
+    let config = NvrConfig::from_yaml_str(&yaml)?;
+
+    let mut state = ApiState::new(config, yaml);
+    state.db_path = db_path.map(PathBuf::from);
+    state.preview_dir = preview_dir.map(PathBuf::from);
+    state.snapshot_dir = snapshot_dir.map(PathBuf::from);
+
+    let addr: SocketAddr = addr
+        .parse()
+        .with_context(|| format!("invalid listen address {addr}"))?;
+
+    nvr_api::serve_blocking(state, addr)?;
     Ok(())
 }
 
@@ -416,6 +479,8 @@ struct RunOptions {
     snapshot_dir: Option<PathBuf>,
     preview_dir: Option<PathBuf>,
     preview_fps: f32,
+    api_addr: Option<String>,
+    stats: Arc<Stats>,
     stats_interval: Duration,
     stall_timeout: Duration,
     detector: DetectorOptions,
@@ -472,6 +537,25 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         NvrConfig::load(config_path)
             .with_context(|| format!("failed to load config {config_path}"))?,
     );
+
+    if let Some(addr) = &options.api_addr {
+        let yaml = std::fs::read_to_string(config_path).unwrap_or_default();
+        let mut state = ApiState::new((*config).clone(), yaml);
+        state.stats = Arc::clone(&options.stats);
+        state.db_path = options.db_path.clone();
+        state.preview_dir = options.preview_dir.clone();
+        state.snapshot_dir = options.snapshot_dir.clone();
+
+        let addr: SocketAddr = addr
+            .parse()
+            .with_context(|| format!("invalid --api-addr {addr}"))?;
+
+        std::thread::spawn(move || {
+            if let Err(error) = nvr_api::serve_blocking(state, addr) {
+                tracing::error!(error = %error, "api server stopped");
+            }
+        });
+    }
 
     let detector = match &options.detector {
         DetectorOptions::None => None,
@@ -986,20 +1070,21 @@ fn run_camera_once(
         boxes_total += result.boxes.len() as u64;
 
         let frame_time = unix_time();
+        options.stats.frame(&camera.name, frame_time);
 
         if let Some(writer) = preview_writer.as_mut() {
             if writer.is_due(frame_time) {
                 let region = Rect::new(0, 0, frame.width, frame.height);
                 match crop_yuv_to_rgb(&frame, region) {
                     Ok((rgb, width, height)) => {
-                        if let Err(error) =
-                            writer.maybe_write(frame_time, &rgb, width as u32, height as u32)
-                        {
-                            tracing::warn!(
+                        match writer.maybe_write(frame_time, &rgb, width as u32, height as u32) {
+                            Ok(Some(_)) => options.stats.preview_frame(&camera.name),
+                            Ok(None) => {}
+                            Err(error) => tracing::warn!(
                                 camera = %camera.name,
                                 error = %error,
                                 "failed to write preview frame"
-                            );
+                            ),
                         }
                     }
                     Err(error) => tracing::warn!(
@@ -1034,9 +1119,11 @@ fn run_camera_once(
             if let Some(detector) = detector {
                 let detections = detect_frame(&frame, &result.boxes, detector, &filters);
                 detections_total += detections.len() as u64;
+                options.stats.add_detections(&camera.name, detections.len());
 
                 let tracks = tracker.update(frame_time, detections);
                 tracks_total += tracks.len() as u64;
+                options.stats.add_tracks(&camera.name, tracks.len());
                 stationary_total += tracks
                     .iter()
                     .filter(|track| track.is_stationary(tracker.config().stationary_threshold))
@@ -1061,6 +1148,7 @@ fn run_camera_once(
                     match change.kind {
                         EventChangeKind::Started => {
                             events_started_total += 1;
+                            options.stats.event_started(&camera.name);
                             tracing::info!(
                                 camera = %camera.name,
                                 event_id = %change.event.id,
@@ -1079,6 +1167,7 @@ fn run_camera_once(
                                 ) {
                                     Ok(path) => {
                                         snapshots_total += 1;
+                                        options.stats.snapshot(&camera.name);
                                         event_manager.mark_snapshot(
                                             &change.event.id,
                                             path.display().to_string(),
