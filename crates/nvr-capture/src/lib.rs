@@ -25,6 +25,9 @@ pub struct CaptureConfig {
     /// Frames per second written to the pipe. The decoder still sees every
     /// input frame unless `input_args` contains `-skip_frame`.
     pub fps: u32,
+    /// FFmpeg binary. Frigate's container keeps it at
+    /// `/usr/lib/ffmpeg/8.0/bin/ffmpeg` instead of `$PATH`.
+    pub ffmpeg_path: String,
     /// Optional FFmpeg hwaccel name: `videotoolbox`, `vaapi`, `cuda`, `qsv`, ...
     pub hwaccel: Option<String>,
     /// Extra input arguments placed before `-i` (e.g. HLS reconnect flags).
@@ -40,6 +43,7 @@ impl Default for CaptureConfig {
             width: 1280,
             height: 720,
             fps: 5,
+            ffmpeg_path: "ffmpeg".to_string(),
             hwaccel: None,
             input_args: Vec::new(),
             loop_input: false,
@@ -65,7 +69,7 @@ impl FfmpegSource {
             anyhow::bail!("capture input is empty");
         }
 
-        let mut cmd = Command::new("ffmpeg");
+        let mut cmd = Command::new(&cfg.ffmpeg_path);
         cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
 
         if cfg.loop_input {

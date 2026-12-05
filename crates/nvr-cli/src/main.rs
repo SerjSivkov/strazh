@@ -62,6 +62,10 @@ struct Args {
     #[arg(long)]
     hwaccel: Option<String>,
 
+    /// FFmpeg binary. Frigate's container keeps it outside `$PATH`.
+    #[arg(long, default_value = "ffmpeg")]
+    ffmpeg: String,
+
     /// Extra FFmpeg input arguments, e.g. `-skip_frame nokey` for motion-only
     /// cameras. Repeat the flag for multiple arguments.
     #[arg(long = "input-arg")]
@@ -110,18 +114,20 @@ fn bench(args: &Args) -> Result<()> {
         width: args.width,
         height: args.height,
         fps: args.fps,
+        ffmpeg_path: args.ffmpeg.clone(),
         hwaccel: args.hwaccel.clone(),
         input_args: args.input_args.clone(),
         loop_input,
     };
 
     let mut source = FfmpegSource::spawn(&capture)?;
-    tracing::info!(ffmpeg_pid = source.pid(), "ffmpeg started");
+    let ffmpeg_pid = source.pid();
+    tracing::info!(ffmpeg_pid, "ffmpeg started");
 
     let mut detector = MotionDetector::new(args.width, args.height, motion_config(args));
 
     let started = Instant::now();
-    let cpu_before = cpu_times();
+    let cpu_before = cpu_times_self();
 
     let mut decode_ms = Vec::new();
     let mut motion_ms = Vec::new();
@@ -147,9 +153,13 @@ fn bench(args: &Args) -> Result<()> {
     }
 
     let wall = started.elapsed().as_secs_f64();
-    let (user, sys) = cpu_times();
+    let (user, sys) = cpu_times_self();
     let cpu_user = (user - cpu_before.0).max(0.0);
     let cpu_sys = (sys - cpu_before.1).max(0.0);
+
+    // Drop kills and reaps ffmpeg; RUSAGE_CHILDREN then accounts for its CPU.
+    drop(source);
+    let (child_user, child_sys) = cpu_times_children();
 
     let decode = summarize(decode_ms);
     let motion = summarize(motion_ms);
@@ -166,9 +176,13 @@ fn bench(args: &Args) -> Result<()> {
                 "\"decode_ms\":{{\"avg\":{:.3},\"p50\":{:.3},\"p95\":{:.3},\"max\":{:.3}}},",
                 "\"motion_ms\":{{\"avg\":{:.3},\"p50\":{:.3},\"p95\":{:.3},\"max\":{:.3}}},",
                 "\"boxes\":{{\"avg\":{:.2},\"max\":{:.0},\"total\":{}}},",
+                "\"ffmpeg_pid\":{},",
                 "\"cpu_user_s\":{:.3},",
                 "\"cpu_sys_s\":{:.3},",
-                "\"cpu_pct_one_core\":{:.1}",
+                "\"cpu_children_user_s\":{:.3},",
+                "\"cpu_children_sys_s\":{:.3},",
+                "\"cpu_pct_one_core\":{:.1},",
+                "\"cpu_total_pct_one_core\":{:.1}",
                 "}}"
             ),
             input.replace('"', "\\\""),
@@ -190,10 +204,18 @@ fn bench(args: &Args) -> Result<()> {
             boxes.avg,
             boxes.max,
             total_boxes,
+            ffmpeg_pid,
             cpu_user,
             cpu_sys,
+            child_user,
+            child_sys,
             if wall > 0.0 {
                 (cpu_user + cpu_sys) / wall * 100.0
+            } else {
+                0.0
+            },
+            if wall > 0.0 {
+                (cpu_user + cpu_sys + child_user + child_sys) / wall * 100.0
             } else {
                 0.0
             }
@@ -250,11 +272,30 @@ fn bench(args: &Args) -> Result<()> {
             0.0
         }
     );
+    println!(
+        "cpu (ffmpeg): user {:.3} s + sys {:.3} s = {:.3} s ({:.1}% of one core)",
+        child_user,
+        child_sys,
+        child_user + child_sys,
+        if wall > 0.0 {
+            (child_user + child_sys) / wall * 100.0
+        } else {
+            0.0
+        }
+    );
+    println!(
+        "cpu (total):  {:.3} s ({:.1}% of one core)",
+        cpu_user + cpu_sys + child_user + child_sys,
+        if wall > 0.0 {
+            (cpu_user + cpu_sys + child_user + child_sys) / wall * 100.0
+        } else {
+            0.0
+        }
+    );
     println!();
     println!(
-        "note: ffmpeg runs as a child process; its CPU is not included above. \
-         Use `pidstat -p {} 1` or `/usr/bin/time -v` for the full pipeline.",
-        source.pid()
+        "note: ffmpeg pid was {ffmpeg_pid}; its CPU is included above via \
+         RUSAGE_CHILDREN after the child is reaped."
     );
 
     Ok(())
@@ -360,11 +401,21 @@ fn summarize(mut values: Vec<f64>) -> Summary {
 }
 
 #[cfg(unix)]
-fn cpu_times() -> (f64, f64) {
+fn cpu_times_self() -> (f64, f64) {
+    read_rusage(libc::RUSAGE_SELF)
+}
+
+#[cfg(unix)]
+fn cpu_times_children() -> (f64, f64) {
+    read_rusage(libc::RUSAGE_CHILDREN)
+}
+
+#[cfg(unix)]
+fn read_rusage(who: libc::c_int) -> (f64, f64) {
     // SAFETY: `getrusage` fills a zeroed `rusage`; the return value is checked.
     unsafe {
         let mut usage: libc::rusage = std::mem::zeroed();
-        if libc::getrusage(libc::RUSAGE_SELF, &mut usage) == 0 {
+        if libc::getrusage(who, &mut usage) == 0 {
             let user = usage.ru_utime.tv_sec as f64 + usage.ru_utime.tv_usec as f64 / 1_000_000.0;
             let sys = usage.ru_stime.tv_sec as f64 + usage.ru_stime.tv_usec as f64 / 1_000_000.0;
             return (user, sys);
@@ -375,6 +426,11 @@ fn cpu_times() -> (f64, f64) {
 }
 
 #[cfg(not(unix))]
-fn cpu_times() -> (f64, f64) {
+fn cpu_times_self() -> (f64, f64) {
+    (0.0, 0.0)
+}
+
+#[cfg(not(unix))]
+fn cpu_times_children() -> (f64, f64) {
     (0.0, 0.0)
 }
