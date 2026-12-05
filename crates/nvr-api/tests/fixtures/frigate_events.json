@@ -1,0 +1,26 @@
+[
+  {
+    "id": "1764890000.123456-abcdef",
+    "camera": "gcom_00000040",
+    "label": "person",
+    "sub_label": null,
+    "start_time": 1764890000.123,
+    "end_time": 1764890010.123,
+    "false_positive": false,
+    "zones": ["yard"],
+    "thumbnail": "/api/events/1764890000.123456-abcdef/thumbnail.jpg",
+    "has_clip": true,
+    "has_snapshot": true,
+    "retain_indefinitely": false,
+    "plus_id": null,
+    "model_hash": null,
+    "detector_type": "cpu",
+    "model_type": "ssd",
+    "data": {
+      "box": [0.1, 0.2, 0.3, 0.4],
+      "region": [0.0, 0.1, 0.5, 0.6],
+      "score": 0.88,
+      "top_score": 0.91
+    }
+  }
+]

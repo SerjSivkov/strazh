@@ -1,0 +1,17 @@
+{
+  "cameras": {
+    "gcom_00000040": {
+      "camera_fps": 5.0,
+      "process_fps": 3.1,
+      "detection_fps": 0.8,
+      "detection_enabled": true,
+      "pid": 123,
+      "audio_dBFS": 0,
+      "audio_rms": 0
+    }
+  },
+  "cpu_usages": {},
+  "detectors": {},
+  "service": {},
+  "bandwidth_usages": []
+}

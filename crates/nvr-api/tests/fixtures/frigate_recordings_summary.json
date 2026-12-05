@@ -1,0 +1,21 @@
+[
+  {
+    "day": "2026-12-05",
+    "hours": [
+      {
+        "hour": "03",
+        "duration": 3600,
+        "events": 2,
+        "motion": 120,
+        "objects": 30
+      },
+      {
+        "hour": "04",
+        "duration": 1800,
+        "events": 0,
+        "motion": 10,
+        "objects": 0
+      }
+    ]
+  }
+]
