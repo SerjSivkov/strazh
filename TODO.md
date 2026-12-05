@@ -101,8 +101,10 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (`crates/nvr-detect/src/nms.rs`, 7 тестов, `docs/20`).
 - [ ] **M4.7** Sidecar-протокол для Coral/Hailo/DeepX (Unix socket + SHM).
 - [~] **M4.8** Сравнение CPU/качества с CPU-детектором Frigate.
-      Интеграция ONNX в runner готова (`docs/22`), локальный тест пройден;
-      замер на сервере — следующий шаг.
+      Пайплайн интегрирован (`docs/22`), но серверный замер показал:
+      tract-onnx YOLOv8n 640 — **0.36 fps**, не успевает за 5 fps.
+      Нужен быстрый бэкенд: `ort` shared / TFLite C / модель 320. До этого
+      4 приоритетные камеры остаются на Frigate.
 
 ## M5. Tracking / events
 

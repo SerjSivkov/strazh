@@ -97,6 +97,52 @@ DETECTOR=onnx MAX_REGIONS=2 DURATION=30 \
   CPU-детектора. Это нужно измерить (M4.8) и, возможно, перейти на
   320×320 модель, батчинг, `ort` с shared-библиотекой или sidecar.
 
+## Серверный замер (2026-12-05)
+
+Сборка на сервере (`nice -n 19`, 2 job): **11m 36s**, бинарник 26 МБ.
+Запуск: камера 34, 20 с, YOLOv8n 640×640, `max_regions=2`.
+
+```
+ONNX detector loaded model=/tmp/yolov8n.onnx confidence=0.25 max_regions=2
+stats camera=gcom_00000034 frames=4  fps=0.56 motion_ms=4.00 boxes_total=14
+      detections_total=0 calibrating=true
+stats camera=gcom_00000034 frames=6  fps=0.36 motion_ms=4.72 boxes_total=41
+      detections_total=0 calibrating=true
+cpu summary wall_s=21.28 cpu_self_s=4.14 cpu_children_s=0.97
+            cpu_total_s=5.12 cpu_pct_one_core=24.05
+```
+
+Вывод: **`tract-onnx` не успевает** — 0.36 fps вместо 5 fps. Даже с учётом
+загруженного хоста (load ~27) это ~0.85 с CPU на кадр. Причины:
+
+- YOLOv8n 640×640 на pure-Rust tract, один поток;
+- до 2 регионов на кадр;
+- сервер слабее Mac и перегружен.
+
+Frigate на тех же камерах использует TFLite SSD 320×320 и укладывается в
+58.9% CPU на 4 камеры × 5 fps. Tract-путь в текущем виде для real-time
+непригоден.
+
+### Что это значит
+
+- Пайплайн (регионы → tensor → детектор → NMS) работает и протестирован.
+- Блокер — **скорость бэкенда**, а не архитектура.
+- 4 приоритетные камеры пока нельзя переводить на nvr-core; 9 motion-only
+  камер можно (keyframe, без детекции, 5.24×).
+
+### Варианты ускорения
+
+1. **`ort` + shared ONNX Runtime** (`load-dynamic`): в контейнере Frigate
+   есть `sherpa_onnx/lib/libonnxruntime.so` (1.18) и Python onnxruntime
+   1.18.1. Нужна совместимая версия с `ort` (1.20/1.31) или адаптация
+   старого `ort`; зато инференс в 3–10 раз быстрее tract.
+2. **TFLite C API + SSD 320×320**: лёгкая модель, но в контейнере нет
+   `libtensorflowlite_c.so`; нужно скачать библиотеку.
+3. **Модель 320×320 ONNX**: tract станет ~4× быстрее, но всё равно может
+   не хватить для 5 fps × 4 камеры.
+4. **Python sidecar** с onnxruntime 1.18.1 (M4.7): быстро и без новых
+   библиотек, но это не Rust-only; временный мост.
+
 ## Ограничения
 
 - Нет трекинга/событий — M5.
