@@ -120,6 +120,10 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (`crates/nvr-events/src/snapshot.rs`, `--snapshot-dir`, `docs/29`).
 - [x] **M5.5** MQTT: `frigate/events`, `frigate/<cam>/<label>`,
       `frigate/available` (`crates/nvr-events/src/mqtt.rs`, `docs/30`).
+- [x] **M5.6** End-to-end на реальном person-клипе: 8 детекций, 4 события,
+      4 снапшота, CPU 85.8% (`docs/31`).
+- [ ] **M5.7** Уменьшить дробление событий: IoU/центр-матчинг,
+      `max_regions=2` на приоритетных, «мягкое» завершение событий.
 
 ## M6. Record
 

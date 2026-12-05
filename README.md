@@ -108,6 +108,7 @@ docs/
   28-events.md             жизненный цикл событий (M5.3)
   29-snapshots.md          JPEG-снапшоты событий (M5.4)
   30-mqtt.md               MQTT-публикация событий (M5.5)
+  31-m5-validation.md      M5 end-to-end на реальном клипе
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```
