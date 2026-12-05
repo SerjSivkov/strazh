@@ -11,21 +11,25 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, RecordOutput};
-use nvr_core::{CameraConfig, NvrConfig};
+use nvr_core::{CameraConfig, NvrConfig, Rect};
 #[cfg(feature = "openvino")]
 use nvr_detect::OpenVinoDetector;
 #[cfg(feature = "ort-dynamic")]
 use nvr_detect::OrtDetector;
 use nvr_detect::{
-    detection_to_rect, get_cluster_candidates, get_cluster_region, get_min_region_size,
-    is_object_filtered, prepare_tensor, reduce_detections, DType, Detector, InputSpec, Layout,
-    ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat, ScoredDetection,
+    crop_yuv_to_rgb, detection_to_rect, get_cluster_candidates, get_cluster_region,
+    get_min_region_size, is_object_filtered, prepare_tensor, reduce_detections, DType, Detector,
+    InputSpec, Layout, ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat,
+    ScoredDetection,
 };
 use nvr_events::{
     save_snapshot, EventChangeKind, EventConfig, EventManager, MqttPublisher, SnapshotConfig,
 };
 use nvr_motion::MotionDetector;
-use nvr_record::{export_clip, load_segments, RecordDb, RecordManager, RetentionConfig};
+use nvr_record::{
+    export_clip, load_segments, PreviewConfig, PreviewWriter, RecordDb, RecordManager,
+    RetentionConfig,
+};
 use nvr_track::{TrackConfig, Tracker, ZoneTracker};
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -93,6 +97,14 @@ enum Command {
         /// Directory for event JPEG snapshots. Omit to disable snapshots.
         #[arg(long)]
         snapshot_dir: Option<String>,
+
+        /// Directory for preview frames (JPEG, 1 fps). Omit to disable.
+        #[arg(long)]
+        preview_dir: Option<String>,
+
+        /// Preview frames per second.
+        #[arg(long, default_value_t = 1.0)]
+        preview_fps: f32,
 
         /// Only these cameras (repeatable). Empty means all enabled cameras.
         #[arg(long = "camera")]
@@ -195,6 +207,8 @@ fn main() -> Result<()> {
             db_path,
             retain_days,
             snapshot_dir,
+            preview_dir,
+            preview_fps,
             cameras,
             stats_interval,
             stall_timeout,
@@ -246,6 +260,8 @@ fn main() -> Result<()> {
                     db_path: db_path.map(PathBuf::from),
                     retain_days,
                     snapshot_dir: snapshot_dir.map(PathBuf::from),
+                    preview_dir: preview_dir.map(PathBuf::from),
+                    preview_fps,
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
                     stall_timeout: Duration::from_secs(stall_timeout.max(1)),
                     detector,
@@ -398,6 +414,8 @@ struct RunOptions {
     db_path: Option<PathBuf>,
     retain_days: u32,
     snapshot_dir: Option<PathBuf>,
+    preview_dir: Option<PathBuf>,
+    preview_fps: f32,
     stats_interval: Duration,
     stall_timeout: Duration,
     detector: DetectorOptions,
@@ -941,6 +959,18 @@ fn run_camera_once(
         .as_ref()
         .map(|directory| SnapshotConfig::new(directory.clone()));
 
+    let mut preview_writer = options.preview_dir.as_ref().map(|directory| {
+        PreviewWriter::new(
+            directory.clone(),
+            camera.name.clone(),
+            PreviewConfig {
+                fps: options.preview_fps,
+                ..PreviewConfig::default()
+            },
+        )
+    });
+    let mut last_preview_cleanup: Option<Instant> = None;
+
     while !STOP.load(Ordering::Relaxed) {
         let Some(frame) = source.next_frame()? else {
             break;
@@ -955,12 +985,56 @@ fn run_camera_once(
         frames += 1;
         boxes_total += result.boxes.len() as u64;
 
+        let frame_time = unix_time();
+
+        if let Some(writer) = preview_writer.as_mut() {
+            if writer.is_due(frame_time) {
+                let region = Rect::new(0, 0, frame.width, frame.height);
+                match crop_yuv_to_rgb(&frame, region) {
+                    Ok((rgb, width, height)) => {
+                        if let Err(error) =
+                            writer.maybe_write(frame_time, &rgb, width as u32, height as u32)
+                        {
+                            tracing::warn!(
+                                camera = %camera.name,
+                                error = %error,
+                                "failed to write preview frame"
+                            );
+                        }
+                    }
+                    Err(error) => tracing::warn!(
+                        camera = %camera.name,
+                        error = %error,
+                        "failed to convert preview frame"
+                    ),
+                }
+            }
+
+            let should_cleanup = last_preview_cleanup
+                .map_or(true, |last| last.elapsed() >= Duration::from_secs(3600));
+            if should_cleanup {
+                match writer.cleanup(frame_time) {
+                    Ok(removed) if removed > 0 => tracing::info!(
+                        camera = %camera.name,
+                        removed,
+                        "preview frames cleaned"
+                    ),
+                    Ok(_) => {}
+                    Err(error) => tracing::warn!(
+                        camera = %camera.name,
+                        error = %error,
+                        "preview cleanup failed"
+                    ),
+                }
+                last_preview_cleanup = Some(Instant::now());
+            }
+        }
+
         if camera.detect.enabled {
             if let Some(detector) = detector {
                 let detections = detect_frame(&frame, &result.boxes, detector, &filters);
                 detections_total += detections.len() as u64;
 
-                let frame_time = unix_time();
                 let tracks = tracker.update(frame_time, detections);
                 tracks_total += tracks.len() as u64;
                 stationary_total += tracks

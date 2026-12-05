@@ -114,6 +114,7 @@ docs/
   34-index.md              SQLite-индекс записей (M6.2)
   35-retention.md          retention и disk guard (M6.3)
   36-vod.md                VOD, clip.mp4 и HLS (M6.4)
+  37-preview.md            preview-кадры 1 fps (M6.5)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

@@ -3,12 +3,17 @@
 
 pub mod db;
 pub mod manager;
+pub mod preview;
 pub mod retention;
 pub mod segment;
 pub mod vod;
 
 pub use db::{DaySummary, DbError, HourSummary, NewRecording, RecordDb, RecordingRow};
 pub use manager::{MovedSegment, RecordError, RecordManager};
+pub use preview::{
+    cleanup as cleanup_previews, frame_path, list_frames, resize_rgb, PreviewConfig, PreviewError,
+    PreviewFrame, PreviewWriter,
+};
 pub use retention::{cleanup, cleanup_at, CleanupStats, RetentionConfig, RetentionError};
 pub use segment::{move_segment, parse_segment_name, scan_cache, target_path, Segment};
 pub use vod::{
