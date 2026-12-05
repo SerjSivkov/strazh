@@ -24,6 +24,7 @@ for camera in "${CAMERAS[@]}"; do
 done
 DURATION="${DURATION:-30}"
 RECORD_DIR="${RECORD_DIR:-/tmp/nvr-cache}"
+SNAPSHOT_DIR="${SNAPSHOT_DIR:-}"
 FFMPEG="${NVR_FFMPEG:-/usr/lib/ffmpeg/8.0/bin/ffmpeg}"
 DETECTOR="${DETECTOR:-none}"
 CONFIDENCE="${CONFIDENCE:-0.25}"
@@ -64,6 +65,11 @@ if [[ -n "$FEATURES" ]]; then
   BUILD_FEATURES="--features $FEATURES"
 fi
 
+SNAP_ARGS=()
+if [[ -n "$SNAPSHOT_DIR" ]]; then
+  SNAP_ARGS+=(--snapshot-dir "$SNAPSHOT_DIR")
+fi
+
 echo "==> syncing source to $HOST:/tmp/nvr-core"
 rsync -a --delete \
   --exclude target \
@@ -94,8 +100,15 @@ ssh "${SSH_OPTS[@]}" "$HOST" \
      --duration $DURATION \
      --record-dir '$RECORD_DIR' \
      --stats-interval 5 \
+     ${SNAP_ARGS[*]} \
      ${DET_ARGS[*]}"
 
 echo "==> segments"
 ssh "${SSH_OPTS[@]}" "$HOST" \
   "docker exec frigate sh -c 'ls -lh $RECORD_DIR 2>/dev/null | tail -5 || true'"
+
+if [[ -n "$SNAPSHOT_DIR" ]]; then
+  echo "==> snapshots"
+  ssh "${SSH_OPTS[@]}" "$HOST" \
+    "docker exec frigate sh -c 'ls -lh $SNAPSHOT_DIR 2>/dev/null | tail -10 || true'"
+fi
