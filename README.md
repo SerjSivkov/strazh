@@ -123,6 +123,7 @@ docs/
   41-preview-api.md        API: preview frames (M7.4)
   42-events-api.md         события в SQLite и API (M7.5)
   43-vod-api.md            API: clip.mp4 и VOD/HLS (M7.6)
+  44-websocket.md          WebSocket /ws и MQTT (M7.7)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

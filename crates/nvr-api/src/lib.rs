@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -20,6 +21,7 @@ use nvr_record::{
     snapshot_from_recording, DaySummary, DbError, EventRow, EventsQuery, RecordDb,
 };
 use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -180,6 +182,34 @@ impl Stats {
     }
 }
 
+/// Fan-out bus for WebSocket clients.
+#[derive(Debug, Clone)]
+pub struct EventBus {
+    tx: broadcast::Sender<String>,
+}
+
+impl EventBus {
+    pub fn new(capacity: usize) -> Self {
+        let (tx, _) = broadcast::channel(capacity.max(1));
+        Self { tx }
+    }
+
+    /// Publish a message; no subscribers is not an error.
+    pub fn publish(&self, message: impl Into<String>) {
+        let _ = self.tx.send(message.into());
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<String> {
+        self.tx.subscribe()
+    }
+}
+
+impl Default for EventBus {
+    fn default() -> Self {
+        Self::new(256)
+    }
+}
+
 /// Everything a handler needs; cheap to clone.
 #[derive(Clone)]
 pub struct ApiState {
@@ -187,6 +217,7 @@ pub struct ApiState {
     /// Original YAML, returned verbatim by `/api/config` like Frigate.
     pub config_yaml: Arc<String>,
     pub stats: Arc<Stats>,
+    pub events: EventBus,
     pub db_path: Option<PathBuf>,
     pub preview_dir: Option<PathBuf>,
     pub snapshot_dir: Option<PathBuf>,
@@ -202,6 +233,7 @@ impl ApiState {
             config: Arc::new(config),
             config_yaml: Arc::new(config_yaml.into()),
             stats: Arc::new(Stats::new()),
+            events: EventBus::default(),
             db_path: None,
             preview_dir: None,
             snapshot_dir: None,
@@ -248,6 +280,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/vod/:camera/start/:start/end/:end/:file",
             get(vod_file_handler),
         )
+        .route("/ws", get(ws_handler))
         .with_state(state)
 }
 
@@ -714,6 +747,39 @@ async fn vod_file_handler(
     Ok(([(header::CONTENT_TYPE, content_type)], bytes).into_response())
 }
 
+async fn ws_handler(State(state): State<ApiState>, ws: WebSocketUpgrade) -> Response {
+    // Subscribe before the handshake completes so no early event is lost.
+    let receiver = state.events.subscribe();
+    ws.on_upgrade(move |socket| ws_loop(socket, receiver))
+}
+
+async fn ws_loop(mut socket: WebSocket, mut receiver: broadcast::Receiver<String>) {
+    loop {
+        tokio::select! {
+            message = receiver.recv() => match message {
+                Ok(text) => {
+                    if socket.send(Message::Text(text)).await.is_err() {
+                        break;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "websocket client lagged");
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            },
+            incoming = socket.recv() => match incoming {
+                None | Some(Err(_)) | Some(Ok(Message::Close(_))) => break,
+                Some(Ok(Message::Ping(payload))) => {
+                    if socket.send(Message::Pong(payload)).await.is_err() {
+                        break;
+                    }
+                }
+                Some(Ok(_)) => {}
+            },
+        }
+    }
+}
+
 /// Serve until the future is cancelled.
 pub async fn serve(state: ApiState, addr: SocketAddr) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -734,6 +800,7 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use futures_util::StreamExt;
     use http_body_util::BodyExt;
     use nvr_record::{NewRecording, PreviewConfig, PreviewWriter};
     use tower::ServiceExt;
@@ -1100,6 +1167,44 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn event_bus_fans_out() {
+        let bus = EventBus::new(8);
+        let mut first = bus.subscribe();
+        let mut second = bus.subscribe();
+
+        bus.publish("one");
+
+        assert_eq!(first.recv().await.unwrap(), "one");
+        assert_eq!(second.recv().await.unwrap(), "one");
+    }
+
+    #[tokio::test]
+    async fn websocket_broadcasts_events() {
+        let state = test_state();
+        let bus = state.events.clone();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router(state)).await;
+        });
+
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
+            .await
+            .unwrap();
+
+        bus.publish("{\"type\":\"event\"}");
+
+        let message = tokio::time::timeout(std::time::Duration::from_secs(2), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(message.to_text().unwrap(), "{\"type\":\"event\"}");
     }
 
     #[tokio::test]

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use nvr_api::{ApiState, Stats};
+use nvr_api::{ApiState, EventBus, Stats};
 use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, RecordOutput};
 use nvr_core::{CameraConfig, NvrConfig, Rect};
 #[cfg(feature = "openvino")]
@@ -25,7 +25,8 @@ use nvr_detect::{
     ScoredDetection,
 };
 use nvr_events::{
-    save_snapshot, EventChangeKind, EventConfig, EventManager, MqttPublisher, SnapshotConfig,
+    event_json, kind_str, save_snapshot, EventChangeKind, EventConfig, EventManager, MqttPublisher,
+    SnapshotConfig,
 };
 use nvr_motion::MotionDetector;
 use nvr_record::{
@@ -308,6 +309,7 @@ fn main() -> Result<()> {
                     vod_dir: vod_dir.map(PathBuf::from),
                     api_addr,
                     stats: Arc::new(Stats::new()),
+                    events: EventBus::default(),
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
                     stall_timeout: Duration::from_secs(stall_timeout.max(1)),
                     detector,
@@ -510,6 +512,7 @@ struct RunOptions {
     vod_dir: Option<PathBuf>,
     api_addr: Option<String>,
     stats: Arc<Stats>,
+    events: EventBus,
     stats_interval: Duration,
     stall_timeout: Duration,
     detector: DetectorOptions,
@@ -595,6 +598,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         let yaml = std::fs::read_to_string(config_path).unwrap_or_default();
         let mut state = ApiState::new((*config).clone(), yaml);
         state.stats = Arc::clone(&options.stats);
+        state.events = options.events.clone();
         state.db_path = options.db_path.clone();
         state.preview_dir = options.preview_dir.clone();
         state.snapshot_dir = options.snapshot_dir.clone();
@@ -1235,6 +1239,15 @@ fn run_camera_once(
                             );
                         }
                     }
+
+                    options.events.publish(
+                        serde_json::json!({
+                            "type": "event",
+                            "kind": kind_str(change.kind),
+                            "event": event_json(&change.event),
+                        })
+                        .to_string(),
+                    );
 
                     match change.kind {
                         EventChangeKind::Started => {
