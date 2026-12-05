@@ -2,6 +2,7 @@
 //! and clip building.
 
 pub mod db;
+pub mod extract;
 pub mod manager;
 pub mod preview;
 pub mod retention;
@@ -9,6 +10,7 @@ pub mod segment;
 pub mod vod;
 
 pub use db::{DaySummary, DbError, HourSummary, NewRecording, RecordDb, RecordingRow};
+pub use extract::{snapshot_args, snapshot_from_recording, ExtractError};
 pub use manager::{MovedSegment, RecordError, RecordManager};
 pub use preview::{
     cleanup as cleanup_previews, frame_path, list_frames, resize_rgb, PreviewConfig, PreviewError,

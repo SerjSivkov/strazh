@@ -9,14 +9,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use nvr_core::NvrConfig;
-use nvr_record::{DaySummary, DbError, RecordDb};
-use serde::Serialize;
+use nvr_record::{snapshot_from_recording, DaySummary, DbError, RecordDb};
+use serde::{Deserialize, Serialize};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -187,6 +187,8 @@ pub struct ApiState {
     pub db_path: Option<PathBuf>,
     pub preview_dir: Option<PathBuf>,
     pub snapshot_dir: Option<PathBuf>,
+    /// FFmpeg binary for frame extraction.
+    pub ffmpeg: PathBuf,
 }
 
 impl ApiState {
@@ -198,6 +200,7 @@ impl ApiState {
             db_path: None,
             preview_dir: None,
             snapshot_dir: None,
+            ffmpeg: PathBuf::from("ffmpeg"),
         }
     }
 }
@@ -210,6 +213,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/:camera/recordings/summary",
             get(recordings_summary_handler),
+        )
+        .route(
+            "/api/:camera/recordings/:frame_time/snapshot.jpg",
+            get(recording_snapshot_handler),
         )
         .with_state(state)
 }
@@ -258,6 +265,53 @@ async fn recordings_summary_handler(
     .map_err(|error| ApiError::internal(error.to_string()))??;
 
     Ok(Json(summary))
+}
+
+#[derive(Debug, Deserialize)]
+struct SnapshotQuery {
+    /// Optional output height; width keeps the aspect ratio.
+    height: Option<u32>,
+}
+
+async fn recording_snapshot_handler(
+    State(state): State<ApiState>,
+    AxumPath((camera, frame_time)): AxumPath<(String, f64)>,
+    Query(params): Query<SnapshotQuery>,
+) -> Result<Response, ApiError> {
+    ensure_camera(&state, &camera)?;
+
+    let db_path = state
+        .db_path
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("recordings database is not configured"))?;
+    let ffmpeg = state.ffmpeg.clone();
+
+    let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let recording = db.recording_at(&camera, frame_time)?.ok_or_else(|| {
+            ApiError::not_found(format!("no recording for {camera} at {frame_time}"))
+        })?;
+
+        let offset = (frame_time - recording.start_time).max(0.0);
+        snapshot_from_recording(
+            &ffmpeg,
+            std::path::Path::new(&recording.path),
+            offset,
+            params.height,
+        )
+        .map_err(|error| ApiError::internal(format!("frame extraction failed: {error}")))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 /// Serve until the future is cancelled.
@@ -433,6 +487,30 @@ mod tests {
         assert_eq!(json[0]["hours"].as_array().unwrap().len(), 2);
         assert_eq!(json[0]["hours"][1]["hour"], "03");
         assert_eq!(json[0]["hours"][1]["duration"], 20);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn recording_snapshot_is_404_without_recording() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        RecordDb::open(&db_path).unwrap();
+
+        let mut state = test_state();
+        state.db_path = Some(db_path);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/cam/recordings/100.0/snapshot.jpg")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
         let _ = std::fs::remove_dir_all(&root);
     }

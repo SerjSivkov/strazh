@@ -176,6 +176,10 @@ enum Command {
         /// Event snapshots directory.
         #[arg(long)]
         snapshot_dir: Option<String>,
+
+        /// FFmpeg binary for frame extraction.
+        #[arg(long, default_value = "ffmpeg")]
+        ffmpeg: String,
     },
 
     /// Export a time range from indexed recordings into one MP4.
@@ -307,7 +311,8 @@ fn main() -> Result<()> {
             db_path,
             preview_dir,
             snapshot_dir,
-        } => serve_api(&config, &addr, db_path, preview_dir, snapshot_dir),
+            ffmpeg,
+        } => serve_api(&config, &addr, db_path, preview_dir, snapshot_dir, ffmpeg),
         Command::Clip {
             db,
             camera,
@@ -373,6 +378,7 @@ fn serve_api(
     db_path: Option<String>,
     preview_dir: Option<String>,
     snapshot_dir: Option<String>,
+    ffmpeg: String,
 ) -> Result<()> {
     let yaml = std::fs::read_to_string(config_path)
         .with_context(|| format!("failed to read config {config_path}"))?;
@@ -382,6 +388,7 @@ fn serve_api(
     state.db_path = db_path.map(PathBuf::from);
     state.preview_dir = preview_dir.map(PathBuf::from);
     state.snapshot_dir = snapshot_dir.map(PathBuf::from);
+    state.ffmpeg = PathBuf::from(ffmpeg);
 
     let addr: SocketAddr = addr
         .parse()
@@ -545,6 +552,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         state.db_path = options.db_path.clone();
         state.preview_dir = options.preview_dir.clone();
         state.snapshot_dir = options.snapshot_dir.clone();
+        state.ffmpeg = PathBuf::from(&options.ffmpeg);
 
         let addr: SocketAddr = addr
             .parse()

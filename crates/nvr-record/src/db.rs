@@ -178,6 +178,25 @@ impl RecordDb {
         Ok(recordings)
     }
 
+    /// Recording covering `time`, preferring `main` over `sub`.
+    pub fn recording_at(&self, camera: &str, time: f64) -> Result<Option<RecordingRow>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, camera, path, start_time, end_time, duration, motion,
+                    objects, stream_type, local_date, local_hour
+             FROM recordings
+             WHERE camera = ?1 AND start_time <= ?2 AND end_time >= ?2
+             ORDER BY stream_type ASC, start_time DESC
+             LIMIT 1",
+        )?;
+
+        let mut rows = statement.query_map(params![camera, time], map_recording)?;
+
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
     pub fn recordings_before(&self, cutoff: f64) -> Result<Vec<RecordingRow>, DbError> {
         let mut statement = self.conn.prepare(
             "SELECT id, camera, path, start_time, end_time, duration, motion,
@@ -335,6 +354,21 @@ mod tests {
         assert_eq!(days[0].hours[1].hour, "03");
         assert_eq!(days[0].hours[1].duration, 20);
         assert_eq!(days[1].day, "2026-12-04");
+    }
+
+    #[test]
+    fn finds_recording_at_time_preferring_main() {
+        let db = RecordDb::in_memory().unwrap();
+        let mut sub = recording("/rec/sub.mp4", 100.0, "2026-12-05", "03");
+        sub.stream_type = "sub".into();
+        db.insert_recording(&sub).unwrap();
+        db.insert_recording(&recording("/rec/main.mp4", 100.0, "2026-12-05", "03"))
+            .unwrap();
+
+        let row = db.recording_at("cam", 105.0).unwrap().unwrap();
+        assert_eq!(row.path, "/rec/main.mp4");
+
+        assert!(db.recording_at("cam", 500.0).unwrap().is_none());
     }
 
     #[test]

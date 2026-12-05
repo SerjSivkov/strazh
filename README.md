@@ -119,6 +119,7 @@ docs/
   37-preview.md            preview-кадры 1 fps (M6.5)
   38-api.md                HTTP API: version/config/stats (M7.1)
   39-recordings-api.md     API: summary записей (M7.2)
+  40-recording-snapshot.md API: snapshot из записи (M7.3)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```
