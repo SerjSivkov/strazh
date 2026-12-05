@@ -250,6 +250,50 @@ pub fn parse_ssd6(
     detections
 }
 
+/// Parse `[1, 1, N, 7]` SSD rows:
+/// `image_id, class_id, score, xmin, ymin, xmax, ymax` (normalized).
+///
+/// This is the output of the OpenVINO/TFLite SSDLite models used by Frigate.
+pub fn parse_ssd7(data: &[f32], dims: &[usize], confidence: f32) -> Vec<Detection> {
+    let rows = match dims {
+        [1, 1, rows, 7] => *rows,
+        [1, rows, 7] => *rows,
+        [rows, 7] => *rows,
+        _ => return Vec::new(),
+    };
+
+    if data.len() < rows * 7 {
+        return Vec::new();
+    }
+
+    let mut detections = Vec::new();
+
+    for row in 0..rows {
+        let offset = row * 7;
+        let class_id = data[offset + 1].max(0.0) as usize;
+        let score = data[offset + 2];
+        let xmin = data[offset + 3];
+        let ymin = data[offset + 4];
+        let xmax = data[offset + 5];
+        let ymax = data[offset + 6];
+
+        if score < confidence || xmax <= xmin || ymax <= ymin {
+            continue;
+        }
+
+        detections.push(Detection::new(
+            class_id,
+            score,
+            ymin.clamp(0.0, 1.0),
+            xmin.clamp(0.0, 1.0),
+            ymax.clamp(0.0, 1.0),
+            xmax.clamp(0.0, 1.0),
+        ));
+    }
+
+    detections
+}
+
 /// Convert a prepared tensor to the dtype the model expects.
 ///
 /// `prepare_tensor` already writes the requested dtype, so this is only a
@@ -306,6 +350,32 @@ mod tests {
         let detections = parse_ssd6(&data, &dims, 300, 300, 0.5);
         assert_eq!(detections.len(), 1);
         assert!((detections[0].score - 0.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ssd7_output_is_parsed() {
+        // image=0, class=1 (person), score=0.8, box 0.1/0.2/0.5/0.7.
+        let data = vec![0.0, 1.0, 0.8, 0.1, 0.2, 0.5, 0.7];
+        let dims = [1, 1, 1, 7];
+        let detections = parse_ssd7(&data, &dims, 0.5);
+        assert_eq!(detections.len(), 1);
+
+        let detection = detections[0];
+        assert_eq!(detection.class_id, 1);
+        assert!((detection.score - 0.8).abs() < 1e-6);
+        assert!((detection.xmin - 0.1).abs() < 1e-6);
+        assert!((detection.ymin - 0.2).abs() < 1e-6);
+        assert!((detection.xmax - 0.5).abs() < 1e-6);
+        assert!((detection.ymax - 0.7).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ssd7_low_confidence_and_bad_box_are_dropped() {
+        let low = vec![0.0, 1.0, 0.1, 0.1, 0.2, 0.5, 0.7];
+        assert!(parse_ssd7(&low, &[1, 1, 1, 7], 0.5).is_empty());
+
+        let bad = vec![0.0, 1.0, 0.9, 0.5, 0.2, 0.1, 0.7];
+        assert!(parse_ssd7(&bad, &[1, 1, 1, 7], 0.5).is_empty());
     }
 
     #[test]

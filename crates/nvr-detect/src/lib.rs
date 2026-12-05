@@ -22,7 +22,7 @@ pub use nms::{
     intersection_over_union, is_object_filtered, reduce_detections, NmsConfig, ObjectFilter,
     ObjectFilters, ScoredDetection,
 };
-pub use onnx::{parse_ssd6, parse_yolo, OnnxDetector, OutputFormat};
+pub use onnx::{parse_ssd6, parse_ssd7, parse_yolo, OnnxDetector, OutputFormat};
 #[cfg(feature = "ort-dynamic")]
 pub use ort_detector::OrtDetector;
 pub use region::{
