@@ -95,6 +95,7 @@ docs/
   15-keyframe-validation.md  проверка keyframe на сервере (5.4×)
   16-hwaccel.md            проверка аппаратного декода на сервере
   17-detection-regions.md  регионы детектора (M4.1)
+  18-tensor-prep.md        tensor prep без OpenCV (M4.2)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

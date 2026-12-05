@@ -10,8 +10,12 @@
 //! * [`get_startup_regions`] — the most popular learned grid cells.
 
 pub mod region;
+pub mod tensor;
 
 pub use region::{
     calculate_region, get_cluster_candidates, get_cluster_region, get_min_region_size,
     get_startup_regions, RegionCell, RegionGrid, GRID_SIZE,
+};
+pub use tensor::{
+    prepare_tensor, DType, InputSpec, Layout, ModelPixelFormat, Tensor, TensorData, TensorError,
 };
