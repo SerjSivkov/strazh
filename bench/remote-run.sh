@@ -29,10 +29,14 @@ DETECTOR="${DETECTOR:-none}"
 CONFIDENCE="${CONFIDENCE:-0.25}"
 MAX_REGIONS="${MAX_REGIONS:-2}"
 ONNX_LIB="${ONNX_LIB:-/usr/local/lib/python3.11/dist-packages/sherpa_onnx/lib/libonnxruntime.so}"
+OPENVINO_MODEL="${OPENVINO_MODEL:-/openvino-model/ssdlite_mobilenet_v2.xml}"
+OPENVINO_BIN="${OPENVINO_BIN:-/openvino-model/ssdlite_mobilenet_v2.bin}"
+OPENVINO_LIBS="${OPENVINO_LIBS:-/usr/local/lib/python3.11/dist-packages/openvino/libs}"
 FEATURES="${FEATURES:-}"
 SSH_OPTS=(-i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new)
 
 DET_ARGS=()
+DOCKER_ENV=()
 if [[ "$DETECTOR" == "onnx" || "$DETECTOR" == "ort" ]]; then
   if [[ ! -f "$ROOT/models/yolov8n.onnx" ]]; then
     echo "missing $ROOT/models/yolov8n.onnx — run ./scripts/download-model.sh" >&2
@@ -46,6 +50,12 @@ if [[ "$DETECTOR" == "onnx" ]]; then
 elif [[ "$DETECTOR" == "ort" ]]; then
   FEATURES="${FEATURES:-ort-dynamic}"
   DET_ARGS+=(--detector ort --model /tmp/yolov8n.onnx --onnx-lib "$ONNX_LIB"
+    --confidence "$CONFIDENCE" --max-regions "$MAX_REGIONS")
+elif [[ "$DETECTOR" == "openvino" ]]; then
+  FEATURES="${FEATURES:-openvino}"
+  DOCKER_ENV+=(-e "LD_LIBRARY_PATH=$OPENVINO_LIBS")
+  DET_ARGS+=(--detector openvino --model "$OPENVINO_MODEL"
+    --model-bin "$OPENVINO_BIN" --openvino-device CPU
     --confidence "$CONFIDENCE" --max-regions "$MAX_REGIONS")
 fi
 
@@ -69,7 +79,7 @@ echo "==> running ${CAMERAS[*]} for ${DURATION}s inside frigate container (detec
 ssh "${SSH_OPTS[@]}" "$HOST" \
   "docker cp /tmp/nvr-core/target/release/nvr-core frigate:/tmp/nvr-core && \
    if [ -f /tmp/nvr-core/models/yolov8n.onnx ]; then docker cp /tmp/nvr-core/models/yolov8n.onnx frigate:/tmp/yolov8n.onnx; fi && \
-   docker exec frigate /tmp/nvr-core run \
+   docker exec ${DOCKER_ENV[*]} frigate /tmp/nvr-core run \
      --config /config/config.yml \
      --ffmpeg $FFMPEG \
      ${CAM_ARGS[*]} \
