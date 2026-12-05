@@ -69,6 +69,7 @@ Frigate на том же хосте тратит на motion/tensor prep в ра
 ## Структура
 
 ```
+TODO.md          план по этапам и статус (один пункт = один коммит)
 crates/
   nvr-core/      типы: Frame, Rect, PixelFormat, конфиг, ошибки
   nvr-capture/   FFmpeg → rawvideo yuv420p → Frame
@@ -76,8 +77,7 @@ crates/
                  dilate → connected components → boxes
   nvr-cli/       nvr-bench
 docs/
-  01-frigate-analysis.md   как устроен Frigate и где проходит поток кадров
-  02-cpu-hotspots.md       куда уходит CPU в вашей инсталляции + быстрые победы
+  01-frigate-analysis.md   как устроен Frigate и где проходит поток кадров  02-cpu-hotspots.md       куда уходит CPU в вашей инсталляции + быстрые победы
   03-language-choice.md    Go vs Rust vs Crystal, матрица и решение
   04-architecture.md       целевая архитектура nvr-core
   05-roadmap.md            этапы, оценки, критерии выхода

@@ -1,0 +1,140 @@
+# TODO — nvr-core (Rust)
+
+План переписывания Frigate на Rust. Один пункт = один коммит. Отмечать `[x]`
+только после того, как код собран, протестирован и (для пунктов с нагрузкой)
+проверен на сервере.
+
+Легенда: `[ ]` — todo, `[x]` — done, `[~]` — in progress.
+
+## Известные факты (baseline, 2026-12-05)
+
+Сервер: `95.167.243.47`, hostname `k8s`, 6 vCPU, 23 GiB RAM, load ~14.
+Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
+
+| Метрика | Значение |
+| --- | --- |
+| CPU контейнера Frigate | **438.5%** |
+| 13 detect+record ffmpeg | **374.8%** (85%) |
+| CPU-детектор TFLite | 58.9% |
+| recording | 18.5% |
+| capture (Python) | 11.9% |
+| detect (motion/track, Python) | 10.9% |
+| output (preview/birdseye/jsmpeg) | 9.0% |
+| go2rtc | 0.0% |
+
+- Декод и remux записи идут **в одном ffmpeg-процессе** на камеру
+  (`-f segment ... -c:v copy` + `rawvideo pipe:`).
+- Субпотоков GCOM нет: master playlist содержит только `1920x1080`.
+- `birdseye` в конфиге не задан → default `enabled: true`.
+- `/dev/dri/card0` есть, но в контейнер не проброшен; VAAPI не проверен.
+- USB-ускорителей (Coral/Hailo) нет.
+- Keyframe-only (`-skip_frame nokey`) на одной камере:
+  - 5 fps: 1.883 s → 0.797 s CPU за 15 s (**2.36×**);
+  - 1 fps: 1.548 s → 0.555 s CPU за 15 s (**2.79×**).
+- 9 motion-only камер (detect disabled, fps 1) — главный кандидат на
+  keyframe-only. 4 приоритетные (fps 5) оставить на full decode.
+
+## M0. Инфраструктура
+
+- [x] **M0.1** `git init`, CI (fmt/clippy/test), базовый scaffold.
+- [x] **M0.2** TODO.md с этапами и baseline-фактами.
+- [ ] **M0.3** `docs/10-server-baseline.md` + `bench/remote.sh`
+      (кросс-сборка Linux x86_64, запуск на сервере внутри контейнера).
+- [ ] **M0.4** `nvr-core validate-config` на реальном `/opt/nvr/config.yml`
+      (без секретов; проверка, что 13 камер парсятся).
+
+## M1. Конфиг (Frigate-совместимый)
+
+- [ ] **M1.1** `ffmpeg.inputs[]`: `path`, `input_args`, `roles`
+      (default `[detect, record]`), `hwaccel_args`, `global_args`.
+- [ ] **M1.2** `record`: `enabled`, `continuous.days`, `motion.days`,
+      legacy `retain.days/mode`; `snapshots`.
+- [ ] **M1.3** `detect`: `enabled`, `fps`, `width`, `height`, `stationary`.
+- [ ] **M1.4** `motion`: `threshold`, `contour_area`, `frame_height`,
+      `frame_alpha`, `improve_contrast`, `mask` (полигоны).
+- [ ] **M1.5** `objects.track/filters`, `zones`, `mqtt`, `birdseye`,
+      `detectors`, `face_recognition`, `auth`.
+- [ ] **M1.6** Валидация: понятные ошибки, `--validate-config`.
+- [ ] **M1.7** Тесты: пример + реальная структура (13 камер, без секретов).
+
+## M2. Capture / decode
+
+- [ ] **M2.1** `FramePool`: пул буферов, `Arc<Frame>` без копии на кадр.
+- [ ] **M2.2** `FfmpegSource`: режимы `full` / `keyframe` / `passthrough`.
+- [ ] **M2.3** Record в том же ffmpeg-процессе (`-f segment`, `-c:v copy`).
+- [ ] **M2.4** Supervisor: per-camera task, restart/backoff, watchdog
+      (нет кадров N секунд).
+- [ ] **M2.5** In-process libav* decode (`ffmpeg-next`/`rsmpeg`) за feature
+      flag; fallback на ffmpeg child.
+- [ ] **M2.6** HWaccel: VAAPI/QSV/NVDEC/VideoToolbox, автодетект.
+- [ ] **M2.7** Метрики: fps, skipped, decode latency, queue depth, drops.
+
+## M3. Motion
+
+- [ ] **M3.1** Маски из конфига: полигоны → bitmap на motion-разрешении.
+- [ ] **M3.2** SIMD downscale/diff/threshold (`std::simd`/`wide`).
+- [ ] **M3.3** Калибровка, lightning guard, stationary-логика.
+- [ ] **M3.4** Debug dump (кадры/боксы) для сравнения с Frigate.
+- [ ] **M3.5** Бенчмарк motion vs Frigate на контрольных клипах.
+
+## M4. Детекция
+
+- [ ] **M4.1** Регионы: cluster candidates, `calculate_region`, startup grid.
+- [ ] **M4.2** Tensor prep: YUV→RGB, resize 320×320, без OpenCV.
+- [ ] **M4.3** Trait `Detector`, батчинг.
+- [ ] **M4.4** ONNX Runtime detector (`ort`), CPU.
+- [ ] **M4.5** TFLite detector (совместимость с текущей моделью).
+- [ ] **M4.6** NMS, фильтры объектов, порог.
+- [ ] **M4.7** Sidecar-протокол для Coral/Hailo/DeepX (Unix socket + SHM).
+- [ ] **M4.8** Сравнение CPU/качества с CPU-детектором Frigate.
+
+## M5. Tracking / events
+
+- [ ] **M5.1** Трекер IOU + Kalman, stationary, id.
+- [ ] **M5.2** Зоны, фильтры, loitering.
+- [ ] **M5.3** Event lifecycle (start/update/end), false_positive.
+- [ ] **M5.4** Снапшоты JPEG, thumbnails.
+- [ ] **M5.5** MQTT: `frigate/events`, `frigate/<cam>/...`, HA.
+
+## M6. Record
+
+- [ ] **M6.1** Remux в fMP4-сегменты, путь как у Frigate.
+- [ ] **M6.2** SQLite-индекс (`recordings`), WAL, batched insert.
+- [ ] **M6.3** Retention/cleanup, disk guard.
+- [ ] **M6.4** VOD/HLS, clip.mp4, export.
+- [ ] **M6.5** Preview frames (1–2 fps, WebP/JPEG).
+
+## M7. API
+
+- [ ] **M7.1** axum: `/api/version`, `/api/config`, `/api/stats`.
+- [ ] **M7.2** `/api/{cam}/recordings/summary`.
+- [ ] **M7.3** `/api/{cam}/recordings/{ts}/snapshot.jpg`.
+- [ ] **M7.4** `/api/preview/{cam}/start/{s}/end/{e}/frames`.
+- [ ] **M7.5** `/api/events?label=person`, `/api/events/{id}/...`.
+- [ ] **M7.6** `/api/vod/...`, `/api/{cam}/start/{s}/end/{e}/clip.mp4`.
+- [ ] **M7.7** WebSocket `/ws`, MQTT-совместимость.
+- [ ] **M7.8** Контрактные тесты на фикстурах Frigate.
+
+## M8. Лица
+
+- [ ] **M8.1** Face detection + embedding (ONNX FaceNet/ArcFace).
+- [ ] **M8.2** Face library, `sub_label`, API `/api/sub_labels`.
+- [ ] **M8.3** Сравнение качества/CPU с FaceNet small Frigate.
+
+## M9. Миграция
+
+- [ ] **M9.1** Параллельный запуск nvr-core и Frigate на 1–2 камерах.
+- [ ] **M9.2** Cutover 4 приоритетных камер.
+- [ ] **M9.3** Cutover 9 motion-only камер (keyframe-only).
+- [ ] **M9.4** Frigate остановлен; 2 недели стабильности.
+- [ ] **M9.5** Откат проверен (каталог/БД Frigate сохранены).
+
+## Правила
+
+- Каждый пункт — отдельный коммит с осмысленным сообщением.
+- Перед коммитом: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo test`.
+- Замеры нагрузки — только на сервере `95.167.243.47` (там же Frigate).
+- Не коммитить секреты (`/opt/nvr/.env`, MQTT-пароли).
+- Не менять продовый Frigate без явного решения; сначала параллельный
+  запуск.
