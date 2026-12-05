@@ -101,10 +101,9 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (`crates/nvr-detect/src/nms.rs`, 7 тестов, `docs/20`).
 - [ ] **M4.7** Sidecar-протокол для Coral/Hailo/DeepX (Unix socket + SHM).
 - [~] **M4.8** Сравнение CPU/качества с CPU-детектором Frigate.
-      Пайплайн интегрирован (`docs/22`), но серверный замер показал:
-      tract-onnx YOLOv8n 640 — **0.36 fps**, не успевает за 5 fps.
-      Нужен быстрый бэкенд: `ort` shared / TFLite C / модель 320. До этого
-      4 приоритетные камеры остаются на Frigate.
+      `ort` load-dynamic работает (0.49 fps, 41% CPU, детекции person есть),
+      но YOLOv8n 640 не успевает за 5 fps. Следующий шаг — OpenVINO SSD 300
+      (Intel Broadwell, `libopenvino_c.so` и модель уже в контейнере).
 
 ## M5. Tracking / events
 

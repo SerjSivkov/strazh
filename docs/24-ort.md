@@ -67,6 +67,31 @@ DETECTOR=ort MAX_REGIONS=2 DURATION=30 \
 - Путь к библиотеке — конфигурация; в контейнере Frigate он стабилен, но
   при обновлении образа может измениться.
 
-## Результат серверного замера
+## Результат серверного замера (2026-12-05)
 
-Заполняется после прогона `DETECTOR=ort` на камере 34 (см. `docs/22`).
+Камера 34, 20 с, YOLOv8n 640×640, `max_regions=2`, shared ONNX Runtime
+1.24.4 из контейнера:
+
+```
+ONNX detector loaded (ort load-dynamic) model=/tmp/yolov8n.onnx
+  lib=/usr/local/lib/python3.11/dist-packages/sherpa_onnx/lib/libonnxruntime.so
+stats frames=5  fps=0.73 motion_ms=3.36 boxes_total=25 detections_total=2
+stats frames=7  fps=0.56 motion_ms=4.37 boxes_total=49 detections_total=4
+stats frames=9  fps=0.49 motion_ms=6.37 boxes_total=73 detections_total=6
+cpu summary wall_s=20.90 cpu_self_s=7.57 cpu_children_s=1.10
+            cpu_total_s=8.66 cpu_pct_one_core=41.46
+```
+
+Итог:
+
+- `ort` быстрее tract (0.49 fps против 0.36) и **детекции работают**
+  (2–6 за прогон, класс person);
+- но 640×640 YOLOv8n всё ещё слишком тяжёл для 5 fps на 6 vCPU под
+  нагрузкой: ~0.85 с CPU на кадр, процесс постоянно вытесняется;
+- для real-time нужен лёгкий SSD 300×300 (OpenVINO/TFLite) или снижение
+  частоты/числа регионов.
+
+Следующий кандидат — **OpenVINO SSD 300**: сервер Intel Broadwell
+(AVX2), в контейнере уже есть `libopenvino_c.so.2541` и модель
+`/openvino-model/ssdlite_mobilenet_v2.xml` (300×300). Rust-крейт
+`openvino` 0.11 с `runtime-linking` загружает библиотеку в рантайме.

@@ -130,6 +130,21 @@ Frigate на тех же камерах использует TFLite SSD 320×320
 - 4 приоритетные камеры пока нельзя переводить на nvr-core; 9 motion-only
   камер можно (keyframe, без детекции, 5.24×).
 
+### ort load-dynamic
+
+Второй замер — `--detector ort` с shared ONNX Runtime 1.24.4 из контейнера
+(`sherpa_onnx/lib/libonnxruntime.so`), 20 с, `max_regions=2`:
+
+```
+frames=9 за 20.9 с → 0.49 fps
+detections_total=2/4/6 (person)
+cpu_total=8.66 с / 20.9 с = 41.46% одного ядра
+```
+
+`ort` быстрее tract и уже находит людей, но 640×640 YOLOv8n всё ещё не
+успевает за 5 fps. Нужен лёгкий SSD 300×300 (OpenVINO) или снижение
+частоты/регионов. Подробности — `docs/24-ort.md`.
+
 ### Варианты ускорения
 
 1. **`ort` + shared ONNX Runtime** (`load-dynamic`): в контейнере Frigate
