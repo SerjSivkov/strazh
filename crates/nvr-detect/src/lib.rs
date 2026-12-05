@@ -12,6 +12,8 @@
 pub mod detector;
 pub mod nms;
 pub mod onnx;
+#[cfg(feature = "openvino")]
+pub mod openvino_detector;
 #[cfg(feature = "ort-dynamic")]
 pub mod ort_detector;
 pub mod region;
@@ -23,6 +25,8 @@ pub use nms::{
     ObjectFilters, ScoredDetection,
 };
 pub use onnx::{parse_ssd6, parse_ssd7, parse_yolo, OnnxDetector, OutputFormat};
+#[cfg(feature = "openvino")]
+pub use openvino_detector::OpenVinoDetector;
 #[cfg(feature = "ort-dynamic")]
 pub use ort_detector::OrtDetector;
 pub use region::{
