@@ -98,6 +98,7 @@ docs/
   18-tensor-prep.md        tensor prep без OpenCV (M4.2)
   19-detector-trait.md     trait детектора и MockDetector (M4.3)
   20-nms-filters.md        NMS, консолидация, фильтры (M4.6)
+  21-onnx-detector.md      ONNX Runtime детектор (M4.4)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

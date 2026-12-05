@@ -5,3 +5,4 @@
 *.h264
 .DS_Store
 .env
+models/

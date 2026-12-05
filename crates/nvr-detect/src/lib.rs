@@ -11,6 +11,7 @@
 
 pub mod detector;
 pub mod nms;
+pub mod onnx;
 pub mod region;
 pub mod tensor;
 
@@ -19,6 +20,7 @@ pub use nms::{
     intersection_over_union, is_object_filtered, reduce_detections, NmsConfig, ObjectFilter,
     ObjectFilters, ScoredDetection,
 };
+pub use onnx::{parse_ssd6, parse_yolo, OnnxDetector, OutputFormat};
 pub use region::{
     calculate_region, get_cluster_candidates, get_cluster_region, get_min_region_size,
     get_startup_regions, RegionCell, RegionGrid, GRID_SIZE,
