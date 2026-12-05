@@ -62,17 +62,19 @@ nvr-core run --config /tmp/nvr-local.yml --camera testcam --duration 6 \
 ONNX detector loaded model=models/yolov8n.onnx confidence=0.25 max_regions=2
 stats camera=testcam frames=19 fps=4.44 motion_ms=16.12 boxes_total=12
       detections_total=0 calibrating=false
-cpu summary cpu_self_s=5.246 cpu_children_s=0.154 cpu_total_s=5.401
-            cpu_pct_one_core=87.2
 ```
 
 Выводы:
 
 - пайплайн работает, детекции парсятся и фильтруются (0 — корректно для
   паттерна);
-- YOLOv8n 640×640 — тяжёлый: одна камера заняла ~87% одного ядра Mac;
-- `motion_ms` вырос до 13–16 мс, потому что ONNX вытесняет поток motion
+- `detections_total` считается и попадает в stats;
+- `motion_ms` вырос до 13–16 мс, потому что инференс вытесняет поток motion
   (замер включает ожидание CPU).
+
+Первый прогон этого пайплайна был на `ort` (87% одного ядра Mac); после
+перехода на `tract-onnx` (ADR-0008) инференс медленнее, поэтому цифры
+нагрузки нужно смотреть на сервере, а не на Mac.
 
 ## Сервер
 
@@ -88,11 +90,12 @@ DETECTOR=onnx MAX_REGIONS=2 DURATION=30 \
 
 Ожидания:
 
-- на 6 vCPU сервера YOLOv8n может быть медленнее Mac;
-- один общий детектор с 2 intra-threads сериализует 4 камеры;
+- `tract-onnx` на 6 vCPU сервера может быть медленнее Mac (150–400 мс на
+  регион);
+- один общий детектор с `Mutex` сериализует 4 камеры;
 - при 5 fps × 2 регионах нагрузка может оказаться выше, чем у Frigate
   CPU-детектора. Это нужно измерить (M4.8) и, возможно, перейти на
-  320×320 модель, батчинг или sidecar.
+  320×320 модель, батчинг, `ort` с shared-библиотекой или sidecar.
 
 ## Ограничения
 

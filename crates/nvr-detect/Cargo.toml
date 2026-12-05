@@ -7,5 +7,5 @@ license.workspace = true
 
 [dependencies]
 nvr-core = { path = "../nvr-core" }
-ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-rustls"] }
 thiserror = { workspace = true }
+tract-onnx = "0.23"

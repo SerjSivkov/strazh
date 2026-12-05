@@ -1,4 +1,8 @@
-//! ONNX Runtime detector.
+//! ONNX detector (tract-onnx).
+//!
+//! Pure-Rust ONNX inference via `tract-onnx`. Chosen over `ort` because the
+//! prebuilt static ONNX Runtime fails to link on Debian 12 (`std::to_chars`
+//! from a newer libstdc++). See `architecture/adr-0008-onnx-backend.md`.
 //!
 //! Supports two output layouts:
 //!
@@ -7,17 +11,15 @@
 //!   per-class scores;
 //! * **SSD6** — `[1, N, 6]` rows of `(x1, y1, x2, y2, score, class)`,
 //!   normalized to the input.
-//!
-//! The model path is runtime configuration; `models/` is gitignored. Use
-//! `models/download.sh` to fetch YOLOv8n for a smoke test.
 
 use std::path::Path;
 
-use ort::session::Session;
-use ort::value::Tensor as OrtTensor;
+use tract_onnx::prelude::*;
 
 use crate::detector::{Detection, Detector, DetectorError};
 use crate::tensor::{DType, InputSpec, Tensor, TensorData};
+
+type Runner = Box<dyn Fn(TValue) -> Result<TVec<TValue>, String> + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputFormat {
@@ -28,10 +30,7 @@ pub enum OutputFormat {
 }
 
 pub struct OnnxDetector {
-    _environment: ort::environment::Environment,
-    session: Session,
-    input_name: String,
-    output_name: String,
+    model: Runner,
     spec: InputSpec,
     labels: Vec<String>,
     confidence: f32,
@@ -46,34 +45,20 @@ impl OnnxDetector {
         confidence: f32,
         format: OutputFormat,
     ) -> Result<Self, DetectorError> {
-        let environment = ort::init()
-            .with_name("nvr-core")
-            .build()
+        let model = tract_onnx::onnx()
+            .model_for_path(model_path)
+            .map_err(|error| DetectorError::Model(error.to_string()))?
+            .into_optimized()
+            .map_err(|error| DetectorError::Model(error.to_string()))?
+            .into_runnable()
             .map_err(|error| DetectorError::Model(error.to_string()))?;
 
-        let session = Session::builder(&environment)
-            .map_err(|error| DetectorError::Model(error.to_string()))?
-            .with_intra_threads(2)
-            .map_err(|error| DetectorError::Model(error.to_string()))?
-            .commit_from_file(model_path)
-            .map_err(|error| DetectorError::Model(error.to_string()))?;
-
-        let input_name = session
-            .inputs()
-            .first()
-            .map(|input| input.name().to_string())
-            .ok_or_else(|| DetectorError::Model("model has no inputs".into()))?;
-        let output_name = session
-            .outputs()
-            .first()
-            .map(|output| output.name().to_string())
-            .ok_or_else(|| DetectorError::Model("model has no outputs".into()))?;
+        let runner: Runner = Box::new(move |input: TValue| {
+            model.run(tvec!(input)).map_err(|error| error.to_string())
+        });
 
         Ok(Self {
-            _environment: environment,
-            session,
-            input_name,
-            output_name,
+            model: runner,
             spec,
             labels,
             confidence,
@@ -95,45 +80,48 @@ impl Detector for OnnxDetector {
     }
 
     fn detect(&mut self, input: &Tensor) -> Result<Vec<Detection>, DetectorError> {
-        if input.shape != [1, self.spec.height as usize, self.spec.width as usize, 3]
-            && input.shape != [1, 3, self.spec.height as usize, self.spec.width as usize]
-        {
+        let expected = [1, self.spec.height as usize, self.spec.width as usize, 3];
+        let transposed = [1, 3, self.spec.height as usize, self.spec.width as usize];
+
+        if input.shape != expected && input.shape != transposed {
             return Err(DetectorError::Shape {
-                expected: [1, self.spec.height as usize, self.spec.width as usize, 3],
+                expected,
                 actual: input.shape,
             });
         }
 
-        let outputs = match &input.data {
-            TensorData::F32(data) => {
-                let tensor = OrtTensor::from_array((input.shape, data.clone()))
-                    .map_err(|error| DetectorError::Inference(error.to_string()))?;
-                self.session
-                    .run(ort::inputs![self.input_name.as_str() => tensor])
-                    .map_err(|error| DetectorError::Inference(error.to_string()))?
-            }
-            TensorData::U8(data) => {
-                let tensor = OrtTensor::from_array((input.shape, data.clone()))
-                    .map_err(|error| DetectorError::Inference(error.to_string()))?;
-                self.session
-                    .run(ort::inputs![self.input_name.as_str() => tensor])
-                    .map_err(|error| DetectorError::Inference(error.to_string()))?
-            }
+        let shape = tract_ndarray::IxDyn(&input.shape);
+
+        let input_value: TValue = match &input.data {
+            TensorData::F32(data) => tract_ndarray::ArrayD::from_shape_vec(shape, data.clone())
+                .map_err(|error| DetectorError::Inference(error.to_string()))?
+                .into_tensor()
+                .into(),
+            TensorData::U8(data) => tract_ndarray::ArrayD::from_shape_vec(shape, data.clone())
+                .map_err(|error| DetectorError::Inference(error.to_string()))?
+                .into_tensor()
+                .into(),
         };
 
-        let output = outputs
-            .get(self.output_name.as_str())
-            .ok_or_else(|| DetectorError::Inference("output tensor not found".into()))?;
+        let outputs = (self.model)(input_value).map_err(DetectorError::Inference)?;
 
-        let (shape, data) = output
-            .try_extract_tensor::<f32>()
+        let output = outputs
+            .first()
+            .ok_or_else(|| DetectorError::Inference("model returned no outputs".into()))?;
+
+        let view = output
+            .to_plain_array_view::<f32>()
             .map_err(|error| DetectorError::Inference(error.to_string()))?;
 
-        let dims: Vec<usize> = shape.iter().map(|value| *value as usize).collect();
+        let dims: Vec<usize> = view.shape().to_vec();
+        let data: Vec<f32> = match view.as_slice() {
+            Some(slice) => slice.to_vec(),
+            None => view.iter().copied().collect(),
+        };
 
         match self.format {
             OutputFormat::Yolo { class_count } => Ok(parse_yolo(
-                data,
+                &data,
                 &dims,
                 self.spec.width,
                 self.spec.height,
@@ -141,7 +129,7 @@ impl Detector for OnnxDetector {
                 self.confidence,
             )),
             OutputFormat::Ssd6 => Ok(parse_ssd6(
-                data,
+                &data,
                 &dims,
                 self.spec.width,
                 self.spec.height,

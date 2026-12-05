@@ -90,8 +90,9 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (`crates/nvr-detect/src/tensor.rs`, 6 тестов, `docs/18`).
 - [x] **M4.3** Trait `Detector`, `Detection`, `MockDetector`, батчинг
       (`crates/nvr-detect/src/detector.rs`, `docs/19`).
-- [x] **M4.4** ONNX Runtime detector (`ort`, статическая линковка), YOLOv8/
-      SSD6, smoke test на yolov8n (`crates/nvr-detect/src/onnx.rs`, `docs/21`).
+- [x] **M4.4** ONNX-детектор на `tract-onnx` (pure Rust), YOLOv8/SSD6,
+      smoke test на yolov8n (`crates/nvr-detect/src/onnx.rs`, ADR-0008,
+      `docs/21`). `ort` не линкуется на Debian 12 — отложен.
 - [ ] **M4.5** TFLite detector (совместимость с текущей моделью).
 - [x] **M4.6** NMS, консолидация, фильтры объектов, порог
       (`crates/nvr-detect/src/nms.rs`, 7 тестов, `docs/20`).
