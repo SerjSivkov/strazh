@@ -111,6 +111,7 @@ docs/
   31-m5-validation.md      M5 end-to-end на реальном клипе
   32-tracking-tuning.md    настройка трекинга/событий (M5.7)
   33-recordings.md         раскладка сегментов записи (M6.1)
+  34-index.md              SQLite-индекс записей (M6.2)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

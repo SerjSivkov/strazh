@@ -920,6 +920,7 @@ dependencies = [
  "nvr-detect",
  "nvr-events",
  "nvr-motion",
+ "nvr-record",
  "nvr-track",
  "tracing",
  "tracing-subscriber",

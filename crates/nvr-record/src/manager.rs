@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use thiserror::Error;
 
+use crate::db::{NewRecording, RecordDb};
 use crate::segment::{move_segment, scan_cache, Segment};
 
 #[derive(Debug, Error)]
@@ -23,6 +24,7 @@ pub struct RecordManager {
     cache_dir: PathBuf,
     recordings_dir: PathBuf,
     segment_time: f64,
+    db: Option<RecordDb>,
 }
 
 impl RecordManager {
@@ -35,7 +37,14 @@ impl RecordManager {
             cache_dir: cache_dir.into(),
             recordings_dir: recordings_dir.into(),
             segment_time,
+            db: None,
         }
+    }
+
+    /// Attach the SQLite index; moved segments are inserted into it.
+    pub fn with_db(mut self, db: RecordDb) -> Self {
+        self.db = Some(db);
+        self
     }
 
     pub fn cache_dir(&self) -> &Path {
@@ -75,7 +84,32 @@ impl RecordManager {
             }
 
             match move_segment(&self.recordings_dir, &segment) {
-                Ok(target) => moved.push(MovedSegment { segment, target }),
+                Ok(target) => {
+                    if let Some(db) = &self.db {
+                        let record = NewRecording {
+                            camera: segment.camera.clone(),
+                            path: target.to_string_lossy().to_string(),
+                            start_time: segment.start_time,
+                            end_time: segment.end_time,
+                            duration: segment.end_time - segment.start_time,
+                            motion: 0,
+                            objects: 0,
+                            stream_type: "main".to_string(),
+                            local_date: segment.local_date.clone(),
+                            local_hour: segment.local_hour.clone(),
+                        };
+
+                        if let Err(error) = db.insert_recording(&record) {
+                            tracing::warn!(
+                                path = %target.display(),
+                                error = %error,
+                                "failed to index recording"
+                            );
+                        }
+                    }
+
+                    moved.push(MovedSegment { segment, target });
+                }
                 Err(error) => tracing::warn!(
                     path = %segment.path.display(),
                     error = %error,
@@ -142,6 +176,29 @@ mod tests {
 
         assert!(moved.is_empty());
         assert!(source.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn indexes_moved_segment() {
+        let (root, cache, recordings) = setup();
+        let source = cache.join("cam@20261205034142+0300.mp4");
+        std::fs::write(&source, b"data").unwrap();
+
+        let db_path = root.join("frigate.db");
+        let db = crate::db::RecordDb::open(&db_path).unwrap();
+        let manager = RecordManager::new(&cache, &recordings, 10.0).with_db(db);
+        let moved = manager.process_at(now() + 120.0).unwrap();
+        assert_eq!(moved.len(), 1);
+
+        let reader = crate::db::RecordDb::open(&db_path).unwrap();
+        let rows = reader
+            .recordings_between("cam", 0.0, 4_000_000_000.0)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].camera, "cam");
+        assert!(rows[0].path.ends_with(".mp4"));
 
         let _ = std::fs::remove_dir_all(&root);
     }

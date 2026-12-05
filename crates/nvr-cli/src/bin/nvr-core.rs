@@ -25,6 +25,7 @@ use nvr_events::{
     save_snapshot, EventChangeKind, EventConfig, EventManager, MqttPublisher, SnapshotConfig,
 };
 use nvr_motion::MotionDetector;
+use nvr_record::{RecordDb, RecordManager};
 use nvr_track::{TrackConfig, Tracker, ZoneTracker};
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -75,6 +76,15 @@ enum Command {
         /// Directory for segment recording. Omit to disable recording.
         #[arg(long)]
         record_dir: Option<String>,
+
+        /// Frigate-style recordings directory
+        /// (`recordings/YYYY-MM-DD/HH/<cam>/<ts>.mp4`). Requires `--record-dir`.
+        #[arg(long)]
+        recordings_dir: Option<String>,
+
+        /// SQLite index path (default: `<recordings_dir>/../frigate.db`).
+        #[arg(long)]
+        db_path: Option<String>,
 
         /// Directory for event JPEG snapshots. Omit to disable snapshots.
         #[arg(long)]
@@ -142,6 +152,8 @@ fn main() -> Result<()> {
             duration,
             ffmpeg,
             record_dir,
+            recordings_dir,
+            db_path,
             snapshot_dir,
             cameras,
             stats_interval,
@@ -190,6 +202,8 @@ fn main() -> Result<()> {
                 RunOptions {
                     ffmpeg,
                     record_dir,
+                    recordings_dir: recordings_dir.map(PathBuf::from),
+                    db_path: db_path.map(PathBuf::from),
                     snapshot_dir: snapshot_dir.map(PathBuf::from),
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
                     stall_timeout: Duration::from_secs(stall_timeout.max(1)),
@@ -283,6 +297,8 @@ enum DetectorOptions {
 struct RunOptions {
     ffmpeg: String,
     record_dir: Option<String>,
+    recordings_dir: Option<PathBuf>,
+    db_path: Option<PathBuf>,
     snapshot_dir: Option<PathBuf>,
     stats_interval: Duration,
     stall_timeout: Duration,
@@ -489,6 +505,42 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
     let mqtt = MqttPublisher::new(&config.mqtt, "nvr-core").map(Arc::new);
     if let Some(mqtt) = &mqtt {
         mqtt.publish_availability(true);
+    }
+
+    if let (Some(cache_dir), Some(recordings_dir)) = (&options.record_dir, &options.recordings_dir)
+    {
+        let cache_dir = PathBuf::from(cache_dir);
+        let recordings_dir = recordings_dir.clone();
+        let db_path = options.db_path.clone().unwrap_or_else(|| {
+            recordings_dir
+                .parent()
+                .unwrap_or(&recordings_dir)
+                .join("frigate.db")
+        });
+
+        match RecordDb::open(&db_path) {
+            Ok(db) => {
+                let manager =
+                    RecordManager::new(cache_dir, recordings_dir.clone(), 10.0).with_db(db);
+                tracing::info!(
+                    recordings = %recordings_dir.display(),
+                    db = %db_path.display(),
+                    "recording index started"
+                );
+
+                std::thread::spawn(move || {
+                    while !STOP.load(Ordering::Relaxed) {
+                        if let Err(error) = manager.process() {
+                            tracing::warn!(error = %error, "record manager error");
+                        }
+                        sleep_interruptible(Duration::from_secs(5));
+                    }
+                });
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "failed to open recordings database");
+            }
+        }
     }
 
     install_sigint();
