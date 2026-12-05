@@ -92,6 +92,7 @@ docs/
   12-frame-pipeline.md     пул кадров и режимы capture
   13-runner.md             capture + motion + record, supervisor
   14-motion-masks.md       маски motion из полигонов
+  15-keyframe-validation.md  проверка keyframe на сервере (5.4×)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```
