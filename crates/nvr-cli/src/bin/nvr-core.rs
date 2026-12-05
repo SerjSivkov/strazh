@@ -12,6 +12,8 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, RecordOutput};
 use nvr_core::{CameraConfig, NvrConfig};
+#[cfg(feature = "openvino")]
+use nvr_detect::OpenVinoDetector;
 #[cfg(feature = "ort-dynamic")]
 use nvr_detect::OrtDetector;
 use nvr_detect::{
@@ -28,6 +30,7 @@ enum DetectorArg {
     None,
     Onnx,
     Ort,
+    Openvino,
 }
 
 #[derive(Parser, Debug)]
@@ -84,14 +87,23 @@ enum Command {
         #[arg(long, value_enum, default_value_t = DetectorArg::None)]
         detector: DetectorArg,
 
-        /// ONNX model path (required with `--detector onnx` or `ort`).
+        /// ONNX model path (required with `--detector onnx` or `ort`),
+        /// or OpenVINO IR `.xml` with `--detector openvino`.
         #[arg(long)]
         model: Option<String>,
+
+        /// OpenVINO IR `.bin` weights (required with `--detector openvino`).
+        #[arg(long)]
+        model_bin: Option<String>,
 
         /// Shared ONNX Runtime library for `--detector ort`
         /// (e.g. `sherpa_onnx/lib/libonnxruntime.so`).
         #[arg(long)]
         onnx_lib: Option<String>,
+
+        /// OpenVINO device (`CPU`, `GPU`, `NPU`).
+        #[arg(long, default_value = "CPU")]
+        openvino_device: String,
 
         /// Detector confidence threshold.
         #[arg(long, default_value_t = 0.25)]
@@ -126,7 +138,9 @@ fn main() -> Result<()> {
             stall_timeout,
             detector,
             model,
+            model_bin,
             onnx_lib,
+            openvino_device,
             confidence,
             max_regions,
         } => {
@@ -144,6 +158,17 @@ fn main() -> Result<()> {
                     lib: PathBuf::from(
                         onnx_lib.context("--onnx-lib is required with --detector ort")?,
                     ),
+                    confidence,
+                    max_regions,
+                },
+                DetectorArg::Openvino => DetectorOptions::OpenVino {
+                    model: PathBuf::from(
+                        model.context("--model is required with --detector openvino")?,
+                    ),
+                    model_bin: PathBuf::from(
+                        model_bin.context("--model-bin is required with --detector openvino")?,
+                    ),
+                    device: openvino_device,
                     confidence,
                     max_regions,
                 },
@@ -233,6 +258,13 @@ enum DetectorOptions {
         confidence: f32,
         max_regions: usize,
     },
+    OpenVino {
+        model: PathBuf,
+        model_bin: PathBuf,
+        device: String,
+        confidence: f32,
+        max_regions: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -258,6 +290,16 @@ fn coco_labels() -> Vec<String> {
     // placeholders; the camera's `objects.track` filter drops them.
     let mut labels = vec!["person".to_string()];
     for index in 1..80 {
+        labels.push(format!("class_{index}"));
+    }
+    labels
+}
+
+fn coco91_labels() -> Vec<String> {
+    // OpenVINO SSDLite uses the 91-class COCO labelmap: 0 = background,
+    // 1 = person. Other classes are placeholders.
+    let mut labels = vec!["background".to_string(), "person".to_string()];
+    for index in 2..91 {
         labels.push(format!("class_{index}"));
     }
     labels
@@ -367,6 +409,64 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                 anyhow::bail!(
                     "nvr-core was built without the ort-dynamic feature; \
                      rebuild with `--features ort-dynamic`"
+                );
+            }
+        }
+        DetectorOptions::OpenVino {
+            model,
+            model_bin,
+            device,
+            confidence,
+            max_regions,
+        } => {
+            #[cfg(feature = "openvino")]
+            {
+                let spec = InputSpec {
+                    width: 300,
+                    height: 300,
+                    layout: Layout::Nhwc,
+                    pixel_format: ModelPixelFormat::Bgr,
+                    dtype: DType::U8,
+                };
+                let labels = coco91_labels();
+                let openvino = OpenVinoDetector::new(
+                    model,
+                    model_bin,
+                    device,
+                    spec,
+                    labels.clone(),
+                    *confidence,
+                )
+                .with_context(|| {
+                    format!(
+                        "failed to load OpenVINO model {} ({})",
+                        model.display(),
+                        model_bin.display()
+                    )
+                })?;
+
+                tracing::info!(
+                    model = %model.display(),
+                    device = %device,
+                    confidence,
+                    max_regions,
+                    "OpenVINO detector loaded"
+                );
+
+                Some(shared_detector(
+                    Box::new(openvino),
+                    spec,
+                    labels,
+                    *max_regions,
+                ))
+            }
+
+            #[cfg(not(feature = "openvino"))]
+            {
+                let _ = (model, model_bin, device, confidence, max_regions);
+                anyhow::bail!(
+                    "nvr-core was built without the openvino feature; \
+                     rebuild with `--features openvino`"
                 );
             }
         }

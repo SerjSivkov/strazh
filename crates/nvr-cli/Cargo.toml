@@ -16,6 +16,7 @@ path = "src/bin/nvr-core.rs"
 [features]
 default = []
 ort-dynamic = ["nvr-detect/ort-dynamic"]
+openvino = ["nvr-detect/openvino"]
 
 [dependencies]
 anyhow = { workspace = true }
