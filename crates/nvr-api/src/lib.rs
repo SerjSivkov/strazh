@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use nvr_core::NvrConfig;
-use nvr_record::{snapshot_from_recording, DaySummary, DbError, RecordDb};
+use nvr_record::{frame_path, list_frames, snapshot_from_recording, DaySummary, DbError, RecordDb};
 use serde::{Deserialize, Serialize};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -218,6 +218,11 @@ pub fn router(state: ApiState) -> Router {
             "/api/:camera/recordings/:frame_time/snapshot.jpg",
             get(recording_snapshot_handler),
         )
+        .route(
+            "/api/preview/:camera/start/:start/end/:end/frames",
+            get(preview_frames_handler),
+        )
+        .route("/api/preview/:camera/:file", get(preview_frame_handler))
         .with_state(state)
 }
 
@@ -314,6 +319,80 @@ async fn recording_snapshot_handler(
         .into_response())
 }
 
+#[derive(Debug, Serialize)]
+struct PreviewFrameResponse {
+    time: f64,
+    frame: String,
+}
+
+async fn preview_frames_handler(
+    State(state): State<ApiState>,
+    AxumPath((camera, start, end)): AxumPath<(String, f64, f64)>,
+) -> Result<Json<Vec<PreviewFrameResponse>>, ApiError> {
+    ensure_camera(&state, &camera)?;
+
+    if end < start {
+        return Err(ApiError::bad_request("end must be greater than start"));
+    }
+
+    let root = state
+        .preview_dir
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("preview frames are not configured"))?;
+    let camera_for_task = camera.clone();
+
+    let frames = tokio::task::spawn_blocking(move || {
+        list_frames(&root, &camera_for_task, start, end)
+            .map_err(|error| ApiError::internal(error.to_string()))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(
+        frames
+            .into_iter()
+            .map(|frame| PreviewFrameResponse {
+                time: frame.time,
+                frame: format!("/api/preview/{camera}/{:.3}.jpg", frame.time),
+            })
+            .collect(),
+    ))
+}
+
+async fn preview_frame_handler(
+    State(state): State<ApiState>,
+    AxumPath((camera, file)): AxumPath<(String, String)>,
+) -> Result<Response, ApiError> {
+    ensure_camera(&state, &camera)?;
+
+    let root = state
+        .preview_dir
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("preview frames are not configured"))?;
+
+    let stem = file
+        .strip_suffix(".jpg")
+        .ok_or_else(|| ApiError::bad_request("expected a .jpg frame"))?;
+    let time: f64 = stem
+        .parse()
+        .map_err(|_| ApiError::bad_request("invalid frame time"))?;
+    let path = frame_path(&root, &camera, time)
+        .ok_or_else(|| ApiError::bad_request("invalid frame time"))?;
+
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| ApiError::not_found("preview frame not found"))?;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "private, max-age=60"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
 /// Serve until the future is cancelled.
 pub async fn serve(state: ApiState, addr: SocketAddr) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -335,7 +414,7 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use http_body_util::BodyExt;
-    use nvr_record::NewRecording;
+    use nvr_record::{NewRecording, PreviewConfig, PreviewWriter};
     use tower::ServiceExt;
 
     fn test_state() -> ApiState {
@@ -434,12 +513,16 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
     fn temp_root() -> PathBuf {
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
             .unwrap_or(0);
-        let root = std::env::temp_dir().join(format!("nvr-api-{}-{}", std::process::id(), unique));
+        let seq = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("nvr-api-{}-{}-{}", std::process::id(), unique, seq));
         std::fs::create_dir_all(&root).unwrap();
         root
     }
@@ -511,6 +594,58 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn preview_frames_are_listed_and_served() {
+        let root = temp_root();
+        let writer = PreviewWriter::new(
+            &root,
+            "cam",
+            PreviewConfig {
+                fps: 1.0,
+                width: 0,
+                quality: 80,
+                retention_hours: 1,
+            },
+        );
+        writer.write_rgb(1000.0, &[64u8; 2 * 2 * 3], 2, 2).unwrap();
+
+        let mut state = test_state();
+        state.preview_dir = Some(root.clone());
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/preview/cam/start/900/end/1100/frames")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json.as_array().unwrap().len(), 1);
+        assert_eq!(json[0]["time"], 1000.0);
+        assert_eq!(json[0]["frame"], "/api/preview/cam/1000.000.jpg");
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/preview/cam/1000.000.jpg")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/jpeg");
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(!bytes.is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
     }
