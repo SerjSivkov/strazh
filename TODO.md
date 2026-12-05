@@ -127,7 +127,9 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 ## M6. Record
 
-- [ ] **M6.1** Remux в fMP4-сегменты, путь как у Frigate.
+- [x] **M6.1** Раскладка сегментов: парсинг имени, перенос в
+      `recordings/YYYY-MM-DD/HH/<cam>/<ts>.mp4` (`crates/nvr-record`,
+      6 тестов, `docs/33`).
 - [ ] **M6.2** SQLite-индекс (`recordings`), WAL, batched insert.
 - [ ] **M6.3** Retention/cleanup, disk guard.
 - [ ] **M6.4** VOD/HLS, clip.mp4, export.
