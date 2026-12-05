@@ -80,6 +80,7 @@ crates/
                  dilate → connected components → boxes
   nvr-record/    сегменты, SQLite-индекс, retention, VOD, preview
   nvr-api/       axum: version/config/stats
+  nvr-face/      YuNet, выравнивание, эмбеддинги FaceNet/ArcFace
   nvr-cli/       nvr-bench
 docs/
   01-frigate-analysis.md   как устроен Frigate и где проходит поток кадров  02-cpu-hotspots.md       куда уходит CPU в вашей инсталляции + быстрые победы
@@ -126,6 +127,7 @@ docs/
   43-vod-api.md            API: clip.mp4 и VOD/HLS (M7.6)
   44-websocket.md          WebSocket /ws и MQTT (M7.7)
   45-contract-tests.md     контрактные тесты на фикстурах Frigate (M7.8)
+  46-faces.md              лица: детекция и эмбеддинги (M8.1)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

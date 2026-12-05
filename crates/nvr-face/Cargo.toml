@@ -1,0 +1,16 @@
+[package]
+name = "nvr-face"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+ort-dynamic = ["dep:ort"]
+
+[dependencies]
+nvr-core = { path = "../nvr-core" }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = ["std", "load-dynamic", "api-24"] }

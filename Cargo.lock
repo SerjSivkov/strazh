@@ -1239,6 +1239,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nvr-face"
+version = "0.1.0"
+dependencies = [
+ "nvr-core",
+ "ort",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "nvr-motion"
 version = "0.1.0"
 dependencies = [

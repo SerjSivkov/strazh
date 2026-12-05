@@ -357,7 +357,7 @@ impl Default for BirdseyeConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FaceRecognitionConfig {
     pub enabled: bool,
@@ -365,6 +365,30 @@ pub struct FaceRecognitionConfig {
     pub save_attempts: u32,
     pub min_area: u32,
     pub blur_confidence_filter: bool,
+    /// Distance above which a face is treated as unknown.
+    pub unknown_score: f32,
+    /// Minimum YuNet detection score.
+    pub detection_threshold: f32,
+    /// Embedding distance at or below which faces match.
+    pub recognition_threshold: f32,
+    /// Minimum recognized faces before applying a sub-label.
+    pub min_faces: u32,
+}
+
+impl Default for FaceRecognitionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            model_size: "small".into(),
+            save_attempts: 200,
+            min_area: 750,
+            blur_confidence_filter: true,
+            unknown_score: 0.8,
+            detection_threshold: 0.7,
+            recognition_threshold: 0.9,
+            min_faces: 1,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
