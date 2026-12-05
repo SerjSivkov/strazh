@@ -93,6 +93,7 @@ docs/
   13-runner.md             capture + motion + record, supervisor
   14-motion-masks.md       маски motion из полигонов
   15-keyframe-validation.md  проверка keyframe на сервере (5.4×)
+  16-hwaccel.md            проверка аппаратного декода на сервере
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```
