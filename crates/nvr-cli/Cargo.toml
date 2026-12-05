@@ -9,6 +9,10 @@ license.workspace = true
 name = "nvr-bench"
 path = "src/main.rs"
 
+[[bin]]
+name = "nvr-core"
+path = "src/bin/nvr-core.rs"
+
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }
