@@ -96,6 +96,7 @@ docs/
   16-hwaccel.md            проверка аппаратного декода на сервере
   17-detection-regions.md  регионы детектора (M4.1)
   18-tensor-prep.md        tensor prep без OpenCV (M4.2)
+  19-detector-trait.md     trait детектора и MockDetector (M4.3)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

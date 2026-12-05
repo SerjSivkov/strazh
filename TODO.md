@@ -88,7 +88,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (`crates/nvr-detect`, 9 тестов, `docs/17`).
 - [x] **M4.2** Tensor prep: YUV→RGB, resize, NHWC/NCHW, u8/f32
       (`crates/nvr-detect/src/tensor.rs`, 6 тестов, `docs/18`).
-- [ ] **M4.3** Trait `Detector`, батчинг.
+- [x] **M4.3** Trait `Detector`, `Detection`, `MockDetector`, батчинг
+      (`crates/nvr-detect/src/detector.rs`, `docs/19`).
 - [ ] **M4.4** ONNX Runtime detector (`ort`), CPU.
 - [ ] **M4.5** TFLite detector (совместимость с текущей моделью).
 - [ ] **M4.6** NMS, фильтры объектов, порог.
