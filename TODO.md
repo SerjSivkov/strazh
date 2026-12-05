@@ -38,7 +38,7 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 - [x] **M0.1** `git init`, CI (fmt/clippy/test), базовый scaffold.
 - [x] **M0.2** TODO.md с этапами и baseline-фактами.
-- [~] **M0.3** `docs/10-server-baseline.md` + `bench/remote.sh`
+- [x] **M0.3** `docs/10-server-baseline.md` + `bench/remote.sh`
       (кросс-сборка Linux x86_64, запуск на сервере внутри контейнера).
 - [x] **M0.4** `nvr-core validate-config` на реальном `/opt/nvr/config.yml`
       (без секретов; проверка, что 13 камер парсятся).
