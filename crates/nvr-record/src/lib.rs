@@ -5,8 +5,13 @@ pub mod db;
 pub mod manager;
 pub mod retention;
 pub mod segment;
+pub mod vod;
 
 pub use db::{DaySummary, DbError, HourSummary, NewRecording, RecordDb, RecordingRow};
 pub use manager::{MovedSegment, RecordError, RecordManager};
 pub use retention::{cleanup, cleanup_at, CleanupStats, RetentionConfig, RetentionError};
 pub use segment::{move_segment, parse_segment_name, scan_cache, target_path, Segment};
+pub use vod::{
+    build_concat_list, clip_args, export_clip, export_hls, hls_args, load_segments, VodError,
+    VodSegment,
+};

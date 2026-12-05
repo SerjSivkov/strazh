@@ -134,7 +134,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       переносе, `summary` (`crates/nvr-record/src/db.rs`, `docs/34`).
 - [x] **M6.3** Retention/cleanup, disk guard
       (`crates/nvr-record/src/retention.rs`, `--retain-days`, `docs/35`).
-- [ ] **M6.4** VOD/HLS, clip.mp4, export.
+- [x] **M6.4** VOD/HLS, clip.mp4, export
+      (`crates/nvr-record/src/vod.rs`, `nvr-core clip`, `docs/36`).
 - [ ] **M6.5** Preview frames (1–2 fps, WebP/JPEG).
 
 ## M7. API

@@ -25,7 +25,7 @@ use nvr_events::{
     save_snapshot, EventChangeKind, EventConfig, EventManager, MqttPublisher, SnapshotConfig,
 };
 use nvr_motion::MotionDetector;
-use nvr_record::{RecordDb, RecordManager, RetentionConfig};
+use nvr_record::{export_clip, load_segments, RecordDb, RecordManager, RetentionConfig};
 use nvr_track::{TrackConfig, Tracker, ZoneTracker};
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -136,6 +136,41 @@ enum Command {
         #[arg(long, default_value_t = 4)]
         max_regions: usize,
     },
+
+    /// Export a time range from indexed recordings into one MP4.
+    Clip {
+        /// SQLite index path (`frigate.db`).
+        #[arg(long)]
+        db: String,
+
+        /// Camera name as stored in the index.
+        #[arg(long)]
+        camera: String,
+
+        /// Range start, Unix seconds.
+        #[arg(long)]
+        start: f64,
+
+        /// Range end, Unix seconds.
+        #[arg(long)]
+        end: f64,
+
+        /// Output MP4 path.
+        #[arg(long)]
+        output: String,
+
+        /// Stream type to use (`main` or `sub`).
+        #[arg(long, default_value = "main")]
+        stream: String,
+
+        /// FFmpeg binary.
+        #[arg(long, default_value = "ffmpeg")]
+        ffmpeg: String,
+
+        /// Directory for the temporary concat list (default: output parent).
+        #[arg(long)]
+        work_dir: Option<String>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -218,7 +253,63 @@ fn main() -> Result<()> {
                 cameras,
             )
         }
+        Command::Clip {
+            db,
+            camera,
+            start,
+            end,
+            output,
+            stream,
+            ffmpeg,
+            work_dir,
+        } => export_clip_command(
+            &db, &camera, start, end, &output, &stream, &ffmpeg, work_dir,
+        ),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_clip_command(
+    db_path: &str,
+    camera: &str,
+    start: f64,
+    end: f64,
+    output: &str,
+    stream: &str,
+    ffmpeg: &str,
+    work_dir: Option<String>,
+) -> Result<()> {
+    let db = RecordDb::open(db_path).context("open recordings index")?;
+    let segments = load_segments(&db, camera, start, end, Some(stream))?;
+
+    if segments.is_empty() {
+        anyhow::bail!("no {stream} recordings for {camera} in [{start}, {end}]");
+    }
+
+    let output = PathBuf::from(output);
+    let work_dir = work_dir.map(PathBuf::from).unwrap_or_else(|| {
+        output
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    });
+
+    export_clip(
+        std::path::Path::new(ffmpeg),
+        &segments,
+        start,
+        end,
+        &output,
+        &work_dir,
+    )?;
+
+    println!(
+        "wrote {} from {} segment(s)",
+        output.display(),
+        segments.len()
+    );
+    Ok(())
 }
 
 fn validate(path: &str) -> Result<()> {
