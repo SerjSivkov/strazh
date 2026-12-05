@@ -70,6 +70,8 @@ Frigate на том же хосте тратит на motion/tensor prep в ра
 
 ```
 TODO.md          план по этапам и статус (один пункт = один коммит)
+architecture/    ADR: архитектурные решения (контекст, решение, последствия)
+docs/            реализация, замеры, API, baseline
 crates/
   nvr-core/      типы: Frame, Rect, PixelFormat, конфиг, ошибки
   nvr-capture/   FFmpeg → rawvideo yuv420p → Frame
