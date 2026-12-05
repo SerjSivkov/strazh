@@ -15,7 +15,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use nvr_core::NvrConfig;
-use nvr_record::{frame_path, list_frames, snapshot_from_recording, DaySummary, DbError, RecordDb};
+use nvr_record::{
+    frame_path, list_frames, snapshot_from_recording, DaySummary, DbError, EventRow, EventsQuery,
+    RecordDb,
+};
 use serde::{Deserialize, Serialize};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -223,6 +226,16 @@ pub fn router(state: ApiState) -> Router {
             get(preview_frames_handler),
         )
         .route("/api/preview/:camera/:file", get(preview_frame_handler))
+        .route("/api/events", get(events_handler))
+        .route("/api/events/:event_id", get(event_handler))
+        .route(
+            "/api/events/:event_id/snapshot.jpg",
+            get(event_snapshot_handler),
+        )
+        .route(
+            "/api/events/:event_id/thumbnail.jpg",
+            get(event_snapshot_handler),
+        )
         .with_state(state)
 }
 
@@ -382,6 +395,116 @@ async fn preview_frame_handler(
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|_| ApiError::not_found("preview frame not found"))?;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "private, max-age=60"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+#[derive(Debug, Serialize)]
+struct EventResponse {
+    #[serde(flatten)]
+    event: EventRow,
+    thumbnail: String,
+    snapshot: String,
+    clip: String,
+}
+
+impl EventResponse {
+    fn from_row(row: EventRow) -> Self {
+        let id = row.id.clone();
+        Self {
+            event: row,
+            thumbnail: format!("/api/events/{id}/thumbnail.jpg"),
+            snapshot: format!("/api/events/{id}/snapshot.jpg"),
+            clip: format!("/api/events/{id}/clip.mp4"),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct EventsParams {
+    camera: Option<String>,
+    label: Option<String>,
+    after: Option<f64>,
+    before: Option<f64>,
+    limit: Option<u32>,
+}
+
+fn events_db(state: &ApiState) -> Result<PathBuf, ApiError> {
+    state
+        .db_path
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("recordings database is not configured"))
+}
+
+async fn events_handler(
+    State(state): State<ApiState>,
+    Query(params): Query<EventsParams>,
+) -> Result<Json<Vec<EventResponse>>, ApiError> {
+    if let Some(camera) = &params.camera {
+        ensure_camera(&state, camera)?;
+    }
+
+    let db_path = events_db(&state)?;
+
+    let events = tokio::task::spawn_blocking(move || -> Result<Vec<EventRow>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.events(&EventsQuery {
+            camera: params.camera,
+            label: params.label,
+            after: params.after,
+            before: params.before,
+            limit: params.limit,
+        })?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(
+        events.into_iter().map(EventResponse::from_row).collect(),
+    ))
+}
+
+async fn event_handler(
+    State(state): State<ApiState>,
+    AxumPath(event_id): AxumPath<String>,
+) -> Result<Json<EventResponse>, ApiError> {
+    let db_path = events_db(&state)?;
+
+    let event = tokio::task::spawn_blocking(move || -> Result<Option<EventRow>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.event(&event_id)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??
+    .ok_or_else(|| ApiError::not_found("event not found"))?;
+
+    Ok(Json(EventResponse::from_row(event)))
+}
+
+async fn event_snapshot_handler(
+    State(state): State<ApiState>,
+    AxumPath(event_id): AxumPath<String>,
+) -> Result<Response, ApiError> {
+    let db_path = events_db(&state)?;
+
+    let snapshot_path = tokio::task::spawn_blocking(move || -> Result<Option<String>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.event(&event_id)?.and_then(|event| event.snapshot_path))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??
+    .ok_or_else(|| ApiError::not_found("event snapshot not found"))?;
+
+    let bytes = tokio::fs::read(&snapshot_path)
+        .await
+        .map_err(|_| ApiError::not_found("event snapshot not found"))?;
 
     Ok((
         [
@@ -646,6 +769,79 @@ mod tests {
         assert_eq!(response.headers()[header::CONTENT_TYPE], "image/jpeg");
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         assert!(!bytes.is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn events_are_listed_and_served() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        let snapshot_path = root.join("snap.jpg");
+        std::fs::write(&snapshot_path, b"jpegdata").unwrap();
+
+        let db = RecordDb::open(&db_path).unwrap();
+        db.upsert_event(&EventRow {
+            id: "evt".into(),
+            camera: "cam".into(),
+            label: "person".into(),
+            sub_label: None,
+            start_time: 1000.0,
+            end_time: Some(1010.0),
+            false_positive: None,
+            zones: vec!["yard".into()],
+            entered_zones: vec!["yard".into()],
+            has_clip: false,
+            has_snapshot: true,
+            snapshot_path: Some(snapshot_path.display().to_string()),
+            data: serde_json::json!({"score": 0.9}),
+        })
+        .unwrap();
+
+        let mut state = test_state();
+        state.db_path = Some(db_path);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events?camera=cam&label=person")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json.as_array().unwrap().len(), 1);
+        assert_eq!(json[0]["id"], "evt");
+        assert_eq!(json[0]["label"], "person");
+        assert_eq!(json[0]["snapshot"], "/api/events/evt/snapshot.jpg");
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events/evt")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events/evt/snapshot.jpg")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/jpeg");
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&bytes[..], b"jpegdata");
 
         let _ = std::fs::remove_dir_all(&root);
     }

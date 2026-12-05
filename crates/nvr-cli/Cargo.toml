@@ -30,5 +30,6 @@ nvr-events = { path = "../nvr-events" }
 nvr-motion = { path = "../nvr-motion" }
 nvr-record = { path = "../nvr-record" }
 nvr-track = { path = "../nvr-track" }
+serde_json = "1"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

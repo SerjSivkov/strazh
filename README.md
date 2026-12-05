@@ -121,6 +121,7 @@ docs/
   39-recordings-api.md     API: summary записей (M7.2)
   40-recording-snapshot.md API: snapshot из записи (M7.3)
   41-preview-api.md        API: preview frames (M7.4)
+  42-events-api.md         события в SQLite и API (M7.5)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

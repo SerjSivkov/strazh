@@ -63,6 +63,34 @@ pub struct DaySummary {
     pub hours: Vec<HourSummary>,
 }
 
+/// Event row persisted by the runner and served by `/api/events`.
+#[derive(Debug, Clone, Serialize)]
+pub struct EventRow {
+    pub id: String,
+    pub camera: String,
+    pub label: String,
+    pub sub_label: Option<String>,
+    pub start_time: f64,
+    pub end_time: Option<f64>,
+    pub false_positive: Option<bool>,
+    pub zones: Vec<String>,
+    pub entered_zones: Vec<String>,
+    pub has_clip: bool,
+    pub has_snapshot: bool,
+    pub snapshot_path: Option<String>,
+    pub data: serde_json::Value,
+}
+
+/// Filters for [`RecordDb::events`]. `None` means "any".
+#[derive(Debug, Clone, Default)]
+pub struct EventsQuery {
+    pub camera: Option<String>,
+    pub label: Option<String>,
+    pub after: Option<f64>,
+    pub before: Option<f64>,
+    pub limit: Option<u32>,
+}
+
 pub struct RecordDb {
     conn: Connection,
 }
@@ -224,6 +252,106 @@ impl RecordDb {
         Ok(())
     }
 
+    /// Insert or update an event (started/updated/ended).
+    pub fn upsert_event(&self, event: &EventRow) -> Result<(), DbError> {
+        self.conn.execute(
+            "INSERT INTO events
+                (id, camera, label, sub_label, start_time, end_time, false_positive,
+                 zones, entered_zones, has_clip, has_snapshot, snapshot_path, data)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(id) DO UPDATE SET
+                camera = excluded.camera,
+                label = excluded.label,
+                sub_label = excluded.sub_label,
+                start_time = excluded.start_time,
+                end_time = excluded.end_time,
+                false_positive = excluded.false_positive,
+                zones = excluded.zones,
+                entered_zones = excluded.entered_zones,
+                has_clip = excluded.has_clip,
+                has_snapshot = excluded.has_snapshot,
+                snapshot_path = excluded.snapshot_path,
+                data = excluded.data",
+            params![
+                event.id,
+                event.camera,
+                event.label,
+                event.sub_label,
+                event.start_time,
+                event.end_time,
+                event.false_positive.map(i64::from),
+                serde_json::to_string(&event.zones).unwrap_or_else(|_| "[]".into()),
+                serde_json::to_string(&event.entered_zones).unwrap_or_else(|_| "[]".into()),
+                i64::from(event.has_clip),
+                i64::from(event.has_snapshot),
+                event.snapshot_path,
+                event.data.to_string(),
+            ],
+        )?;
+
+        Ok(())
+    }
+
+    pub fn events(&self, query: &EventsQuery) -> Result<Vec<EventRow>, DbError> {
+        let limit = query.limit.unwrap_or(100).clamp(1, 1000) as i64;
+
+        let mut statement = self.conn.prepare(
+            "SELECT id, camera, label, sub_label, start_time, end_time, false_positive,
+                    zones, entered_zones, has_clip, has_snapshot, snapshot_path, data
+             FROM events
+             WHERE (?1 IS NULL OR camera = ?1)
+               AND (?2 IS NULL OR label = ?2)
+               AND (?3 IS NULL OR start_time >= ?3)
+               AND (?4 IS NULL OR start_time <= ?4)
+             ORDER BY start_time DESC
+             LIMIT ?5",
+        )?;
+
+        let rows = statement.query_map(
+            params![
+                query.camera.as_deref(),
+                query.label.as_deref(),
+                query.after,
+                query.before,
+                limit
+            ],
+            map_event,
+        )?;
+
+        let mut events = Vec::new();
+        for row in rows {
+            events.push(row?);
+        }
+
+        Ok(events)
+    }
+
+    pub fn event(&self, id: &str) -> Result<Option<EventRow>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, camera, label, sub_label, start_time, end_time, false_positive,
+                    zones, entered_zones, has_clip, has_snapshot, snapshot_path, data
+             FROM events
+             WHERE id = ?1
+             LIMIT 1",
+        )?;
+
+        let mut rows = statement.query_map(params![id], map_event)?;
+
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn set_event_snapshot(&self, id: &str, path: &str) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE events SET has_snapshot = 1, snapshot_path = ?2 WHERE id = ?1",
+            params![id, path],
+        )?;
+
+        Ok(())
+    }
+
     pub fn all_recordings(&self) -> Result<Vec<RecordingRow>, DbError> {
         let mut statement = self.conn.prepare(
             "SELECT id, camera, path, start_time, end_time, duration, motion,
@@ -299,6 +427,28 @@ fn map_recording(row: &rusqlite::Row<'_>) -> rusqlite::Result<RecordingRow> {
         stream_type: row.get(8)?,
         local_date: row.get(9)?,
         local_hour: row.get(10)?,
+    })
+}
+
+fn map_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<EventRow> {
+    let zones: String = row.get(7)?;
+    let entered_zones: String = row.get(8)?;
+    let data: String = row.get(12)?;
+
+    Ok(EventRow {
+        id: row.get(0)?,
+        camera: row.get(1)?,
+        label: row.get(2)?,
+        sub_label: row.get(3)?,
+        start_time: row.get(4)?,
+        end_time: row.get(5)?,
+        false_positive: row.get::<_, Option<i64>>(6)?.map(|value| value != 0),
+        zones: serde_json::from_str(&zones).unwrap_or_default(),
+        entered_zones: serde_json::from_str(&entered_zones).unwrap_or_default(),
+        has_clip: row.get::<_, i64>(9)? != 0,
+        has_snapshot: row.get::<_, i64>(10)? != 0,
+        snapshot_path: row.get(11)?,
+        data: serde_json::from_str(&data).unwrap_or(serde_json::Value::Null),
     })
 }
 
@@ -385,5 +535,66 @@ mod tests {
 
         db.delete_recordings(&[old[0].id]).unwrap();
         assert!(db.recordings_before(200.0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn upserts_and_queries_events() {
+        fn event(id: &str, camera: &str, label: &str, start: f64) -> EventRow {
+            EventRow {
+                id: id.into(),
+                camera: camera.into(),
+                label: label.into(),
+                sub_label: None,
+                start_time: start,
+                end_time: None,
+                false_positive: None,
+                zones: vec!["yard".into()],
+                entered_zones: Vec::new(),
+                has_clip: false,
+                has_snapshot: false,
+                snapshot_path: None,
+                data: serde_json::json!({"score": 0.9}),
+            }
+        }
+
+        let db = RecordDb::in_memory().unwrap();
+        let mut first = event("a", "cam", "person", 100.0);
+        db.upsert_event(&first).unwrap();
+        first.end_time = Some(110.0);
+        first.has_clip = true;
+        db.upsert_event(&first).unwrap();
+        db.upsert_event(&event("b", "cam", "car", 200.0)).unwrap();
+        db.upsert_event(&event("c", "other", "person", 300.0))
+            .unwrap();
+
+        let stored = db.event("a").unwrap().unwrap();
+        assert_eq!(stored.end_time, Some(110.0));
+        assert!(stored.has_clip);
+        assert_eq!(stored.zones, vec!["yard".to_string()]);
+
+        let people = db
+            .events(&EventsQuery {
+                camera: Some("cam".into()),
+                label: Some("person".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(people.len(), 1);
+        assert_eq!(people[0].id, "a");
+
+        let recent = db
+            .events(&EventsQuery {
+                after: Some(150.0),
+                limit: Some(1),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].id, "c");
+
+        db.set_event_snapshot("b", "/snap/b.jpg").unwrap();
+        let b = db.event("b").unwrap().unwrap();
+        assert!(b.has_snapshot);
+        assert_eq!(b.snapshot_path.as_deref(), Some("/snap/b.jpg"));
     }
 }

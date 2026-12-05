@@ -1111,6 +1111,7 @@ dependencies = [
  "nvr-motion",
  "nvr-record",
  "nvr-track",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
 ]
@@ -1166,6 +1167,7 @@ dependencies = [
  "nvr-detect",
  "rusqlite",
  "serde",
+ "serde_json",
  "thiserror",
  "tracing",
 ]

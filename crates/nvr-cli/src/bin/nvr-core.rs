@@ -539,7 +539,31 @@ fn shared_detector(
     })
 }
 
+fn event_row(event: &nvr_events::Event) -> nvr_record::EventRow {
+    nvr_record::EventRow {
+        id: event.id.clone(),
+        camera: event.camera.clone(),
+        label: event.label.clone(),
+        sub_label: event.sub_label.clone(),
+        start_time: event.start_time,
+        end_time: event.end_time,
+        false_positive: event.false_positive,
+        zones: event.zones.clone(),
+        entered_zones: event.entered_zones.clone(),
+        has_clip: event.has_clip,
+        has_snapshot: event.has_snapshot,
+        snapshot_path: event.snapshot_path.clone(),
+        data: serde_json::json!({
+            "box": event.data.box_norm,
+            "region": event.data.region_norm,
+            "score": event.data.score,
+            "top_score": event.data.top_score,
+        }),
+    }
+}
+
 fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>) -> Result<()> {
+    let mut options = options;
     let config = Arc::new(
         NvrConfig::load(config_path)
             .with_context(|| format!("failed to load config {config_path}"))?,
@@ -563,6 +587,18 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                 tracing::error!(error = %error, "api server stopped");
             }
         });
+    }
+
+    // One index for both recording segments and events.
+    if options.db_path.is_none() {
+        if let Some(recordings_dir) = &options.recordings_dir {
+            options.db_path = Some(
+                recordings_dir
+                    .parent()
+                    .unwrap_or(recordings_dir)
+                    .join("frigate.db"),
+            );
+        }
     }
 
     let detector = match &options.detector {
@@ -725,7 +761,6 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                 .unwrap_or(&recordings_dir)
                 .join("frigate.db")
         });
-
         match RecordDb::open(&db_path) {
             Ok(db) => {
                 let manager =
@@ -1063,6 +1098,21 @@ fn run_camera_once(
     });
     let mut last_preview_cleanup: Option<Instant> = None;
 
+    let event_db = options
+        .db_path
+        .as_ref()
+        .and_then(|path| match RecordDb::open(path) {
+            Ok(db) => Some(db),
+            Err(error) => {
+                tracing::warn!(
+                    db = %path.display(),
+                    error = %error,
+                    "failed to open event database"
+                );
+                None
+            }
+        });
+
     while !STOP.load(Ordering::Relaxed) {
         let Some(frame) = source.next_frame()? else {
             break;
@@ -1153,6 +1203,16 @@ fn run_camera_once(
                         mqtt.publish_event(change.kind, &change.event);
                     }
 
+                    if let Some(db) = &event_db {
+                        if let Err(error) = db.upsert_event(&event_row(&change.event)) {
+                            tracing::warn!(
+                                event_id = %change.event.id,
+                                error = %error,
+                                "failed to persist event"
+                            );
+                        }
+                    }
+
                     match change.kind {
                         EventChangeKind::Started => {
                             events_started_total += 1;
@@ -1180,6 +1240,18 @@ fn run_camera_once(
                                             &change.event.id,
                                             path.display().to_string(),
                                         );
+                                        if let Some(db) = &event_db {
+                                            if let Err(error) = db.set_event_snapshot(
+                                                &change.event.id,
+                                                &path.display().to_string(),
+                                            ) {
+                                                tracing::warn!(
+                                                    event_id = %change.event.id,
+                                                    error = %error,
+                                                    "failed to persist event snapshot"
+                                                );
+                                            }
+                                        }
                                         tracing::info!(
                                             camera = %camera.name,
                                             event_id = %change.event.id,

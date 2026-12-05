@@ -9,7 +9,9 @@ pub mod retention;
 pub mod segment;
 pub mod vod;
 
-pub use db::{DaySummary, DbError, HourSummary, NewRecording, RecordDb, RecordingRow};
+pub use db::{
+    DaySummary, DbError, EventRow, EventsQuery, HourSummary, NewRecording, RecordDb, RecordingRow,
+};
 pub use extract::{snapshot_args, snapshot_from_recording, ExtractError};
 pub use manager::{MovedSegment, RecordError, RecordManager};
 pub use preview::{
