@@ -90,6 +90,7 @@ docs/
   10-server-baseline.md    baseline Frigate + keyframe-замеры на сервере
   11-config.md             Frigate-совместимый конфиг
   12-frame-pipeline.md     пул кадров и режимы capture
+  13-runner.md             capture + motion + record, supervisor
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

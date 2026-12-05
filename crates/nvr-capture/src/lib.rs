@@ -59,6 +59,9 @@ pub struct CaptureConfig {
     pub hwaccel: Option<String>,
     /// Extra input arguments placed before `-i` (e.g. HLS reconnect flags).
     pub input_args: Vec<String>,
+    /// Read the input at native frame rate (`-re`). Useful for local files;
+    /// live HLS/RTSP already arrives in real time.
+    pub realtime: bool,
     /// Loop local files forever, useful for benchmarks.
     pub loop_input: bool,
 }
@@ -75,6 +78,7 @@ impl Default for CaptureConfig {
             ffmpeg_path: "ffmpeg".to_string(),
             hwaccel: None,
             input_args: Vec::new(),
+            realtime: false,
             loop_input: false,
         }
     }
@@ -102,6 +106,10 @@ impl FfmpegSource {
 
         if cfg.loop_input {
             cmd.args(["-stream_loop", "-1"]);
+        }
+
+        if cfg.realtime {
+            cmd.arg("-re");
         }
 
         if let Some(hwaccel) = &cfg.hwaccel {

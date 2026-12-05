@@ -53,6 +53,10 @@ struct Args {
     #[arg(long, default_value = "bench")]
     camera: String,
 
+    /// Read the input at native frame rate (`-re`). Useful for local files.
+    #[arg(long)]
+    realtime: bool,
+
     /// How long to run, in seconds.
     #[arg(long, default_value_t = 30)]
     duration: u64,
@@ -146,6 +150,7 @@ fn bench(args: &Args) -> Result<()> {
         ffmpeg_path: args.ffmpeg.clone(),
         hwaccel: args.hwaccel.clone(),
         input_args: args.input_args.clone(),
+        realtime: args.realtime,
         loop_input,
     };
 
