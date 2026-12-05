@@ -53,7 +53,7 @@ elif [[ "$DETECTOR" == "ort" ]]; then
     --confidence "$CONFIDENCE" --max-regions "$MAX_REGIONS")
 elif [[ "$DETECTOR" == "openvino" ]]; then
   FEATURES="${FEATURES:-openvino}"
-  DOCKER_ENV+=(-e "LD_LIBRARY_PATH=$OPENVINO_LIBS")
+  DOCKER_ENV+=(-e "LD_LIBRARY_PATH=/tmp/ovlibs:$OPENVINO_LIBS")
   DET_ARGS+=(--detector openvino --model "$OPENVINO_MODEL"
     --model-bin "$OPENVINO_BIN" --openvino-device CPU
     --confidence "$CONFIDENCE" --max-regions "$MAX_REGIONS")
@@ -76,6 +76,14 @@ ssh "${SSH_OPTS[@]}" "$HOST" \
   "cd /tmp/nvr-core && CARGO_BUILD_JOBS=2 nice -n 19 cargo build --release --bin nvr-core $BUILD_FEATURES"
 
 echo "==> running ${CAMERAS[*]} for ${DURATION}s inside frigate container (detector=$DETECTOR)"
+if [[ "$DETECTOR" == "openvino" ]]; then
+  # openvino-finder looks for unversioned libopenvino_c.so; the container ships
+  # only versioned files. Create a small symlink dir for the loader.
+  ssh "${SSH_OPTS[@]}" "$HOST" \
+    "docker exec frigate sh -c 'mkdir -p /tmp/ovlibs; \
+      for f in $OPENVINO_LIBS/libopenvino_c.so.*; do ln -sf \"\$f\" /tmp/ovlibs/libopenvino_c.so; done; \
+      for f in $OPENVINO_LIBS/libopenvino.so.*; do ln -sf \"\$f\" /tmp/ovlibs/libopenvino.so; done'"
+fi
 ssh "${SSH_OPTS[@]}" "$HOST" \
   "docker cp /tmp/nvr-core/target/release/nvr-core frigate:/tmp/nvr-core && \
    if [ -f /tmp/nvr-core/models/yolov8n.onnx ]; then docker cp /tmp/nvr-core/models/yolov8n.onnx frigate:/tmp/yolov8n.onnx; fi && \
