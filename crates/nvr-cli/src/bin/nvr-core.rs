@@ -172,6 +172,9 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
 
     install_sigint();
 
+    let wall_start = Instant::now();
+    let cpu_start = cpu_times_self();
+
     if duration > 0 {
         let duration = Duration::from_secs(duration);
         std::thread::spawn(move || {
@@ -216,6 +219,21 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         let _ = handle.join();
     }
 
+    let wall = wall_start.elapsed().as_secs_f64().max(0.001);
+    let (self_user, self_sys) = cpu_times_self();
+    let (child_user, child_sys) = cpu_times_children();
+    let cpu_self = (self_user - cpu_start.0).max(0.0) + (self_sys - cpu_start.1).max(0.0);
+    let cpu_children = child_user + child_sys;
+    let cpu_total = cpu_self + cpu_children;
+
+    tracing::info!(
+        wall_s = wall,
+        cpu_self_s = cpu_self,
+        cpu_children_s = cpu_children,
+        cpu_total_s = cpu_total,
+        cpu_pct_one_core = cpu_total / wall * 100.0,
+        "cpu summary"
+    );
     tracing::info!("nvr-core stopped");
     Ok(())
 }
@@ -408,6 +426,41 @@ fn sleep_interruptible(duration: Duration) {
     while Instant::now() < end && !STOP.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(200));
     }
+}
+
+#[cfg(unix)]
+fn cpu_times_self() -> (f64, f64) {
+    read_rusage(libc::RUSAGE_SELF)
+}
+
+#[cfg(unix)]
+fn cpu_times_children() -> (f64, f64) {
+    read_rusage(libc::RUSAGE_CHILDREN)
+}
+
+#[cfg(unix)]
+fn read_rusage(who: libc::c_int) -> (f64, f64) {
+    // SAFETY: `getrusage` fills a zeroed `rusage`; the return value is checked.
+    unsafe {
+        let mut usage: libc::rusage = std::mem::zeroed();
+        if libc::getrusage(who, &mut usage) == 0 {
+            let user = usage.ru_utime.tv_sec as f64 + usage.ru_utime.tv_usec as f64 / 1_000_000.0;
+            let sys = usage.ru_stime.tv_sec as f64 + usage.ru_stime.tv_usec as f64 / 1_000_000.0;
+            return (user, sys);
+        }
+    }
+
+    (0.0, 0.0)
+}
+
+#[cfg(not(unix))]
+fn cpu_times_self() -> (f64, f64) {
+    (0.0, 0.0)
+}
+
+#[cfg(not(unix))]
+fn cpu_times_children() -> (f64, f64) {
+    (0.0, 0.0)
 }
 
 #[cfg(unix)]
