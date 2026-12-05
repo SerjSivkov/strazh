@@ -87,6 +87,9 @@ docs/
   07-risks.md              риски и их снятие
   08-benchmarks.md         методика замеров и сравнение с Frigate
   09-elixir-option.md      Elixir/OTP: что даёт, чего не даёт, гибрид
+  10-server-baseline.md    baseline Frigate + keyframe-замеры на сервере
+  11-config.md             Frigate-совместимый конфиг
+  12-frame-pipeline.md     пул кадров и режимы capture
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

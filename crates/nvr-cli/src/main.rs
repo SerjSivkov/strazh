@@ -6,10 +6,16 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use clap::Parser;
-use nvr_capture::{CaptureConfig, FfmpegSource};
+use clap::{Parser, ValueEnum};
+use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource};
 use nvr_core::{Frame, MotionConfig, PixelFormat};
 use nvr_motion::MotionDetector;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ModeArg {
+    Full,
+    Keyframe,
+}
 
 #[derive(Parser, Debug)]
 #[command(
@@ -33,6 +39,11 @@ struct Args {
     /// Detect frame rate.
     #[arg(long, default_value_t = 5)]
     fps: u32,
+
+    /// Decode mode: `full` decodes every frame; `keyframe` uses
+    /// `-skip_frame nokey` (motion-only cameras).
+    #[arg(long, value_enum, default_value_t = ModeArg::Full)]
+    mode: ModeArg,
 
     /// How long to run, in seconds.
     #[arg(long, default_value_t = 30)]
@@ -114,6 +125,10 @@ fn bench(args: &Args) -> Result<()> {
         width: args.width,
         height: args.height,
         fps: args.fps,
+        mode: match args.mode {
+            ModeArg::Full => CaptureMode::Full,
+            ModeArg::Keyframe => CaptureMode::Keyframe,
+        },
         ffmpeg_path: args.ffmpeg.clone(),
         hwaccel: args.hwaccel.clone(),
         input_args: args.input_args.clone(),

@@ -56,8 +56,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 ## M2. Capture / decode
 
-- [ ] **M2.1** `FramePool`: пул буферов, `Arc<Frame>` без копии на кадр.
-- [ ] **M2.2** `FfmpegSource`: режимы `full` / `keyframe` / `passthrough`.
+- [x] **M2.1** `FramePool`: пул буферов, `Arc<Frame>` без копии на кадр.
+- [x] **M2.2** `FfmpegSource`: режимы `full` / `keyframe` (`-skip_frame nokey`).
 - [ ] **M2.3** Record в том же ffmpeg-процессе (`-f segment`, `-c:v copy`).
 - [ ] **M2.4** Supervisor: per-camera task, restart/backoff, watchdog
       (нет кадров N секунд).
