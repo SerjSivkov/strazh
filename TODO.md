@@ -38,24 +38,21 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 - [x] **M0.1** `git init`, CI (fmt/clippy/test), базовый scaffold.
 - [x] **M0.2** TODO.md с этапами и baseline-фактами.
-- [ ] **M0.3** `docs/10-server-baseline.md` + `bench/remote.sh`
+- [~] **M0.3** `docs/10-server-baseline.md` + `bench/remote.sh`
       (кросс-сборка Linux x86_64, запуск на сервере внутри контейнера).
-- [ ] **M0.4** `nvr-core validate-config` на реальном `/opt/nvr/config.yml`
+- [x] **M0.4** `nvr-core validate-config` на реальном `/opt/nvr/config.yml`
       (без секретов; проверка, что 13 камер парсятся).
 
 ## M1. Конфиг (Frigate-совместимый)
 
-- [ ] **M1.1** `ffmpeg.inputs[]`: `path`, `input_args`, `roles`
-      (default `[detect, record]`), `hwaccel_args`, `global_args`.
-- [ ] **M1.2** `record`: `enabled`, `continuous.days`, `motion.days`,
-      legacy `retain.days/mode`; `snapshots`.
-- [ ] **M1.3** `detect`: `enabled`, `fps`, `width`, `height`, `stationary`.
-- [ ] **M1.4** `motion`: `threshold`, `contour_area`, `frame_height`,
-      `frame_alpha`, `improve_contrast`, `mask` (полигоны).
-- [ ] **M1.5** `objects.track/filters`, `zones`, `mqtt`, `birdseye`,
-      `detectors`, `face_recognition`, `auth`.
-- [ ] **M1.6** Валидация: понятные ошибки, `--validate-config`.
-- [ ] **M1.7** Тесты: пример + реальная структура (13 камер, без секретов).
+- [x] **M1.1** Config model: `ffmpeg.inputs[]` (`path`, `input_args`,
+      `roles` default `[detect, record]`, `hwaccel_args`, `global_args`),
+      `record` (`continuous.days`/`motion.days` + legacy `retain`),
+      `detect` (+`stationary`), `motion` (+`mask`), глобальные `objects`,
+      `mqtt`, `birdseye`, `detectors`, `face_recognition`, `auth`, `live`,
+      `go2rtc`; валидация и тесты.
+- [x] **M1.2** `nvr-core validate --config` + проверка реального
+      13-камерного конфига (4 full + 9 keyframe).
 
 ## M2. Capture / decode
 
@@ -134,6 +131,10 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 - Каждый пункт — отдельный коммит с осмысленным сообщением.
 - Перед коммитом: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`.
+- Документация по реализации/замерам — в `docs/`.
+- Архитектурные решения — в `architecture/` (ADR: контекст, решение,
+  последствия, альтернативы). Если пункт меняет структуру, зависимости,
+  модель процессов, формат хранения или API — сначала ADR.
 - Замеры нагрузки — только на сервере `95.167.243.47` (там же Frigate).
 - Не коммитить секреты (`/opt/nvr/.env`, MQTT-пароли).
 - Не менять продовый Frigate без явного решения; сначала параллельный
