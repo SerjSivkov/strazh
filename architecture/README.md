@@ -39,6 +39,7 @@
 | [0006](adr-0006-frame-pool.md) | Пул кадров и `Arc<Frame>` без копий | accepted |
 | [0007](adr-0007-supervision.md) | Один процесс, per-camera задачи, restart/backoff | accepted |
 | [0008](adr-0008-onnx-backend.md) | ONNX-бэкенд: tract-onnx вместо ort | accepted |
+| [0009](adr-0009-ort-load-dynamic.md) | ort через load-dynamic + shared ONNX Runtime | accepted |
 
 ## Когда обновлять
 

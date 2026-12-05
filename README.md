@@ -101,6 +101,7 @@ docs/
   21-onnx-detector.md      ONNX Runtime детектор (M4.4)
   22-runner-detection.md   детекция в runner (M4.8)
   23-tflite.md             проверка TFLite-бэкенда (M4.5)
+  24-ort.md                ort load-dynamic + shared ONNX Runtime
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

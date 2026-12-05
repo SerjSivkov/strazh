@@ -28,16 +28,30 @@ FFMPEG="${NVR_FFMPEG:-/usr/lib/ffmpeg/8.0/bin/ffmpeg}"
 DETECTOR="${DETECTOR:-none}"
 CONFIDENCE="${CONFIDENCE:-0.25}"
 MAX_REGIONS="${MAX_REGIONS:-2}"
+ONNX_LIB="${ONNX_LIB:-/usr/local/lib/python3.11/dist-packages/sherpa_onnx/lib/libonnxruntime.so}"
+FEATURES="${FEATURES:-}"
 SSH_OPTS=(-i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new)
 
 DET_ARGS=()
-if [[ "$DETECTOR" == "onnx" ]]; then
+if [[ "$DETECTOR" == "onnx" || "$DETECTOR" == "ort" ]]; then
   if [[ ! -f "$ROOT/models/yolov8n.onnx" ]]; then
     echo "missing $ROOT/models/yolov8n.onnx — run ./scripts/download-model.sh" >&2
     exit 1
   fi
+fi
+
+if [[ "$DETECTOR" == "onnx" ]]; then
   DET_ARGS+=(--detector onnx --model /tmp/yolov8n.onnx
     --confidence "$CONFIDENCE" --max-regions "$MAX_REGIONS")
+elif [[ "$DETECTOR" == "ort" ]]; then
+  FEATURES="${FEATURES:-ort-dynamic}"
+  DET_ARGS+=(--detector ort --model /tmp/yolov8n.onnx --onnx-lib "$ONNX_LIB"
+    --confidence "$CONFIDENCE" --max-regions "$MAX_REGIONS")
+fi
+
+BUILD_FEATURES=""
+if [[ -n "$FEATURES" ]]; then
+  BUILD_FEATURES="--features $FEATURES"
 fi
 
 echo "==> syncing source to $HOST:/tmp/nvr-core"
@@ -47,9 +61,9 @@ rsync -a --delete \
   --exclude .git \
   "$ROOT/" "$HOST:/tmp/nvr-core/"
 
-echo "==> building nvr-core on server (nice -n 19, 2 jobs)"
+echo "==> building nvr-core on server (nice -n 19, 2 jobs, features='$FEATURES')"
 ssh "${SSH_OPTS[@]}" "$HOST" \
-  "cd /tmp/nvr-core && CARGO_BUILD_JOBS=2 nice -n 19 cargo build --release --bin nvr-core"
+  "cd /tmp/nvr-core && CARGO_BUILD_JOBS=2 nice -n 19 cargo build --release --bin nvr-core $BUILD_FEATURES"
 
 echo "==> running ${CAMERAS[*]} for ${DURATION}s inside frigate container (detector=$DETECTOR)"
 ssh "${SSH_OPTS[@]}" "$HOST" \
