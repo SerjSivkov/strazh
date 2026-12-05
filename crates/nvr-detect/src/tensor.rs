@@ -121,7 +121,10 @@ pub fn prepare_tensor(
 }
 
 /// Crop a YUV420p region and convert it to packed RGB (BT.601 limited range).
-fn crop_yuv_to_rgb(frame: &Frame, region: Rect) -> Result<(Vec<u8>, usize, usize), TensorError> {
+pub fn crop_yuv_to_rgb(
+    frame: &Frame,
+    region: Rect,
+) -> Result<(Vec<u8>, usize, usize), TensorError> {
     let frame_width = frame.width as usize;
     let frame_height = frame.height as usize;
 

@@ -21,7 +21,7 @@ use nvr_detect::{
     is_object_filtered, prepare_tensor, reduce_detections, DType, Detector, InputSpec, Layout,
     ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat, ScoredDetection,
 };
-use nvr_events::{EventChangeKind, EventConfig, EventManager};
+use nvr_events::{save_snapshot, EventChangeKind, EventConfig, EventManager, SnapshotConfig};
 use nvr_motion::MotionDetector;
 use nvr_track::{TrackConfig, Tracker, ZoneTracker};
 
@@ -73,6 +73,10 @@ enum Command {
         /// Directory for segment recording. Omit to disable recording.
         #[arg(long)]
         record_dir: Option<String>,
+
+        /// Directory for event JPEG snapshots. Omit to disable snapshots.
+        #[arg(long)]
+        snapshot_dir: Option<String>,
 
         /// Only these cameras (repeatable). Empty means all enabled cameras.
         #[arg(long = "camera")]
@@ -136,6 +140,7 @@ fn main() -> Result<()> {
             duration,
             ffmpeg,
             record_dir,
+            snapshot_dir,
             cameras,
             stats_interval,
             stall_timeout,
@@ -183,6 +188,7 @@ fn main() -> Result<()> {
                 RunOptions {
                     ffmpeg,
                     record_dir,
+                    snapshot_dir: snapshot_dir.map(PathBuf::from),
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
                     stall_timeout: Duration::from_secs(stall_timeout.max(1)),
                     detector,
@@ -275,6 +281,7 @@ enum DetectorOptions {
 struct RunOptions {
     ffmpeg: String,
     record_dir: Option<String>,
+    snapshot_dir: Option<PathBuf>,
     stats_interval: Duration,
     stall_timeout: Duration,
     detector: DetectorOptions,
@@ -717,6 +724,7 @@ fn run_camera_once(
     let mut loitering_total = 0u64;
     let mut events_started_total = 0u64;
     let mut events_ended_total = 0u64;
+    let mut snapshots_total = 0u64;
     let mut motion_avg = 0.0f64;
     let mut tracker = Tracker::new(TrackConfig::default());
     let mut zone_tracker = ZoneTracker::from_config(
@@ -731,6 +739,10 @@ fn run_camera_once(
         camera.detect.width,
         camera.detect.height,
     );
+    let snapshot_config = options
+        .snapshot_dir
+        .as_ref()
+        .map(|directory| SnapshotConfig::new(directory.clone()));
 
     while !STOP.load(Ordering::Relaxed) {
         let Some(frame) = source.next_frame()? else {
@@ -781,6 +793,36 @@ fn run_camera_once(
                                 zones = ?change.event.zones,
                                 "event started"
                             );
+
+                            if let Some(config) = &snapshot_config {
+                                match save_snapshot(
+                                    &frame,
+                                    change.event.data.rect,
+                                    &change.event.id,
+                                    &camera.name,
+                                    config,
+                                ) {
+                                    Ok(path) => {
+                                        snapshots_total += 1;
+                                        event_manager.mark_snapshot(
+                                            &change.event.id,
+                                            path.display().to_string(),
+                                        );
+                                        tracing::info!(
+                                            camera = %camera.name,
+                                            event_id = %change.event.id,
+                                            path = %path.display(),
+                                            "snapshot saved"
+                                        );
+                                    }
+                                    Err(error) => tracing::warn!(
+                                        camera = %camera.name,
+                                        event_id = %change.event.id,
+                                        error = %error,
+                                        "snapshot failed"
+                                    ),
+                                }
+                            }
                         }
                         EventChangeKind::Ended => {
                             events_ended_total += 1;
@@ -812,6 +854,7 @@ fn run_camera_once(
                 loitering_total,
                 events_started_total,
                 events_ended_total,
+                snapshots_total,
                 active_events = event_manager.active().count(),
                 calibrating = result.calibrating,
                 "stats"

@@ -5,5 +5,7 @@
 //! detection. Snapshots and MQTT build on these changes.
 
 pub mod event;
+pub mod snapshot;
 
 pub use event::{Event, EventChange, EventChangeKind, EventConfig, EventData, EventManager};
+pub use snapshot::{save_snapshot, snapshot_exists, SnapshotConfig, SnapshotError};

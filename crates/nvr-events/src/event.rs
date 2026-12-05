@@ -52,6 +52,8 @@ pub struct Event {
     pub entered_zones: Vec<String>,
     pub has_clip: bool,
     pub has_snapshot: bool,
+    /// Path to the JPEG snapshot, when saved.
+    pub snapshot_path: Option<String>,
     pub data: EventData,
 }
 
@@ -153,6 +155,7 @@ impl EventManager {
                     entered_zones: zones,
                     has_clip: false,
                     has_snapshot: false,
+                    snapshot_path: None,
                     data: event_data(track, self.frame_width, self.frame_height),
                 };
 
@@ -205,6 +208,29 @@ impl EventManager {
         for event in &mut self.finished {
             if event.id == event_id {
                 event.false_positive = Some(value);
+                return true;
+            }
+        }
+
+        false
+    }
+
+    /// Attach a saved snapshot to an event.
+    pub fn mark_snapshot(&mut self, event_id: &str, path: impl Into<String>) -> bool {
+        let path = path.into();
+
+        for active in self.active.values_mut() {
+            if active.event.id == event_id {
+                active.event.has_snapshot = true;
+                active.event.snapshot_path = Some(path);
+                return true;
+            }
+        }
+
+        for event in &mut self.finished {
+            if event.id == event_id {
+                event.has_snapshot = true;
+                event.snapshot_path = Some(path);
                 return true;
             }
         }

@@ -116,7 +116,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (`crates/nvr-track/src/zones.rs`, 8 тестов, `docs/27`).
 - [x] **M5.3** Event lifecycle (start/update/end), `false_positive`
       (`crates/nvr-events`, 8 тестов, `docs/28`).
-- [ ] **M5.4** Снапшоты JPEG, thumbnails.
+- [x] **M5.4** Снапшоты JPEG, thumbnails
+      (`crates/nvr-events/src/snapshot.rs`, `--snapshot-dir`, `docs/29`).
 - [ ] **M5.5** MQTT: `frigate/events`, `frigate/<cam>/...`, HA.
 
 ## M6. Record

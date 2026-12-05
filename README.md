@@ -106,6 +106,7 @@ docs/
   26-tracker.md            IOU-трекер (M5.1)
   27-zones.md              зоны, inertia, loitering (M5.2)
   28-events.md             жизненный цикл событий (M5.3)
+  29-snapshots.md          JPEG-снапшоты событий (M5.4)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

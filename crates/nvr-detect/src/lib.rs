@@ -34,5 +34,6 @@ pub use region::{
     get_startup_regions, RegionCell, RegionGrid, GRID_SIZE,
 };
 pub use tensor::{
-    prepare_tensor, DType, InputSpec, Layout, ModelPixelFormat, Tensor, TensorData, TensorError,
+    crop_yuv_to_rgb, prepare_tensor, DType, InputSpec, Layout, ModelPixelFormat, Tensor,
+    TensorData, TensorError,
 };
