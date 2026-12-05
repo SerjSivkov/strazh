@@ -103,6 +103,7 @@ docs/
   23-tflite.md             проверка TFLite-бэкенда (M4.5)
   24-ort.md                ort load-dynamic + shared ONNX Runtime
   25-openvino.md           OpenVINO SSD 300 backend
+  26-tracker.md            IOU-трекер (M5.1)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

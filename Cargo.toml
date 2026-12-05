@@ -5,6 +5,7 @@ members = [
     "crates/nvr-capture",
     "crates/nvr-motion",
     "crates/nvr-detect",
+    "crates/nvr-track",
     "crates/nvr-cli",
 ]
 

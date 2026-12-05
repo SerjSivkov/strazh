@@ -22,6 +22,7 @@ use nvr_detect::{
     ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat, ScoredDetection,
 };
 use nvr_motion::MotionDetector;
+use nvr_track::{TrackConfig, Tracker};
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -45,6 +46,7 @@ struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+#[allow(clippy::large_enum_variant)]
 enum Command {
     /// Parse a config and print the effective per-camera plan.
     Validate {
@@ -245,6 +247,7 @@ fn validate(path: &str) -> Result<()> {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 enum DetectorOptions {
     None,
     Onnx {
@@ -295,6 +298,7 @@ fn coco_labels() -> Vec<String> {
     labels
 }
 
+#[cfg(feature = "openvino")]
 fn coco91_labels() -> Vec<String> {
     // OpenVINO SSDLite uses the 91-class COCO labelmap: 0 = background,
     // 1 = person. Other classes are placeholders.
@@ -706,7 +710,10 @@ fn run_camera_once(
     let mut frames = 0u64;
     let mut boxes_total = 0u64;
     let mut detections_total = 0u64;
+    let mut tracks_total = 0u64;
+    let mut stationary_total = 0u64;
     let mut motion_avg = 0.0f64;
+    let mut tracker = Tracker::new(TrackConfig::default());
 
     while !STOP.load(Ordering::Relaxed) {
         let Some(frame) = source.next_frame()? else {
@@ -726,6 +733,13 @@ fn run_camera_once(
             if let Some(detector) = detector {
                 let detections = detect_frame(&frame, &result.boxes, detector, &filters);
                 detections_total += detections.len() as u64;
+
+                let tracks = tracker.update(unix_time(), detections);
+                tracks_total += tracks.len() as u64;
+                stationary_total += tracks
+                    .iter()
+                    .filter(|track| track.is_stationary(tracker.config().stationary_threshold))
+                    .count() as u64;
             }
         }
 
@@ -738,6 +752,8 @@ fn run_camera_once(
                 motion_ms = motion_avg,
                 boxes_total,
                 detections_total,
+                tracks_total,
+                stationary_total,
                 calibrating = result.calibrating,
                 "stats"
             );
@@ -824,6 +840,13 @@ fn detect_frame(
     }
 
     reduce_detections(frame.width, frame.height, scored, &detector.nms)
+}
+
+fn unix_time() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 fn sleep_interruptible(duration: Duration) {
