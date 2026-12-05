@@ -1,0 +1,17 @@
+//! Detection pipeline: region selection, tensor preparation, detectors and NMS.
+//!
+//! M4.1 implements the region math ported from Frigate's
+//! `frigate/util/object.py` / `frigate/util/image.py`:
+//!
+//! * [`calculate_region`] — square region around a box, at least `min_region`,
+//!   clamped to the frame;
+//! * [`get_cluster_candidates`] / [`get_cluster_region`] — merge nearby boxes
+//!   so the detector sees one region instead of many;
+//! * [`get_startup_regions`] — the most popular learned grid cells.
+
+pub mod region;
+
+pub use region::{
+    calculate_region, get_cluster_candidates, get_cluster_region, get_min_region_size,
+    get_startup_regions, RegionCell, RegionGrid, GRID_SIZE,
+};

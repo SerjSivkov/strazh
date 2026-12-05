@@ -84,7 +84,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 ## M4. Детекция
 
-- [ ] **M4.1** Регионы: cluster candidates, `calculate_region`, startup grid.
+- [x] **M4.1** Регионы: cluster candidates, `calculate_region`, startup grid
+      (`crates/nvr-detect`, 9 тестов, `docs/17`).
 - [ ] **M4.2** Tensor prep: YUV→RGB, resize 320×320, без OpenCV.
 - [ ] **M4.3** Trait `Detector`, батчинг.
 - [ ] **M4.4** ONNX Runtime detector (`ort`), CPU.
