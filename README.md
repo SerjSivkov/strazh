@@ -4,10 +4,11 @@
 трекинг → запись → API. Репозиторий содержит исследование, план и рабочий
 каркас с бенчмарком.
 
-> **Статус:** исследование + прототип (Phase 0/1). Это ещё не drop-in замена
-> Frigate. Реализованы: конфиг-подмножество, захват кадров через FFmpeg,
-> motion detection без OpenCV/SciPy, бенчмарк. Детекция, трекинг, запись,
-> API и миграция — по [роадмапу](docs/05-roadmap.md).
+> **Статус:** рабочий прототип (M0–M7). Реализованы конфиг, захват,
+> motion, детекция (tract/ort/OpenVINO), трекинг, зоны, события,
+> снапшоты, MQTT, запись с индексом и retention, VOD/HLS, preview-кадры и
+> HTTP API с WebSocket. Не реализованы sidecar-ускорители (M4.7), лица
+> (M8), миграция (M9) и UI.
 
 ## TL;DR
 
@@ -133,21 +134,27 @@ docker/                    Dockerfile
 
 - Парсинг Frigate-совместимого YAML-подмножества (камеры, detect, motion,
   record, objects), неизвестные ключи игнорируются.
-- Захват кадров из файла/URL через FFmpeg с настраиваемым hwaccel и
-  input-аргументами.
-- Motion detection на luma-плоскости: целочисленный downscale, box blur,
-  адаптивный фон, threshold, dilation, 8-связные компоненты, маска.
-- Юнит-тесты на детектор (статика, движущийся объект, маска).
-- Бенчмарк с per-frame latency (avg/p50/p95/max) и CPU self time.
+- Захват кадров из файла/URL через FFmpeg, режимы full/keyframe,
+  супервизор с backoff и watchdog.
+- Motion detection на luma-плоскости: downscale, blur, адаптивный фон,
+  threshold, dilation, 8-связные компоненты, маски зон.
+- Детекция: регионы Frigate, tensor prep, NMS/фильтры, бэкенды tract,
+  ort load-dynamic и OpenVINO (SSD 300).
+- Трекинг IOU + velocity, зоны с inertia/loitering, события, JPEG-снапшоты,
+  MQTT.
+- Запись: сегменты в раскладке Frigate, SQLite-индекс, retention,
+  VOD/clip.mp4/HLS, preview-кадры 1 fps.
+- HTTP API: version/config/stats, summary и snapshot записей, preview
+  frames, events, clip.mp4, VOD HLS, WebSocket `/ws`.
 
 ## Чего ещё нет
 
-- Декодирование внутри процесса через libav* (сейчас — дочерний ffmpeg, как в
-  Frigate; это честно для сравнения, но не финальная архитектура).
-- Детектор объектов (ONNX/TFLite/OpenVINO/Coral), трекер, зоны, события.
-- Запись сегментов, ретеншн, SQLite-индекс, снапшоты, превью.
-- REST API, WebSocket, MQTT, live через go2rtc.
+- Декодирование внутри процесса через libav* (сейчас — дочерний ffmpeg).
+- Sidecar-протокол для Coral/Hailo/DeepX (M4.7).
 - Распознавание лиц, LPR, аудио, birdseye, PTZ, UI.
+- Auth/TLS, полноценный `/api/stats` Frigate, миграция (M9).
+
+См. [roadmap](docs/05-roadmap.md).
 
 См. [roadmap](docs/05-roadmap.md).
 
