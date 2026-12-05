@@ -14,7 +14,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOST="${NVR_HOST:-root@95.167.243.47}"
 KEY="${NVR_KEY:-$HOME/.ssh/nvr_vps}"
-CAMERA="${1:-gcom_00000080}"
+CAMERAS=("$@")
+if [[ ${#CAMERAS[@]} -eq 0 ]]; then
+  CAMERAS=(gcom_00000080)
+fi
+CAM_ARGS=()
+for camera in "${CAMERAS[@]}"; do
+  CAM_ARGS+=(--camera "$camera")
+done
 DURATION="${DURATION:-30}"
 RECORD_DIR="${RECORD_DIR:-/tmp/nvr-cache}"
 FFMPEG="${NVR_FFMPEG:-/usr/lib/ffmpeg/8.0/bin/ffmpeg}"
@@ -31,13 +38,13 @@ echo "==> building nvr-core on server (nice -n 19, 2 jobs)"
 ssh "${SSH_OPTS[@]}" "$HOST" \
   "cd /tmp/nvr-core && CARGO_BUILD_JOBS=2 nice -n 19 cargo build --release --bin nvr-core"
 
-echo "==> running $CAMERA for ${DURATION}s inside frigate container"
+echo "==> running ${CAMERAS[*]} for ${DURATION}s inside frigate container"
 ssh "${SSH_OPTS[@]}" "$HOST" \
   "docker cp /tmp/nvr-core/target/release/nvr-core frigate:/tmp/nvr-core && \
    docker exec frigate /tmp/nvr-core run \
      --config /config/config.yml \
      --ffmpeg $FFMPEG \
-     --camera '$CAMERA' \
+     ${CAM_ARGS[*]} \
      --duration $DURATION \
      --record-dir '$RECORD_DIR' \
      --stats-interval 5"
