@@ -93,7 +93,10 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 - [x] **M4.4** ONNX-детектор на `tract-onnx` (pure Rust), YOLOv8/SSD6,
       smoke test на yolov8n (`crates/nvr-detect/src/onnx.rs`, ADR-0008,
       `docs/21`). `ort` не линкуется на Debian 12 — отложен.
-- [ ] **M4.5** TFLite detector (совместимость с текущей моделью).
+- [~] **M4.5** TFLite detector (совместимость с текущей моделью).
+      `tract-tflite` не грузит квантованную SSD-модель (ADD/pot),
+      `libtensorflowlite_c.so` в контейнере нет. Отложено, основной путь —
+      ONNX/tract (`docs/23`).
 - [x] **M4.6** NMS, консолидация, фильтры объектов, порог
       (`crates/nvr-detect/src/nms.rs`, 7 тестов, `docs/20`).
 - [ ] **M4.7** Sidecar-протокол для Coral/Hailo/DeepX (Unix socket + SHM).
