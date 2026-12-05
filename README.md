@@ -118,6 +118,7 @@ docs/
   36-vod.md                VOD, clip.mp4 и HLS (M6.4)
   37-preview.md            preview-кадры 1 fps (M6.5)
   38-api.md                HTTP API: version/config/stats (M7.1)
+  39-recordings-api.md     API: summary записей (M7.2)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

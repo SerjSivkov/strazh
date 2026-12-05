@@ -9,15 +9,75 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use axum::extract::State;
-use axum::http::header;
+use axum::extract::{Path as AxumPath, State};
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use nvr_core::NvrConfig;
+use nvr_record::{DaySummary, DbError, RecordDb};
 use serde::Serialize;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// JSON error in Frigate's `{"success": false, "message": ...}` shape.
+#[derive(Debug)]
+pub struct ApiError {
+    status: StatusCode,
+    message: String,
+}
+
+impl ApiError {
+    pub fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, message)
+    }
+
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, message)
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+    }
+}
+
+impl From<DbError> for ApiError {
+    fn from(error: DbError) -> Self {
+        Self::internal(format!("database error: {error}"))
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (
+            self.status,
+            Json(serde_json::json!({
+                "success": false,
+                "message": self.message,
+            })),
+        )
+            .into_response()
+    }
+}
+
+fn ensure_camera(state: &ApiState, camera: &str) -> Result<(), ApiError> {
+    if state.config.cameras.contains_key(camera) {
+        Ok(())
+    } else {
+        Err(ApiError::not_found(format!("camera {camera} not found")))
+    }
+}
 
 /// Per-camera counters maintained by the runner.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -147,6 +207,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/version", get(version_handler))
         .route("/api/config", get(config_handler))
         .route("/api/stats", get(stats_handler))
+        .route(
+            "/api/:camera/recordings/summary",
+            get(recordings_summary_handler),
+        )
         .with_state(state)
 }
 
@@ -175,6 +239,27 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
     Json(state.stats.snapshot_json())
 }
 
+async fn recordings_summary_handler(
+    State(state): State<ApiState>,
+    AxumPath(camera): AxumPath<String>,
+) -> Result<Json<Vec<DaySummary>>, ApiError> {
+    ensure_camera(&state, &camera)?;
+
+    let db_path = state
+        .db_path
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("recordings database is not configured"))?;
+
+    let summary = tokio::task::spawn_blocking(move || -> Result<Vec<DaySummary>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.summary(&camera)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(summary))
+}
+
 /// Serve until the future is cancelled.
 pub async fn serve(state: ApiState, addr: SocketAddr) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -196,6 +281,7 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use http_body_util::BodyExt;
+    use nvr_record::NewRecording;
     use tower::ServiceExt;
 
     fn test_state() -> ApiState {
@@ -292,5 +378,87 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    fn temp_root() -> PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("nvr-api-{}-{}", std::process::id(), unique));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn recording(start: f64, hour: &str) -> NewRecording {
+        NewRecording {
+            camera: "cam".into(),
+            path: format!("/rec/{start}.mp4"),
+            start_time: start,
+            end_time: start + 10.0,
+            duration: 10.0,
+            motion: 1,
+            objects: 0,
+            stream_type: "main".into(),
+            local_date: "2026-12-05".into(),
+            local_hour: hour.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn recordings_summary_groups_hours() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        let db = RecordDb::open(&db_path).unwrap();
+        db.insert_recording(&recording(100.0, "03")).unwrap();
+        db.insert_recording(&recording(110.0, "03")).unwrap();
+        db.insert_recording(&recording(3700.0, "04")).unwrap();
+
+        let mut state = test_state();
+        state.db_path = Some(db_path);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/cam/recordings/summary")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json[0]["day"], "2026-12-05");
+        assert_eq!(json[0]["hours"].as_array().unwrap().len(), 2);
+        assert_eq!(json[0]["hours"][1]["hour"], "03");
+        assert_eq!(json[0]["hours"][1]["duration"], 20);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn recordings_summary_validates_camera_and_db() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/nope/recordings/summary")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/cam/recordings/summary")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

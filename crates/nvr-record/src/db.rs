@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use rusqlite::{params, Connection};
+use serde::Serialize;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -46,7 +47,7 @@ pub struct RecordingRow {
     pub local_hour: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct HourSummary {
     pub hour: String,
     pub duration: u32,
@@ -55,7 +56,7 @@ pub struct HourSummary {
     pub events: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct DaySummary {
     pub day: String,
     pub events: u32,
