@@ -47,6 +47,16 @@ impl RecordManager {
         self
     }
 
+    /// Run retention/disk guard when a database is attached.
+    pub fn cleanup(
+        &self,
+        config: &crate::retention::RetentionConfig,
+    ) -> Option<Result<crate::retention::CleanupStats, crate::retention::RetentionError>> {
+        self.db
+            .as_ref()
+            .map(|db| crate::retention::cleanup(db, config))
+    }
+
     pub fn cache_dir(&self) -> &Path {
         &self.cache_dir
     }
@@ -133,15 +143,21 @@ fn now() -> f64 {
 mod tests {
     use super::*;
 
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
     fn setup() -> (PathBuf, PathBuf, PathBuf) {
+        // Tests run in parallel; the system clock can return the same
+        // nanosecond for two calls, so add a process-local sequence number.
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
             .unwrap_or(0);
+        let seq = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "nvr-record-manager-{}-{}",
+            "nvr-record-manager-{}-{}-{}",
             std::process::id(),
-            unique
+            unique,
+            seq
         ));
         let cache = root.join("cache");
         let recordings = root.join("recordings");

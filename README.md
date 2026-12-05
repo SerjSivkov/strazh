@@ -112,6 +112,7 @@ docs/
   32-tracking-tuning.md    настройка трекинга/событий (M5.7)
   33-recordings.md         раскладка сегментов записи (M6.1)
   34-index.md              SQLite-индекс записей (M6.2)
+  35-retention.md          retention и disk guard (M6.3)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

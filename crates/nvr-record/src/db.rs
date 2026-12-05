@@ -204,6 +204,23 @@ impl RecordDb {
         Ok(())
     }
 
+    pub fn all_recordings(&self) -> Result<Vec<RecordingRow>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, camera, path, start_time, end_time, duration, motion,
+                    objects, stream_type, local_date, local_hour
+             FROM recordings
+             ORDER BY start_time",
+        )?;
+
+        let rows = statement.query_map([], map_recording)?;
+        let mut recordings = Vec::new();
+        for row in rows {
+            recordings.push(row?);
+        }
+
+        Ok(recordings)
+    }
+
     pub fn summary(&self, camera: &str) -> Result<Vec<DaySummary>, DbError> {
         let mut statement = self.conn.prepare(
             "SELECT local_date, local_hour, SUM(duration), SUM(motion), SUM(objects)

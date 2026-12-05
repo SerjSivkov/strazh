@@ -25,7 +25,7 @@ use nvr_events::{
     save_snapshot, EventChangeKind, EventConfig, EventManager, MqttPublisher, SnapshotConfig,
 };
 use nvr_motion::MotionDetector;
-use nvr_record::{RecordDb, RecordManager};
+use nvr_record::{RecordDb, RecordManager, RetentionConfig};
 use nvr_track::{TrackConfig, Tracker, ZoneTracker};
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -85,6 +85,10 @@ enum Command {
         /// SQLite index path (default: `<recordings_dir>/../frigate.db`).
         #[arg(long)]
         db_path: Option<String>,
+
+        /// Delete recordings older than this many days.
+        #[arg(long, default_value_t = 3)]
+        retain_days: u32,
 
         /// Directory for event JPEG snapshots. Omit to disable snapshots.
         #[arg(long)]
@@ -154,6 +158,7 @@ fn main() -> Result<()> {
             record_dir,
             recordings_dir,
             db_path,
+            retain_days,
             snapshot_dir,
             cameras,
             stats_interval,
@@ -204,6 +209,7 @@ fn main() -> Result<()> {
                     record_dir,
                     recordings_dir: recordings_dir.map(PathBuf::from),
                     db_path: db_path.map(PathBuf::from),
+                    retain_days,
                     snapshot_dir: snapshot_dir.map(PathBuf::from),
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
                     stall_timeout: Duration::from_secs(stall_timeout.max(1)),
@@ -299,6 +305,7 @@ struct RunOptions {
     record_dir: Option<String>,
     recordings_dir: Option<PathBuf>,
     db_path: Option<PathBuf>,
+    retain_days: u32,
     snapshot_dir: Option<PathBuf>,
     stats_interval: Duration,
     stall_timeout: Duration,
@@ -529,10 +536,37 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                 );
 
                 std::thread::spawn(move || {
+                    let retain_days = options.retain_days;
+                    let mut last_cleanup: Option<Instant> = None;
+
                     while !STOP.load(Ordering::Relaxed) {
                         if let Err(error) = manager.process() {
                             tracing::warn!(error = %error, "record manager error");
                         }
+
+                        let should_cleanup = last_cleanup
+                            .map_or(true, |last| last.elapsed() >= Duration::from_secs(3600));
+
+                        if should_cleanup {
+                            if let Some(result) = manager.cleanup(&RetentionConfig {
+                                days: retain_days,
+                                max_bytes: None,
+                            }) {
+                                match result {
+                                    Ok(stats) => tracing::info!(
+                                        recordings = stats.recordings,
+                                        bytes = stats.bytes,
+                                        "retention cleanup"
+                                    ),
+                                    Err(error) => {
+                                        tracing::warn!(error = %error, "retention cleanup failed")
+                                    }
+                                }
+                            }
+
+                            last_cleanup = Some(Instant::now());
+                        }
+
                         sleep_interruptible(Duration::from_secs(5));
                     }
                 });
