@@ -28,6 +28,11 @@ use nvr_events::{
     event_json, kind_str, save_snapshot, EventChangeKind, EventConfig, EventManager, MqttPublisher,
     SnapshotConfig,
 };
+#[cfg(feature = "ort-dynamic")]
+use nvr_face::{
+    recognize_faces, sync_from_dir, EmbeddingSpec, FaceConfig, FaceDetector, FaceEmbedder,
+    FaceLibrary, OnnxEmbedder, YuNetDetector,
+};
 use nvr_motion::MotionDetector;
 use nvr_record::{
     export_clip, load_segments, PreviewConfig, PreviewWriter, RecordDb, RecordManager,
@@ -43,6 +48,189 @@ enum DetectorArg {
     Onnx,
     Ort,
     Openvino,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
+enum FaceEmbeddingArg {
+    #[default]
+    Facenet,
+    Arcface,
+}
+
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(not(feature = "ort-dynamic"), allow(dead_code))]
+struct FaceOptions {
+    faces_dir: Option<PathBuf>,
+    model: Option<PathBuf>,
+    embedding: Option<PathBuf>,
+    lib: Option<PathBuf>,
+    kind: FaceEmbeddingArg,
+}
+
+impl FaceOptions {
+    fn requested(&self) -> bool {
+        self.faces_dir.is_some() || self.model.is_some() || self.embedding.is_some()
+    }
+}
+
+#[cfg(feature = "ort-dynamic")]
+struct FaceShared {
+    detector: Mutex<Box<dyn FaceDetector>>,
+    embedder: Mutex<Box<dyn FaceEmbedder>>,
+    library: Mutex<FaceLibrary>,
+    config: FaceConfig,
+}
+
+#[cfg(feature = "ort-dynamic")]
+fn build_face_runtime(
+    options: &FaceOptions,
+    config: &NvrConfig,
+) -> Result<Option<Arc<FaceShared>>> {
+    if !config.face_recognition.enabled {
+        return Ok(None);
+    }
+
+    let (Some(dir), Some(model), Some(embedding), Some(lib)) = (
+        &options.faces_dir,
+        &options.model,
+        &options.embedding,
+        &options.lib,
+    ) else {
+        if options.requested() {
+            anyhow::bail!(
+                "face recognition requires --faces-dir, --face-model, --face-embedding \
+                 and --face-lib/--onnx-lib"
+            );
+        }
+        return Ok(None);
+    };
+
+    let face_config = FaceConfig {
+        detection_threshold: config.face_recognition.detection_threshold,
+        min_area: config.face_recognition.min_area,
+        recognition_threshold: config.face_recognition.recognition_threshold,
+        unknown_score: config.face_recognition.unknown_score,
+        min_faces: config.face_recognition.min_faces as usize,
+        blur_confidence_filter: config.face_recognition.blur_confidence_filter,
+    };
+
+    let mut detector = YuNetDetector::new(
+        model,
+        lib,
+        face_config.detection_threshold,
+        face_config.min_area,
+    )?;
+    let spec = match options.kind {
+        FaceEmbeddingArg::Facenet => EmbeddingSpec::facenet(),
+        FaceEmbeddingArg::Arcface => EmbeddingSpec::arcface(),
+    };
+    let mut embedder = OnnxEmbedder::new(embedding, lib, spec)?;
+
+    let library = FaceLibrary::open(dir.join("faces.db"))?;
+    let stats = sync_from_dir(&library, dir, &mut detector, &mut embedder, &face_config)?;
+    tracing::info!(
+        faces_dir = %dir.display(),
+        added = stats.added,
+        skipped = stats.skipped,
+        failed = stats.failed,
+        removed = stats.removed,
+        "face library synced"
+    );
+
+    Ok(Some(Arc::new(FaceShared {
+        detector: Mutex::new(Box::new(detector)),
+        embedder: Mutex::new(Box::new(embedder)),
+        library: Mutex::new(library),
+        config: face_config,
+    })))
+}
+
+#[cfg(feature = "ort-dynamic")]
+#[allow(clippy::too_many_arguments)]
+fn recognize_event_face(
+    face: &FaceShared,
+    frame: &nvr_core::Frame,
+    rect: Rect,
+    event_id: &str,
+    event_manager: &mut EventManager,
+    event_db: &Option<RecordDb>,
+    events: &EventBus,
+) {
+    let margin = (rect.w.max(rect.h) as f32 * 0.1) as u32;
+    let region = rect.expand(margin, frame.width, frame.height);
+
+    let Ok((rgb, width, height)) = crop_yuv_to_rgb(frame, region) else {
+        return;
+    };
+
+    let mut detector = face
+        .detector
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    let mut embedder = face
+        .embedder
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+
+    let Ok(faces) = recognize_faces(
+        &mut **detector,
+        &mut **embedder,
+        &rgb,
+        width as u32,
+        height as u32,
+        &face.config,
+    ) else {
+        return;
+    };
+
+    if faces.is_empty() {
+        return;
+    }
+
+    let library = face
+        .library
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for detected in &faces {
+        if let Ok(Some(matched)) =
+            library.classify(&detected.embedding, face.config.recognition_threshold)
+        {
+            *counts.entry(matched.name).or_default() += 1;
+        }
+    }
+
+    let Some((name, count)) = counts.into_iter().max_by_key(|(_, count)| *count) else {
+        return;
+    };
+
+    if count < face.config.min_faces {
+        return;
+    }
+
+    if !event_manager.set_sub_label(event_id, Some(name.clone())) {
+        return;
+    }
+
+    tracing::info!(event_id, sub_label = %name, "face recognized");
+
+    if let Some(event) = event_manager.event(event_id).cloned() {
+        if let Some(db) = event_db {
+            if let Err(error) = db.upsert_event(&event_row(&event)) {
+                tracing::warn!(event_id, error = %error, "failed to persist sub-label");
+            }
+        }
+
+        events.publish(
+            serde_json::json!({
+                "type": "event",
+                "kind": "update",
+                "event": event_json(&event),
+            })
+            .to_string(),
+        );
+    }
 }
 
 #[derive(Parser, Debug)]
@@ -112,6 +300,26 @@ enum Command {
         /// Cache directory for generated HLS playlists (default: temp dir).
         #[arg(long)]
         vod_dir: Option<String>,
+
+        /// Face training images and faces.db. Enables face recognition.
+        #[arg(long)]
+        faces_dir: Option<String>,
+
+        /// YuNet face detector ONNX model.
+        #[arg(long)]
+        face_model: Option<String>,
+
+        /// Face embedding ONNX model (FaceNet or ArcFace).
+        #[arg(long)]
+        face_embedding: Option<String>,
+
+        /// Embedding model kind.
+        #[arg(long, value_enum, default_value_t = FaceEmbeddingArg::Facenet)]
+        face_embedding_kind: FaceEmbeddingArg,
+
+        /// Shared ONNX Runtime for face models (defaults to --onnx-lib).
+        #[arg(long)]
+        face_lib: Option<String>,
 
         /// Only these cameras (repeatable). Empty means all enabled cameras.
         #[arg(long = "camera")]
@@ -186,6 +394,10 @@ enum Command {
         #[arg(long)]
         vod_dir: Option<String>,
 
+        /// Face training images and faces.db.
+        #[arg(long)]
+        faces_dir: Option<String>,
+
         /// FFmpeg binary for frame extraction.
         #[arg(long, default_value = "ffmpeg")]
         ffmpeg: String,
@@ -252,6 +464,11 @@ fn main() -> Result<()> {
             preview_dir,
             preview_fps,
             vod_dir,
+            faces_dir,
+            face_model,
+            face_embedding,
+            face_embedding_kind,
+            face_lib,
             cameras,
             stats_interval,
             stall_timeout,
@@ -264,6 +481,14 @@ fn main() -> Result<()> {
             max_regions,
             api_addr,
         } => {
+            let face_options = FaceOptions {
+                faces_dir: faces_dir.map(PathBuf::from),
+                model: face_model.map(PathBuf::from),
+                embedding: face_embedding.map(PathBuf::from),
+                lib: face_lib.or_else(|| onnx_lib.clone()).map(PathBuf::from),
+                kind: face_embedding_kind,
+            };
+
             let detector = match detector {
                 DetectorArg::None => DetectorOptions::None,
                 DetectorArg::Onnx => DetectorOptions::Onnx {
@@ -310,6 +535,9 @@ fn main() -> Result<()> {
                     api_addr,
                     stats: Arc::new(Stats::new()),
                     events: EventBus::default(),
+                    face: face_options,
+                    #[cfg(feature = "ort-dynamic")]
+                    face_runtime: None,
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
                     stall_timeout: Duration::from_secs(stall_timeout.max(1)),
                     detector,
@@ -324,6 +552,7 @@ fn main() -> Result<()> {
             preview_dir,
             snapshot_dir,
             vod_dir,
+            faces_dir,
             ffmpeg,
         } => serve_api(
             &config,
@@ -332,6 +561,7 @@ fn main() -> Result<()> {
             preview_dir,
             snapshot_dir,
             vod_dir,
+            faces_dir,
             ffmpeg,
         ),
         Command::Clip {
@@ -393,6 +623,7 @@ fn export_clip_command(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn serve_api(
     config_path: &str,
     addr: &str,
@@ -400,6 +631,7 @@ fn serve_api(
     preview_dir: Option<String>,
     snapshot_dir: Option<String>,
     vod_dir: Option<String>,
+    faces_dir: Option<String>,
     ffmpeg: String,
 ) -> Result<()> {
     let yaml = std::fs::read_to_string(config_path)
@@ -411,6 +643,7 @@ fn serve_api(
     state.preview_dir = preview_dir.map(PathBuf::from);
     state.snapshot_dir = snapshot_dir.map(PathBuf::from);
     state.vod_dir = vod_dir.map(PathBuf::from);
+    state.face_db_path = faces_dir.map(|dir| PathBuf::from(dir).join("faces.db"));
     state.ffmpeg = PathBuf::from(ffmpeg);
 
     let addr: SocketAddr = addr
@@ -499,7 +732,7 @@ enum DetectorOptions {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct RunOptions {
     ffmpeg: String,
     record_dir: Option<String>,
@@ -513,6 +746,9 @@ struct RunOptions {
     api_addr: Option<String>,
     stats: Arc<Stats>,
     events: EventBus,
+    face: FaceOptions,
+    #[cfg(feature = "ort-dynamic")]
+    face_runtime: Option<Arc<FaceShared>>,
     stats_interval: Duration,
     stall_timeout: Duration,
     detector: DetectorOptions,
@@ -594,6 +830,18 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
             .with_context(|| format!("failed to load config {config_path}"))?,
     );
 
+    #[cfg(feature = "ort-dynamic")]
+    {
+        options.face_runtime = build_face_runtime(&options.face, config.as_ref())?;
+    }
+
+    #[cfg(not(feature = "ort-dynamic"))]
+    {
+        if options.face.requested() {
+            anyhow::bail!("face recognition requires a build with --features ort-dynamic");
+        }
+    }
+
     if let Some(addr) = &options.api_addr {
         let yaml = std::fs::read_to_string(config_path).unwrap_or_default();
         let mut state = ApiState::new((*config).clone(), yaml);
@@ -603,6 +851,11 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         state.preview_dir = options.preview_dir.clone();
         state.snapshot_dir = options.snapshot_dir.clone();
         state.vod_dir = options.vod_dir.clone();
+        state.face_db_path = options
+            .face
+            .faces_dir
+            .as_ref()
+            .map(|dir| dir.join("faces.db"));
         state.ffmpeg = PathBuf::from(&options.ffmpeg);
 
         let addr: SocketAddr = addr
@@ -1302,6 +1555,19 @@ fn run_camera_once(
                                         "snapshot failed"
                                     ),
                                 }
+                            }
+
+                            #[cfg(feature = "ort-dynamic")]
+                            if let Some(face) = &options.face_runtime {
+                                recognize_event_face(
+                                    face,
+                                    &frame,
+                                    change.event.data.rect,
+                                    &change.event.id,
+                                    &mut event_manager,
+                                    &event_db,
+                                    &options.events,
+                                );
                             }
                         }
                         EventChangeKind::Ended => {

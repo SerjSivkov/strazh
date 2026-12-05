@@ -128,6 +128,7 @@ docs/
   44-websocket.md          WebSocket /ws и MQTT (M7.7)
   45-contract-tests.md     контрактные тесты на фикстурах Frigate (M7.8)
   46-faces.md              лица: детекция и эмбеддинги (M8.1)
+  47-face-library.md       библиотека лиц и sub_label (M8.2)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

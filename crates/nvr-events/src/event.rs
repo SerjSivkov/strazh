@@ -116,6 +116,33 @@ impl EventManager {
         &self.finished
     }
 
+    pub fn event(&self, id: &str) -> Option<&Event> {
+        self.active
+            .values()
+            .map(|active| &active.event)
+            .find(|event| event.id == id)
+            .or_else(|| self.finished.iter().find(|event| event.id == id))
+    }
+
+    /// Attach a recognized name (face sub-label) to an event.
+    pub fn set_sub_label(&mut self, id: &str, sub_label: Option<String>) -> bool {
+        for active in self.active.values_mut() {
+            if active.event.id == id {
+                active.event.sub_label = sub_label;
+                return true;
+            }
+        }
+
+        for event in &mut self.finished {
+            if event.id == id {
+                event.sub_label = sub_label;
+                return true;
+            }
+        }
+
+        false
+    }
+
     /// Advance the state machine. Returns only changes for this frame.
     pub fn update(
         &mut self,
@@ -378,6 +405,19 @@ mod tests {
         assert_eq!(changes[0].event.camera, "cam");
         assert_eq!(changes[0].event.label, "person");
         assert!(changes[0].event.id.starts_with("10.000000-cam-1"));
+    }
+
+    #[test]
+    fn sets_sub_label_on_active_event() {
+        let mut manager = manager();
+        let changes = manager.update(10.0, &[track(1, Rect::new(100, 100, 50, 100))], &[]);
+        let id = changes[0].event.id.clone();
+
+        assert!(manager.set_sub_label(&id, Some("alice".into())));
+
+        let active = manager.active().next().unwrap();
+        assert_eq!(active.sub_label.as_deref(), Some("alice"));
+        assert!(!manager.set_sub_label("missing", Some("bob".into())));
     }
 
     #[test]

@@ -86,6 +86,7 @@ pub struct EventRow {
 pub struct EventsQuery {
     pub camera: Option<String>,
     pub label: Option<String>,
+    pub sub_label: Option<String>,
     pub after: Option<f64>,
     pub before: Option<f64>,
     pub limit: Option<u32>,
@@ -301,16 +302,18 @@ impl RecordDb {
              FROM events
              WHERE (?1 IS NULL OR camera = ?1)
                AND (?2 IS NULL OR label = ?2)
-               AND (?3 IS NULL OR start_time >= ?3)
-               AND (?4 IS NULL OR start_time <= ?4)
+               AND (?3 IS NULL OR sub_label = ?3)
+               AND (?4 IS NULL OR start_time >= ?4)
+               AND (?5 IS NULL OR start_time <= ?5)
              ORDER BY start_time DESC
-             LIMIT ?5",
+             LIMIT ?6",
         )?;
 
         let rows = statement.query_map(
             params![
                 query.camera.as_deref(),
                 query.label.as_deref(),
+                query.sub_label.as_deref(),
                 query.after,
                 query.before,
                 limit
@@ -324,6 +327,25 @@ impl RecordDb {
         }
 
         Ok(events)
+    }
+
+    /// Distinct recognized names, for `/api/sub_labels`.
+    pub fn sub_labels(&self, camera: Option<&str>) -> Result<Vec<String>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT DISTINCT sub_label FROM events
+                 WHERE sub_label IS NOT NULL
+                   AND (?1 IS NULL OR camera = ?1)
+                 ORDER BY sub_label",
+        )?;
+
+        let rows = statement.query_map(params![camera], |row| row.get::<_, String>(0))?;
+
+        let mut labels = Vec::new();
+        for row in rows {
+            labels.push(row?);
+        }
+
+        Ok(labels)
     }
 
     pub fn event(&self, id: &str) -> Result<Option<EventRow>, DbError> {
@@ -581,6 +603,17 @@ mod tests {
             .unwrap();
         assert_eq!(people.len(), 1);
         assert_eq!(people[0].id, "a");
+
+        first.sub_label = Some("alice".into());
+        db.upsert_event(&first).unwrap();
+        let named = db
+            .events(&EventsQuery {
+                sub_label: Some("alice".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(named.len(), 1);
+        assert_eq!(db.sub_labels(None).unwrap(), vec!["alice"]);
 
         let recent = db
             .events(&EventsQuery {

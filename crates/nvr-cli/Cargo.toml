@@ -15,7 +15,7 @@ path = "src/bin/nvr-core.rs"
 
 [features]
 default = []
-ort-dynamic = ["nvr-detect/ort-dynamic"]
+ort-dynamic = ["nvr-detect/ort-dynamic", "nvr-face/ort-dynamic"]
 openvino = ["nvr-detect/openvino"]
 
 [dependencies]
@@ -27,6 +27,7 @@ nvr-capture = { path = "../nvr-capture" }
 nvr-core = { path = "../nvr-core" }
 nvr-detect = { path = "../nvr-detect" }
 nvr-events = { path = "../nvr-events" }
+nvr-face = { path = "../nvr-face" }
 nvr-motion = { path = "../nvr-motion" }
 nvr-record = { path = "../nvr-record" }
 nvr-track = { path = "../nvr-track" }

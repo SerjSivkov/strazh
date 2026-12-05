@@ -16,6 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use nvr_core::NvrConfig;
+use nvr_face::FaceLibrary;
 use nvr_record::{
     export_hls, frame_path, list_frames, load_segments, remux_clip, sanitize_camera,
     snapshot_from_recording, DaySummary, DbError, EventRow, EventsQuery, RecordDb,
@@ -223,6 +224,8 @@ pub struct ApiState {
     pub snapshot_dir: Option<PathBuf>,
     /// Cache directory for generated HLS playlists.
     pub vod_dir: Option<PathBuf>,
+    /// SQLite database with face embeddings.
+    pub face_db_path: Option<PathBuf>,
     /// FFmpeg binary for frame extraction and remuxing.
     pub ffmpeg: PathBuf,
 }
@@ -238,6 +241,7 @@ impl ApiState {
             preview_dir: None,
             snapshot_dir: None,
             vod_dir: None,
+            face_db_path: None,
             ffmpeg: PathBuf::from("ffmpeg"),
         }
     }
@@ -263,6 +267,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/preview/:camera/:file", get(preview_frame_handler))
         .route("/api/events", get(events_handler))
         .route("/api/events/:event_id", get(event_handler))
+        .route("/api/faces", get(faces_handler))
+        .route("/api/sub_labels", get(sub_labels_handler))
         .route(
             "/api/events/:event_id/snapshot.jpg",
             get(event_snapshot_handler),
@@ -476,6 +482,7 @@ impl EventResponse {
 struct EventsParams {
     camera: Option<String>,
     label: Option<String>,
+    sub_label: Option<String>,
     after: Option<f64>,
     before: Option<f64>,
     limit: Option<u32>,
@@ -503,6 +510,7 @@ async fn events_handler(
         Ok(db.events(&EventsQuery {
             camera: params.camera,
             label: params.label,
+            sub_label: params.sub_label,
             after: params.after,
             before: params.before,
             limit: params.limit,
@@ -531,6 +539,41 @@ async fn event_handler(
     .ok_or_else(|| ApiError::not_found("event not found"))?;
 
     Ok(Json(EventResponse::from_row(event)))
+}
+
+async fn faces_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<BTreeMap<String, Vec<String>>>, ApiError> {
+    let path = state
+        .face_db_path
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("face library is not configured"))?;
+
+    let faces =
+        tokio::task::spawn_blocking(move || -> Result<BTreeMap<String, Vec<String>>, ApiError> {
+            let library =
+                FaceLibrary::open(&path).map_err(|error| ApiError::internal(error.to_string()))?;
+            library
+                .faces()
+                .map_err(|error| ApiError::internal(error.to_string()))
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(faces))
+}
+
+async fn sub_labels_handler(State(state): State<ApiState>) -> Result<Json<Vec<String>>, ApiError> {
+    let db_path = events_db(&state)?;
+
+    let labels = tokio::task::spawn_blocking(move || -> Result<Vec<String>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.sub_labels(None)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(labels))
 }
 
 async fn event_snapshot_handler(
@@ -1205,6 +1248,81 @@ mod tests {
             .unwrap();
 
         assert_eq!(message.to_text().unwrap(), "{\"type\":\"event\"}");
+    }
+
+    #[tokio::test]
+    async fn faces_and_sub_labels_are_listed() {
+        let root = temp_root();
+        let face_db = root.join("faces.db");
+        {
+            let library = FaceLibrary::open(&face_db).unwrap();
+            library
+                .insert("alice", Some("alice/a.jpg"), &[1.0, 0.0])
+                .unwrap();
+        }
+
+        let db_path = root.join("frigate.db");
+        let db = RecordDb::open(&db_path).unwrap();
+        db.upsert_event(&EventRow {
+            id: "evt".into(),
+            camera: "cam".into(),
+            label: "person".into(),
+            sub_label: Some("alice".into()),
+            start_time: 1000.0,
+            end_time: Some(1010.0),
+            false_positive: None,
+            zones: Vec::new(),
+            entered_zones: Vec::new(),
+            has_clip: false,
+            has_snapshot: false,
+            snapshot_path: None,
+            data: serde_json::json!({}),
+        })
+        .unwrap();
+
+        let mut state = test_state();
+        state.face_db_path = Some(face_db);
+        state.db_path = Some(db_path);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/faces")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["alice"][0], "a.jpg");
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/sub_labels")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json, serde_json::json!(["alice"]));
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events?sub_label=alice")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json.as_array().unwrap().len(), 1);
+        assert_eq!(json[0]["sub_label"], "alice");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
