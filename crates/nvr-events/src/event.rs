@@ -11,6 +11,8 @@ pub struct EventConfig {
     pub min_score: f32,
     /// Seconds without a detection before an event ends.
     pub post_capture: f64,
+    /// Reuse a just-finished event for the same label within this window.
+    pub merge_window: f64,
     /// How many finished events to keep in memory.
     pub max_finished: usize,
 }
@@ -20,6 +22,7 @@ impl Default for EventConfig {
         Self {
             min_score: 0.5,
             post_capture: 5.0,
+            merge_window: 3.0,
             max_finished: 1000,
         }
     }
@@ -143,33 +146,56 @@ impl EventManager {
                     });
                 }
             } else if track.disappeared == 0 && track.score >= self.config.min_score {
-                let event = Event {
-                    id: format!("{:.6}-{}-{}", track.start_time, self.camera, track.id),
-                    camera: self.camera.clone(),
-                    label: track.label.clone(),
-                    sub_label: None,
-                    start_time: track.start_time,
-                    end_time: Some(frame_time),
-                    false_positive: None,
-                    zones: zones.clone(),
-                    entered_zones: zones,
-                    has_clip: false,
-                    has_snapshot: false,
-                    snapshot_path: None,
-                    data: event_data(track, self.frame_width, self.frame_height),
-                };
+                if let Some(index) = self.find_mergeable(&track.label, frame_time) {
+                    // A new track of the same label appeared right after the
+                    // previous event ended: continue that event instead of
+                    // creating a fragmented one.
+                    let mut event = self.finished.remove(index);
+                    event.end_time = Some(frame_time);
+                    event.data = event_data(track, self.frame_width, self.frame_height);
+                    event.zones = zones.clone();
+                    event.entered_zones = zones;
 
-                self.active.insert(
-                    track.id,
-                    ActiveEvent {
-                        event: event.clone(),
-                        last_seen: frame_time,
-                    },
-                );
-                changes.push(EventChange {
-                    kind: EventChangeKind::Started,
-                    event,
-                });
+                    self.active.insert(
+                        track.id,
+                        ActiveEvent {
+                            event: event.clone(),
+                            last_seen: frame_time,
+                        },
+                    );
+                    changes.push(EventChange {
+                        kind: EventChangeKind::Updated,
+                        event,
+                    });
+                } else {
+                    let event = Event {
+                        id: format!("{:.6}-{}-{}", track.start_time, self.camera, track.id),
+                        camera: self.camera.clone(),
+                        label: track.label.clone(),
+                        sub_label: None,
+                        start_time: track.start_time,
+                        end_time: Some(frame_time),
+                        false_positive: None,
+                        zones: zones.clone(),
+                        entered_zones: zones,
+                        has_clip: false,
+                        has_snapshot: false,
+                        snapshot_path: None,
+                        data: event_data(track, self.frame_width, self.frame_height),
+                    };
+
+                    self.active.insert(
+                        track.id,
+                        ActiveEvent {
+                            event: event.clone(),
+                            last_seen: frame_time,
+                        },
+                    );
+                    changes.push(EventChange {
+                        kind: EventChangeKind::Started,
+                        event,
+                    });
+                }
             }
         }
 
@@ -243,6 +269,20 @@ impl EventManager {
         if self.finished.len() > self.config.max_finished {
             self.finished.remove(0);
         }
+    }
+
+    fn find_mergeable(&self, label: &str, frame_time: f64) -> Option<usize> {
+        if self.config.merge_window <= 0.0 {
+            return None;
+        }
+
+        self.finished.iter().rposition(|event| {
+            event.label == label
+                && event.camera == self.camera
+                && event.end_time.is_some_and(|end| {
+                    frame_time >= end && frame_time - end <= self.config.merge_window
+                })
+        })
     }
 }
 
@@ -419,5 +459,37 @@ mod tests {
         let id = changes[0].event.id.clone();
         assert!(manager.mark_false_positive(&id, true));
         assert_eq!(manager.active().next().unwrap().false_positive, Some(true));
+    }
+
+    #[test]
+    fn merges_event_within_window() {
+        let mut manager = manager();
+        let started = manager.update(10.0, &[track(1, Rect::new(100, 100, 50, 100))], &[]);
+        let id = started[0].event.id.clone();
+
+        manager.update(11.2, &[], &[]);
+        assert_eq!(manager.finished().len(), 1);
+
+        let changes = manager.update(12.0, &[track(2, Rect::new(120, 100, 50, 100))], &[]);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind, EventChangeKind::Updated);
+        assert_eq!(changes[0].event.id, id);
+        assert_eq!(manager.finished().len(), 0);
+        assert_eq!(manager.active().count(), 1);
+    }
+
+    #[test]
+    fn does_not_merge_outside_window() {
+        let mut manager = manager();
+        let started = manager.update(10.0, &[track(1, Rect::new(100, 100, 50, 100))], &[]);
+        let id = started[0].event.id.clone();
+
+        manager.update(11.2, &[], &[]);
+        assert_eq!(manager.finished().len(), 1);
+
+        let changes = manager.update(15.0, &[track(2, Rect::new(100, 100, 50, 100))], &[]);
+        assert_eq!(changes[0].kind, EventChangeKind::Started);
+        assert_ne!(changes[0].event.id, id);
+        assert_eq!(manager.finished().len(), 1);
     }
 }

@@ -109,6 +109,7 @@ docs/
   29-snapshots.md          JPEG-снапшоты событий (M5.4)
   30-mqtt.md               MQTT-публикация событий (M5.5)
   31-m5-validation.md      M5 end-to-end на реальном клипе
+  32-tracking-tuning.md    настройка трекинга/событий (M5.7)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

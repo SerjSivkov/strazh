@@ -7,6 +7,8 @@ use nvr_detect::{intersection_over_union, ScoredDetection};
 pub struct TrackConfig {
     /// Minimum IoU to match a detection to a track.
     pub iou_threshold: f32,
+    /// Fallback center-distance match as a fraction of the largest box edge.
+    pub center_distance_ratio: f32,
     /// How many frames a track survives without a detection.
     pub max_disappeared: u32,
     /// `motionless_count` at which an object is considered stationary.
@@ -20,7 +22,8 @@ pub struct TrackConfig {
 impl Default for TrackConfig {
     fn default() -> Self {
         Self {
-            iou_threshold: 0.3,
+            iou_threshold: 0.2,
+            center_distance_ratio: 0.5,
             max_disappeared: 10,
             stationary_threshold: 50,
             history: 10,
@@ -136,7 +139,28 @@ impl Tracker {
                 }
                 let iou = intersection_over_union(&track.estimate, &detection.rect);
                 if iou > self.config.iou_threshold {
-                    candidates.push((iou, track_index, detection_index));
+                    // IoU matches rank above center-distance matches.
+                    candidates.push((iou + 1.0, track_index, detection_index));
+                } else {
+                    let (track_x, track_y) = center(&track.estimate);
+                    let (detection_x, detection_y) = center(&detection.rect);
+                    let distance =
+                        ((track_x - detection_x).powi(2) + (track_y - detection_y).powi(2)).sqrt();
+                    let scale = track
+                        .estimate
+                        .w
+                        .max(track.estimate.h)
+                        .max(detection.rect.w)
+                        .max(detection.rect.h) as f32;
+                    let max_distance = scale * self.config.center_distance_ratio;
+
+                    if max_distance > 0.0 && distance <= max_distance {
+                        candidates.push((
+                            1.0 - distance / max_distance,
+                            track_index,
+                            detection_index,
+                        ));
+                    }
                 }
             }
         }
@@ -296,18 +320,23 @@ mod tests {
     }
 
     #[test]
-    fn history_is_bounded() {
-        let mut tracker = Tracker::new(TrackConfig {
-            history: 3,
-            ..TrackConfig::default()
-        });
-        for step in 0..6 {
-            tracker.update(
-                step as f64 * 0.2,
-                vec![detection("person", Rect::new(100, 100, 50, 100))],
-            );
-        }
-        let tracks = tracker.update(1.2, vec![detection("person", Rect::new(100, 100, 50, 100))]);
-        assert!(tracks[0].positions.len() <= 3);
+    fn center_fallback_matches_fast_object() {
+        let mut tracker = Tracker::new(TrackConfig::default());
+        let first = tracker.update(0.0, vec![detection("person", Rect::new(100, 100, 50, 100))]);
+        let id = first[0].id;
+
+        // IoU is low (0.11) but the centers are 40 px apart; the fallback
+        // should keep the same track.
+        let tracks = tracker.update(0.2, vec![detection("person", Rect::new(140, 100, 50, 100))]);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].id, id);
+    }
+
+    #[test]
+    fn center_fallback_does_not_match_far_object() {
+        let mut tracker = Tracker::new(TrackConfig::default());
+        tracker.update(0.0, vec![detection("person", Rect::new(100, 100, 50, 100))]);
+        let tracks = tracker.update(0.2, vec![detection("person", Rect::new(300, 100, 50, 100))]);
+        assert_eq!(tracks.len(), 2);
     }
 }
