@@ -3,17 +3,29 @@
 //! M2 scope: config-driven capture + motion + optional segment recording with
 //! a per-camera supervisor. Object detection, tracking and the API come later.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, RecordOutput};
 use nvr_core::{CameraConfig, NvrConfig};
+use nvr_detect::{
+    detection_to_rect, get_cluster_candidates, get_cluster_region, get_min_region_size,
+    is_object_filtered, prepare_tensor, reduce_detections, DType, Detector, InputSpec, Layout,
+    ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat, ScoredDetection,
+};
 use nvr_motion::MotionDetector;
 
 static STOP: AtomicBool = AtomicBool::new(false);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum DetectorArg {
+    None,
+    Onnx,
+}
 
 #[derive(Parser, Debug)]
 #[command(
@@ -64,6 +76,22 @@ enum Command {
         /// Restart a camera when no frame arrives for this many seconds.
         #[arg(long, default_value_t = 20)]
         stall_timeout: u64,
+
+        /// Detection backend.
+        #[arg(long, value_enum, default_value_t = DetectorArg::None)]
+        detector: DetectorArg,
+
+        /// ONNX model path (required with `--detector onnx`).
+        #[arg(long)]
+        model: Option<String>,
+
+        /// Detector confidence threshold.
+        #[arg(long, default_value_t = 0.25)]
+        confidence: f32,
+
+        /// Maximum detector regions per frame.
+        #[arg(long, default_value_t = 4)]
+        max_regions: usize,
     },
 }
 
@@ -88,17 +116,35 @@ fn main() -> Result<()> {
             cameras,
             stats_interval,
             stall_timeout,
-        } => run(
-            &config,
-            duration,
-            RunOptions {
-                ffmpeg,
-                record_dir,
-                stats_interval: Duration::from_secs(stats_interval.max(1)),
-                stall_timeout: Duration::from_secs(stall_timeout.max(1)),
-            },
-            cameras,
-        ),
+            detector,
+            model,
+            confidence,
+            max_regions,
+        } => {
+            let detector = match detector {
+                DetectorArg::None => DetectorOptions::None,
+                DetectorArg::Onnx => DetectorOptions::Onnx {
+                    model: PathBuf::from(
+                        model.context("--model is required with --detector onnx")?,
+                    ),
+                    confidence,
+                    max_regions,
+                },
+            };
+
+            run(
+                &config,
+                duration,
+                RunOptions {
+                    ffmpeg,
+                    record_dir,
+                    stats_interval: Duration::from_secs(stats_interval.max(1)),
+                    stall_timeout: Duration::from_secs(stall_timeout.max(1)),
+                    detector,
+                },
+                cameras,
+            )
+        }
     }
 }
 
@@ -157,11 +203,41 @@ fn validate(path: &str) -> Result<()> {
 }
 
 #[derive(Debug, Clone)]
+enum DetectorOptions {
+    None,
+    Onnx {
+        model: PathBuf,
+        confidence: f32,
+        max_regions: usize,
+    },
+}
+
+#[derive(Debug, Clone)]
 struct RunOptions {
     ffmpeg: String,
     record_dir: Option<String>,
     stats_interval: Duration,
     stall_timeout: Duration,
+    detector: DetectorOptions,
+}
+
+struct DetectorShared {
+    detector: Mutex<Box<dyn Detector>>,
+    spec: InputSpec,
+    labels: Vec<String>,
+    min_region: u32,
+    max_regions: usize,
+    nms: NmsConfig,
+}
+
+fn coco_labels() -> Vec<String> {
+    // YOLOv8n is COCO-trained: class 0 is person. Other classes are kept as
+    // placeholders; the camera's `objects.track` filter drops them.
+    let mut labels = vec!["person".to_string()];
+    for index in 1..80 {
+        labels.push(format!("class_{index}"));
+    }
+    labels
 }
 
 fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>) -> Result<()> {
@@ -169,6 +245,48 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         NvrConfig::load(config_path)
             .with_context(|| format!("failed to load config {config_path}"))?,
     );
+
+    let detector = match &options.detector {
+        DetectorOptions::None => None,
+        DetectorOptions::Onnx {
+            model,
+            confidence,
+            max_regions,
+        } => {
+            let spec = InputSpec {
+                width: 640,
+                height: 640,
+                layout: Layout::Nchw,
+                pixel_format: ModelPixelFormat::Rgb,
+                dtype: DType::F32Normalized,
+            };
+            let labels = coco_labels();
+            let onnx = OnnxDetector::new(
+                model,
+                spec,
+                labels.clone(),
+                *confidence,
+                OutputFormat::Yolo { class_count: 80 },
+            )
+            .with_context(|| format!("failed to load ONNX model {}", model.display()))?;
+
+            tracing::info!(
+                model = %model.display(),
+                confidence,
+                max_regions,
+                "ONNX detector loaded"
+            );
+
+            Some(Arc::new(DetectorShared {
+                detector: Mutex::new(Box::new(onnx)),
+                spec,
+                labels,
+                min_region: get_min_region_size(spec.width, spec.height),
+                max_regions: *max_regions,
+                nms: NmsConfig::default(),
+            }))
+        }
+    };
 
     install_sigint();
 
@@ -199,8 +317,9 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         let camera = camera.clone();
         let config = Arc::clone(&config);
         let options = options.clone();
+        let detector = detector.clone();
         handles.push(std::thread::spawn(move || {
-            run_camera(camera, config, options);
+            run_camera(camera, config, options, detector);
         }));
     }
 
@@ -238,13 +357,18 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
     Ok(())
 }
 
-fn run_camera(camera: CameraConfig, config: Arc<NvrConfig>, options: RunOptions) {
+fn run_camera(
+    camera: CameraConfig,
+    config: Arc<NvrConfig>,
+    options: RunOptions,
+    detector: Option<Arc<DetectorShared>>,
+) {
     let mut backoff = 1u64;
 
     while !STOP.load(Ordering::Relaxed) {
         let started = Instant::now();
 
-        match run_camera_once(&camera, &config, &options) {
+        match run_camera_once(&camera, &config, &options, detector.as_deref()) {
             Ok(()) => tracing::info!(camera = %camera.name, "source ended"),
             Err(err) => tracing::warn!(camera = %camera.name, error = %err, "camera error"),
         }
@@ -317,7 +441,12 @@ impl Drop for StallWatchdog {
     }
 }
 
-fn run_camera_once(camera: &CameraConfig, config: &NvrConfig, options: &RunOptions) -> Result<()> {
+fn run_camera_once(
+    camera: &CameraConfig,
+    config: &NvrConfig,
+    options: &RunOptions,
+    detector: Option<&DetectorShared>,
+) -> Result<()> {
     let input = camera
         .input_path()
         .with_context(|| format!("camera {} has no input", camera.name))?
@@ -364,16 +493,21 @@ fn run_camera_once(camera: &CameraConfig, config: &NvrConfig, options: &RunOptio
         "capture started"
     );
 
-    let mut detector = MotionDetector::new(
+    let mut motion_detector = MotionDetector::new(
         camera.detect.width,
         camera.detect.height,
         camera.motion.clone(),
     );
-    detector.set_mask_from_config(
+    motion_detector.set_mask_from_config(
         &camera.motion.mask,
         camera.detect.width,
         camera.detect.height,
     );
+
+    let filters = ObjectFilters {
+        track: camera.track_labels(&config.objects).to_vec(),
+        ..ObjectFilters::default()
+    };
 
     let started = Instant::now();
     let last_frame_ms = Arc::new(AtomicU64::new(0));
@@ -387,6 +521,7 @@ fn run_camera_once(camera: &CameraConfig, config: &NvrConfig, options: &RunOptio
     let mut last_report = Instant::now();
     let mut frames = 0u64;
     let mut boxes_total = 0u64;
+    let mut detections_total = 0u64;
     let mut motion_avg = 0.0f64;
 
     while !STOP.load(Ordering::Relaxed) {
@@ -396,12 +531,19 @@ fn run_camera_once(camera: &CameraConfig, config: &NvrConfig, options: &RunOptio
         last_frame_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
 
         let t0 = Instant::now();
-        let result = detector.detect(&frame);
+        let result = motion_detector.detect(&frame);
         let motion_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         motion_avg = motion_avg * 0.95 + motion_ms * 0.05;
         frames += 1;
         boxes_total += result.boxes.len() as u64;
+
+        if camera.detect.enabled {
+            if let Some(detector) = detector {
+                let detections = detect_frame(&frame, &result.boxes, detector, &filters);
+                detections_total += detections.len() as u64;
+            }
+        }
 
         if last_report.elapsed() >= options.stats_interval {
             let elapsed = started.elapsed().as_secs_f64().max(0.001);
@@ -411,6 +553,7 @@ fn run_camera_once(camera: &CameraConfig, config: &NvrConfig, options: &RunOptio
                 fps = frames as f64 / elapsed,
                 motion_ms = motion_avg,
                 boxes_total,
+                detections_total,
                 calibrating = result.calibrating,
                 "stats"
             );
@@ -419,6 +562,84 @@ fn run_camera_once(camera: &CameraConfig, config: &NvrConfig, options: &RunOptio
     }
 
     Ok(())
+}
+
+fn detect_frame(
+    frame: &nvr_core::Frame,
+    motion_boxes: &[nvr_core::Rect],
+    detector: &DetectorShared,
+    filters: &ObjectFilters,
+) -> Vec<ScoredDetection> {
+    if motion_boxes.is_empty() {
+        return Vec::new();
+    }
+
+    let clusters =
+        get_cluster_candidates(frame.width, frame.height, detector.min_region, motion_boxes);
+
+    let mut regions: Vec<nvr_core::Rect> = clusters
+        .iter()
+        .map(|cluster| {
+            get_cluster_region(
+                frame.width,
+                frame.height,
+                detector.min_region,
+                cluster,
+                motion_boxes,
+            )
+        })
+        .collect();
+
+    regions.sort_by_key(|region| (region.x, region.y, region.w, region.h));
+    regions.dedup();
+    regions.sort_by_key(|region| std::cmp::Reverse(region.area()));
+    regions.truncate(detector.max_regions);
+
+    let frame_area = frame.width as u64 * frame.height as u64;
+    let mut scored = Vec::new();
+
+    for region in regions {
+        let tensor = match prepare_tensor(frame, region, &detector.spec) {
+            Ok(tensor) => tensor,
+            Err(error) => {
+                tracing::debug!(error = %error, "tensor prep failed");
+                continue;
+            }
+        };
+
+        let raw = {
+            let mut onnx = detector.detector.lock().expect("detector mutex poisoned");
+
+            match onnx.detect(&tensor) {
+                Ok(detections) => detections,
+                Err(error) => {
+                    tracing::warn!(error = %error, "detector inference failed");
+                    continue;
+                }
+            }
+        };
+
+        for detection in raw {
+            let Some(rect) = detection_to_rect(&detection, region, frame.width, frame.height)
+            else {
+                continue;
+            };
+
+            let label = detector
+                .labels
+                .get(detection.class_id)
+                .cloned()
+                .unwrap_or_else(|| format!("class_{}", detection.class_id));
+
+            if is_object_filtered(&label, detection.score, rect, filters, frame_area) {
+                continue;
+            }
+
+            scored.push(ScoredDetection::new(label, detection.score, rect, region));
+        }
+    }
+
+    reduce_detections(frame.width, frame.height, scored, &detector.nms)
 }
 
 fn sleep_interruptible(duration: Duration) {

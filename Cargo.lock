@@ -343,6 +343,7 @@ dependencies = [
  "libc",
  "nvr-capture",
  "nvr-core",
+ "nvr-detect",
  "nvr-motion",
  "tracing",
  "tracing-subscriber",

@@ -19,6 +19,7 @@ clap = { workspace = true }
 libc = { workspace = true }
 nvr-capture = { path = "../nvr-capture" }
 nvr-core = { path = "../nvr-core" }
+nvr-detect = { path = "../nvr-detect" }
 nvr-motion = { path = "../nvr-motion" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

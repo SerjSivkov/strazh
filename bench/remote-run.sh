@@ -25,7 +25,20 @@ done
 DURATION="${DURATION:-30}"
 RECORD_DIR="${RECORD_DIR:-/tmp/nvr-cache}"
 FFMPEG="${NVR_FFMPEG:-/usr/lib/ffmpeg/8.0/bin/ffmpeg}"
+DETECTOR="${DETECTOR:-none}"
+CONFIDENCE="${CONFIDENCE:-0.25}"
+MAX_REGIONS="${MAX_REGIONS:-2}"
 SSH_OPTS=(-i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new)
+
+DET_ARGS=()
+if [[ "$DETECTOR" == "onnx" ]]; then
+  if [[ ! -f "$ROOT/models/yolov8n.onnx" ]]; then
+    echo "missing $ROOT/models/yolov8n.onnx — run ./scripts/download-model.sh" >&2
+    exit 1
+  fi
+  DET_ARGS+=(--detector onnx --model /tmp/yolov8n.onnx
+    --confidence "$CONFIDENCE" --max-regions "$MAX_REGIONS")
+fi
 
 echo "==> syncing source to $HOST:/tmp/nvr-core"
 rsync -a --delete \
@@ -38,16 +51,18 @@ echo "==> building nvr-core on server (nice -n 19, 2 jobs)"
 ssh "${SSH_OPTS[@]}" "$HOST" \
   "cd /tmp/nvr-core && CARGO_BUILD_JOBS=2 nice -n 19 cargo build --release --bin nvr-core"
 
-echo "==> running ${CAMERAS[*]} for ${DURATION}s inside frigate container"
+echo "==> running ${CAMERAS[*]} for ${DURATION}s inside frigate container (detector=$DETECTOR)"
 ssh "${SSH_OPTS[@]}" "$HOST" \
   "docker cp /tmp/nvr-core/target/release/nvr-core frigate:/tmp/nvr-core && \
+   if [ -f /tmp/nvr-core/models/yolov8n.onnx ]; then docker cp /tmp/nvr-core/models/yolov8n.onnx frigate:/tmp/yolov8n.onnx; fi && \
    docker exec frigate /tmp/nvr-core run \
      --config /config/config.yml \
      --ffmpeg $FFMPEG \
      ${CAM_ARGS[*]} \
      --duration $DURATION \
      --record-dir '$RECORD_DIR' \
-     --stats-interval 5"
+     --stats-interval 5 \
+     ${DET_ARGS[*]}"
 
 echo "==> segments"
 ssh "${SSH_OPTS[@]}" "$HOST" \
