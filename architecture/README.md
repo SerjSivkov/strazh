@@ -40,6 +40,7 @@
 | [0007](adr-0007-supervision.md) | Один процесс, per-camera задачи, restart/backoff | accepted |
 | [0008](adr-0008-onnx-backend.md) | ONNX-бэкенд: tract-onnx вместо ort | accepted |
 | [0009](adr-0009-ort-load-dynamic.md) | ort через load-dynamic + shared ONNX Runtime | accepted |
+| [0010](adr-0010-openvino.md) | OpenVINO SSD 300 как быстрый CPU-бэкенд | accepted |
 
 ## Когда обновлять
 
