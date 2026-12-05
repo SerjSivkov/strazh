@@ -175,6 +175,44 @@ pub fn export_clip(
     }
 }
 
+/// Remux `[start, end]` into memory as a fragmented MP4 (for HTTP responses).
+pub fn remux_clip(
+    ffmpeg: &Path,
+    segments: &[VodSegment],
+    start: f64,
+    end: f64,
+    work_dir: &Path,
+) -> Result<Vec<u8>, VodError> {
+    if segments.is_empty() {
+        return Err(VodError::NoRecordings);
+    }
+
+    std::fs::create_dir_all(work_dir)?;
+
+    let list_path = work_dir.join(format!("clip-{}.txt", unique_suffix()));
+    std::fs::write(&list_path, build_concat_list(segments, start, end))?;
+
+    let output = Command::new(ffmpeg)
+        .args(clip_args(&list_path, None))
+        .output();
+
+    let _ = std::fs::remove_file(&list_path);
+
+    let output = output?;
+
+    if !output.status.success() {
+        return Err(VodError::Ffmpeg(
+            String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        ));
+    }
+
+    if output.stdout.is_empty() {
+        return Err(VodError::Ffmpeg("ffmpeg produced no output".into()));
+    }
+
+    Ok(output.stdout)
+}
+
 /// `ffmpeg` arguments for an fMP4 HLS playlist with `-c copy`.
 pub fn hls_args(list: &Path, out_dir: &Path, segment_time: f64) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
@@ -376,6 +414,31 @@ mod tests {
             100.0,
             110.0,
             &root.join("out.mp4"),
+            &work,
+        );
+
+        assert!(matches!(result, Err(VodError::Io(_))));
+        assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remux_clip_cleans_list_when_ffmpeg_is_missing() {
+        let root = std::env::temp_dir().join(format!(
+            "nvr-vod-remux-{}-{}",
+            std::process::id(),
+            unique_suffix()
+        ));
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+
+        let segments = [segment("/rec/a.mp4", 100.0, 110.0)];
+        let result = remux_clip(
+            Path::new("/nonexistent/ffmpeg"),
+            &segments,
+            100.0,
+            110.0,
             &work,
         );
 

@@ -122,6 +122,7 @@ docs/
   40-recording-snapshot.md API: snapshot из записи (M7.3)
   41-preview-api.md        API: preview frames (M7.4)
   42-events-api.md         события в SQLite и API (M7.5)
+  43-vod-api.md            API: clip.mp4 и VOD/HLS (M7.6)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

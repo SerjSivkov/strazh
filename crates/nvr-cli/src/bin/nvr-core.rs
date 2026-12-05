@@ -108,6 +108,10 @@ enum Command {
         #[arg(long, default_value_t = 1.0)]
         preview_fps: f32,
 
+        /// Cache directory for generated HLS playlists (default: temp dir).
+        #[arg(long)]
+        vod_dir: Option<String>,
+
         /// Only these cameras (repeatable). Empty means all enabled cameras.
         #[arg(long = "camera")]
         cameras: Vec<String>,
@@ -177,6 +181,10 @@ enum Command {
         #[arg(long)]
         snapshot_dir: Option<String>,
 
+        /// Cache directory for generated HLS playlists (default: temp dir).
+        #[arg(long)]
+        vod_dir: Option<String>,
+
         /// FFmpeg binary for frame extraction.
         #[arg(long, default_value = "ffmpeg")]
         ffmpeg: String,
@@ -242,6 +250,7 @@ fn main() -> Result<()> {
             snapshot_dir,
             preview_dir,
             preview_fps,
+            vod_dir,
             cameras,
             stats_interval,
             stall_timeout,
@@ -296,6 +305,7 @@ fn main() -> Result<()> {
                     snapshot_dir: snapshot_dir.map(PathBuf::from),
                     preview_dir: preview_dir.map(PathBuf::from),
                     preview_fps,
+                    vod_dir: vod_dir.map(PathBuf::from),
                     api_addr,
                     stats: Arc::new(Stats::new()),
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
@@ -311,8 +321,17 @@ fn main() -> Result<()> {
             db_path,
             preview_dir,
             snapshot_dir,
+            vod_dir,
             ffmpeg,
-        } => serve_api(&config, &addr, db_path, preview_dir, snapshot_dir, ffmpeg),
+        } => serve_api(
+            &config,
+            &addr,
+            db_path,
+            preview_dir,
+            snapshot_dir,
+            vod_dir,
+            ffmpeg,
+        ),
         Command::Clip {
             db,
             camera,
@@ -378,6 +397,7 @@ fn serve_api(
     db_path: Option<String>,
     preview_dir: Option<String>,
     snapshot_dir: Option<String>,
+    vod_dir: Option<String>,
     ffmpeg: String,
 ) -> Result<()> {
     let yaml = std::fs::read_to_string(config_path)
@@ -388,6 +408,7 @@ fn serve_api(
     state.db_path = db_path.map(PathBuf::from);
     state.preview_dir = preview_dir.map(PathBuf::from);
     state.snapshot_dir = snapshot_dir.map(PathBuf::from);
+    state.vod_dir = vod_dir.map(PathBuf::from);
     state.ffmpeg = PathBuf::from(ffmpeg);
 
     let addr: SocketAddr = addr
@@ -486,6 +507,7 @@ struct RunOptions {
     snapshot_dir: Option<PathBuf>,
     preview_dir: Option<PathBuf>,
     preview_fps: f32,
+    vod_dir: Option<PathBuf>,
     api_addr: Option<String>,
     stats: Arc<Stats>,
     stats_interval: Duration,
@@ -576,6 +598,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         state.db_path = options.db_path.clone();
         state.preview_dir = options.preview_dir.clone();
         state.snapshot_dir = options.snapshot_dir.clone();
+        state.vod_dir = options.vod_dir.clone();
         state.ffmpeg = PathBuf::from(&options.ffmpeg);
 
         let addr: SocketAddr = addr

@@ -329,7 +329,8 @@ fn day_dirs(camera_dir: &Path, start: f64, end: f64) -> Vec<PathBuf> {
     dirs
 }
 
-fn sanitize_camera(camera: &str) -> String {
+/// Replace path separators so a camera name is safe as a directory.
+pub fn sanitize_camera(camera: &str) -> String {
     camera
         .chars()
         .map(|character| match character {

@@ -16,8 +16,8 @@ use axum::routing::get;
 use axum::{Json, Router};
 use nvr_core::NvrConfig;
 use nvr_record::{
-    frame_path, list_frames, snapshot_from_recording, DaySummary, DbError, EventRow, EventsQuery,
-    RecordDb,
+    export_hls, frame_path, list_frames, load_segments, remux_clip, sanitize_camera,
+    snapshot_from_recording, DaySummary, DbError, EventRow, EventsQuery, RecordDb,
 };
 use serde::{Deserialize, Serialize};
 
@@ -190,7 +190,9 @@ pub struct ApiState {
     pub db_path: Option<PathBuf>,
     pub preview_dir: Option<PathBuf>,
     pub snapshot_dir: Option<PathBuf>,
-    /// FFmpeg binary for frame extraction.
+    /// Cache directory for generated HLS playlists.
+    pub vod_dir: Option<PathBuf>,
+    /// FFmpeg binary for frame extraction and remuxing.
     pub ffmpeg: PathBuf,
 }
 
@@ -203,6 +205,7 @@ impl ApiState {
             db_path: None,
             preview_dir: None,
             snapshot_dir: None,
+            vod_dir: None,
             ffmpeg: PathBuf::from("ffmpeg"),
         }
     }
@@ -235,6 +238,15 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/events/:event_id/thumbnail.jpg",
             get(event_snapshot_handler),
+        )
+        .route("/api/events/:event_id/clip.mp4", get(event_clip_handler))
+        .route(
+            "/api/:camera/start/:start/end/:end/clip.mp4",
+            get(clip_handler),
+        )
+        .route(
+            "/api/vod/:camera/start/:start/end/:end/:file",
+            get(vod_file_handler),
         )
         .with_state(state)
 }
@@ -514,6 +526,192 @@ async fn event_snapshot_handler(
         bytes,
     )
         .into_response())
+}
+
+fn build_clip(
+    db_path: &std::path::Path,
+    ffmpeg: &std::path::Path,
+    camera: &str,
+    start: f64,
+    end: f64,
+) -> Result<Vec<u8>, ApiError> {
+    let db = RecordDb::open(db_path)?;
+
+    let mut segments = load_segments(&db, camera, start, end, Some("main"))
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+
+    if segments.is_empty() {
+        segments = load_segments(&db, camera, start, end, Some("sub"))
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+    }
+
+    if segments.is_empty() {
+        return Err(ApiError::not_found("no recordings in range"));
+    }
+
+    remux_clip(ffmpeg, &segments, start, end, &std::env::temp_dir())
+        .map_err(|error| ApiError::internal(format!("clip export failed: {error}")))
+}
+
+fn mp4_response(bytes: Vec<u8>) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "video/mp4"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn clip_handler(
+    State(state): State<ApiState>,
+    AxumPath((camera, start, end)): AxumPath<(String, f64, f64)>,
+) -> Result<Response, ApiError> {
+    ensure_camera(&state, &camera)?;
+
+    if end <= start {
+        return Err(ApiError::bad_request("end must be greater than start"));
+    }
+
+    let db_path = events_db(&state)?;
+    let ffmpeg = state.ffmpeg.clone();
+
+    let bytes =
+        tokio::task::spawn_blocking(move || build_clip(&db_path, &ffmpeg, &camera, start, end))
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(mp4_response(bytes))
+}
+
+async fn event_clip_handler(
+    State(state): State<ApiState>,
+    AxumPath(event_id): AxumPath<String>,
+) -> Result<Response, ApiError> {
+    let db_path = events_db(&state)?;
+    let ffmpeg = state.ffmpeg.clone();
+
+    let event = tokio::task::spawn_blocking(move || -> Result<Option<EventRow>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.event(&event_id)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??
+    .ok_or_else(|| ApiError::not_found("event not found"))?;
+
+    let start = event.start_time;
+    let end = event.end_time.unwrap_or(start + 10.0).max(start + 0.5);
+    let camera = event.camera;
+    let db_path = events_db(&state)?;
+
+    let bytes =
+        tokio::task::spawn_blocking(move || build_clip(&db_path, &ffmpeg, &camera, start, end))
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(mp4_response(bytes))
+}
+
+fn is_safe_vod_file(name: &str) -> bool {
+    if name == "master.m3u8" || name == "index.m3u8" || name == "init.mp4" {
+        return true;
+    }
+
+    name.strip_prefix("seg_")
+        .and_then(|rest| rest.strip_suffix(".m4s"))
+        .map(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
+        .unwrap_or(false)
+}
+
+fn vod_root(state: &ApiState) -> PathBuf {
+    state
+        .vod_dir
+        .clone()
+        .unwrap_or_else(|| std::env::temp_dir().join("nvr-vod"))
+}
+
+fn vod_dir_for(root: &std::path::Path, camera: &str, start: f64, end: f64) -> PathBuf {
+    root.join(sanitize_camera(camera))
+        .join(format!("{start:.3}-{end:.3}"))
+}
+
+async fn vod_file_handler(
+    State(state): State<ApiState>,
+    AxumPath((camera, start, end, file)): AxumPath<(String, f64, f64, String)>,
+) -> Result<Response, ApiError> {
+    ensure_camera(&state, &camera)?;
+
+    if end <= start {
+        return Err(ApiError::bad_request("end must be greater than start"));
+    }
+
+    if !is_safe_vod_file(&file) {
+        return Err(ApiError::bad_request("unsupported VOD file"));
+    }
+
+    let dir = vod_dir_for(&vod_root(&state), &camera, start, end);
+
+    if file == "master.m3u8" {
+        let db_path = events_db(&state)?;
+        let ffmpeg = state.ffmpeg.clone();
+        let camera_for_task = camera.clone();
+        let dir_for_task = dir.clone();
+
+        tokio::task::spawn_blocking(move || {
+            if dir_for_task.join("index.m3u8").exists() {
+                return Ok::<(), ApiError>(());
+            }
+
+            let db = RecordDb::open(&db_path)?;
+            let mut segments = load_segments(&db, &camera_for_task, start, end, Some("main"))
+                .map_err(|error| ApiError::internal(error.to_string()))?;
+
+            if segments.is_empty() {
+                segments = load_segments(&db, &camera_for_task, start, end, Some("sub"))
+                    .map_err(|error| ApiError::internal(error.to_string()))?;
+            }
+
+            if segments.is_empty() {
+                return Err(ApiError::not_found("no recordings in range"));
+            }
+
+            export_hls(
+                &ffmpeg,
+                &segments,
+                &dir_for_task,
+                6.0,
+                &std::env::temp_dir(),
+            )
+            .map_err(|error| ApiError::internal(format!("hls export failed: {error}")))?;
+
+            Ok(())
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))??;
+
+        let bytes = tokio::fs::read(dir.join("index.m3u8"))
+            .await
+            .map_err(|_| ApiError::not_found("vod playlist not found"))?;
+
+        return Ok((
+            [(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")],
+            bytes,
+        )
+            .into_response());
+    }
+
+    let bytes = tokio::fs::read(dir.join(&file))
+        .await
+        .map_err(|_| ApiError::not_found("vod segment not found"))?;
+
+    let content_type = if file.ends_with(".m3u8") {
+        "application/vnd.apple.mpegurl"
+    } else {
+        "video/mp4"
+    };
+
+    Ok(([(header::CONTENT_TYPE, content_type)], bytes).into_response())
 }
 
 /// Serve until the future is cancelled.
@@ -842,6 +1040,64 @@ mod tests {
         assert_eq!(response.headers()[header::CONTENT_TYPE], "image/jpeg");
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&bytes[..], b"jpegdata");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn vod_file_names_are_restricted() {
+        assert!(is_safe_vod_file("master.m3u8"));
+        assert!(is_safe_vod_file("index.m3u8"));
+        assert!(is_safe_vod_file("init.mp4"));
+        assert!(is_safe_vod_file("seg_00001.m4s"));
+
+        assert!(!is_safe_vod_file("../secret"));
+        assert!(!is_safe_vod_file("seg_x.m4s"));
+        assert!(!is_safe_vod_file("seg_1.mp4"));
+        assert!(!is_safe_vod_file("other.m3u8"));
+    }
+
+    #[tokio::test]
+    async fn clips_are_404_without_recordings() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        RecordDb::open(&db_path).unwrap();
+
+        let mut state = test_state();
+        state.db_path = Some(db_path);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/cam/start/100/end/110/clip.mp4")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events/nope/clip.mp4")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/vod/cam/start/100/end/110/master.m3u8")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
         let _ = std::fs::remove_dir_all(&root);
     }

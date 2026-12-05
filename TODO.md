@@ -148,7 +148,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 - [x] **M7.4** `/api/preview/{cam}/start/{s}/end/{e}/frames` (`docs/41`).
 - [x] **M7.5** `/api/events?label=person`, `/api/events/{id}/...`
       (SQLite-персистентность, `docs/42`).
-- [ ] **M7.6** `/api/vod/...`, `/api/{cam}/start/{s}/end/{e}/clip.mp4`.
+- [x] **M7.6** `/api/vod/...`, `/api/{cam}/start/{s}/end/{e}/clip.mp4`
+      (клипы событий, `--vod-dir`, `docs/43`).
 - [ ] **M7.7** WebSocket `/ws`, MQTT-совместимость.
 - [ ] **M7.8** Контрактные тесты на фикстурах Frigate.
 
