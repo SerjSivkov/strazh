@@ -67,7 +67,33 @@ frames: 5993, cpu (self): 8.779 s → 1.46 ms/кадр
 
 Подробности — `docs/10-server-baseline.md`, ADR-0004.
 
-## 3. Как запустить
+## 3. Record output
+
+`RecordOutput` добавляет в тот же ffmpeg-процесс второй output:
+
+```bash
+-f segment -segment_time 10 -segment_format mp4 -reset_timestamps 1 \
+  -strftime 1 -c:v copy -c:a aac /cache/cam@%Y%m%d%H%M%S%z.mp4
+```
+
+- видео не перекодируется (`-c:v copy`) — CPU почти не тратится;
+- аудио: `-c:a aac` или `-an`;
+- detect-output (`rawvideo pipe:`) идёт после record-output, как в Frigate.
+
+Проверка локально:
+
+```bash
+nvr-bench --input /tmp/nvr-test.mp4 --duration 6 \
+  --record-dir /tmp/nvr-rec --camera test
+ls -lh /tmp/nvr-rec
+ffprobe -v error -show_entries format=duration,size \
+  -of default=nw=1 /tmp/nvr-rec/test@*.mp4
+```
+
+На сервере сегменты пишутся в `/tmp/cache` (tmpfs) или в указанный каталог;
+перенос в `/media/frigate/recordings` и индекс SQLite — M6.
+
+## 4. Как запустить
 
 ```bash
 # full decode
@@ -87,7 +113,7 @@ MODE=keyframe DURATION=30 ./bench/remote.sh
 - `cpu (ffmpeg)` — дочерний ffmpeg (через `RUSAGE_CHILDREN` после `wait`);
 - `cpu (total)` — сумма.
 
-## 4. Текущие ограничения
+## 5. Текущие ограничения
 
 - Пул фиксированного размера 8; при долгом удержании кадра декодер
   блокируется. Это осознанный backpressure.
@@ -96,7 +122,7 @@ MODE=keyframe DURATION=30 ./bench/remote.sh
   позволит hwaccel/zero-copy.
 - Нет метрик `pool.available()` в stats; добавим в M2.7.
 
-## 5. Следующие шаги
+## 6. Следующие шаги
 
 - M2.3: запись сегментов в том же ffmpeg-процессе (`-f segment`, `-c:v copy`).
 - M2.4: supervisor с restart/backoff.

@@ -27,6 +27,19 @@ pub enum CaptureMode {
     Keyframe,
 }
 
+/// Segment recording written by the same FFmpeg process that decodes the
+/// detect stream. This mirrors Frigate's `-f segment ... -c:v copy` output and
+/// costs almost no CPU because the video is remuxed, not re-encoded.
+#[derive(Debug, Clone)]
+pub struct RecordOutput {
+    pub directory: String,
+    /// `strftime` pattern, e.g. `cam@%Y%m%d%H%M%S%z.mp4`.
+    pub filename_pattern: String,
+    pub segment_time: u32,
+    /// `true` → `-c:a aac`, `false` → `-an` for the record output.
+    pub copy_audio: bool,
+}
+
 /// How to acquire frames from one camera.
 #[derive(Debug, Clone)]
 pub struct CaptureConfig {
@@ -37,6 +50,8 @@ pub struct CaptureConfig {
     pub fps: u32,
     /// Decode mode. See [`CaptureMode`].
     pub mode: CaptureMode,
+    /// Optional recording output written by the same process.
+    pub record: Option<RecordOutput>,
     /// FFmpeg binary. Frigate's container keeps it at
     /// `/usr/lib/ffmpeg/8.0/bin/ffmpeg` instead of `$PATH`.
     pub ffmpeg_path: String,
@@ -56,6 +71,7 @@ impl Default for CaptureConfig {
             height: 720,
             fps: 5,
             mode: CaptureMode::Full,
+            record: None,
             ffmpeg_path: "ffmpeg".to_string(),
             hwaccel: None,
             input_args: Vec::new(),
@@ -96,13 +112,48 @@ impl FfmpegSource {
         if cfg.mode == CaptureMode::Keyframe {
             cmd.args(["-skip_frame", "nokey"]);
         }
-        cmd.args(["-i", &cfg.input, "-an", "-sn", "-dn"]);
+        cmd.args(["-i", &cfg.input]);
+
+        if let Some(record) = &cfg.record {
+            std::fs::create_dir_all(&record.directory).with_context(|| {
+                format!("failed to create record directory {}", record.directory)
+            })?;
+
+            let pattern = format!(
+                "{}/{}",
+                record.directory.trim_end_matches('/'),
+                record.filename_pattern
+            );
+
+            cmd.args([
+                "-f",
+                "segment",
+                "-segment_time",
+                &record.segment_time.to_string(),
+                "-segment_format",
+                "mp4",
+                "-reset_timestamps",
+                "1",
+                "-strftime",
+                "1",
+                "-c:v",
+                "copy",
+            ]);
+
+            if record.copy_audio {
+                cmd.args(["-c:a", "aac"]);
+            } else {
+                cmd.arg("-an");
+            }
+
+            cmd.arg(pattern);
+        }
 
         let filter = format!(
             "fps={},scale={}:{}:flags=fast_bilinear",
             cfg.fps, cfg.width, cfg.height
         );
-        cmd.args(["-vf", &filter]);
+        cmd.args(["-an", "-sn", "-dn", "-vf", &filter]);
         cmd.args(["-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]);
 
         cmd.stdin(Stdio::null())

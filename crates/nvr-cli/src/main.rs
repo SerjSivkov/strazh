@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::{Parser, ValueEnum};
-use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource};
+use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, RecordOutput};
 use nvr_core::{Frame, MotionConfig, PixelFormat};
 use nvr_motion::MotionDetector;
 
@@ -44,6 +44,14 @@ struct Args {
     /// `-skip_frame nokey` (motion-only cameras).
     #[arg(long, value_enum, default_value_t = ModeArg::Full)]
     mode: ModeArg,
+
+    /// Optional directory for segment recording (`-c:v copy` remux).
+    #[arg(long)]
+    record_dir: Option<String>,
+
+    /// Camera name used in segment filenames.
+    #[arg(long, default_value = "bench")]
+    camera: String,
 
     /// How long to run, in seconds.
     #[arg(long, default_value_t = 30)]
@@ -129,6 +137,12 @@ fn bench(args: &Args) -> Result<()> {
             ModeArg::Full => CaptureMode::Full,
             ModeArg::Keyframe => CaptureMode::Keyframe,
         },
+        record: args.record_dir.as_ref().map(|directory| RecordOutput {
+            directory: directory.clone(),
+            filename_pattern: format!("{}@%Y%m%d%H%M%S%z.mp4", args.camera),
+            segment_time: 10,
+            copy_audio: false,
+        }),
         ffmpeg_path: args.ffmpeg.clone(),
         hwaccel: args.hwaccel.clone(),
         input_args: args.input_args.clone(),
