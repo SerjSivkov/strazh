@@ -112,7 +112,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 - [x] **M5.1** Трекер IOU + velocity prediction, stationary, id
       (`crates/nvr-track`, 8 тестов, `docs/26`).
-- [ ] **M5.2** Зоны, фильтры, loitering.
+- [x] **M5.2** Зоны, фильтры зон, inertia, loitering
+      (`crates/nvr-track/src/zones.rs`, 8 тестов, `docs/27`).
 - [ ] **M5.3** Event lifecycle (start/update/end), false_positive.
 - [ ] **M5.4** Снапшоты JPEG, thumbnails.
 - [ ] **M5.5** MQTT: `frigate/events`, `frigate/<cam>/...`, HA.

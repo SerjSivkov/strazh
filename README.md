@@ -104,6 +104,7 @@ docs/
   24-ort.md                ort load-dynamic + shared ONNX Runtime
   25-openvino.md           OpenVINO SSD 300 backend
   26-tracker.md            IOU-трекер (M5.1)
+  27-zones.md              зоны, inertia, loitering (M5.2)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

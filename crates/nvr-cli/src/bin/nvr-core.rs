@@ -22,7 +22,7 @@ use nvr_detect::{
     ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat, ScoredDetection,
 };
 use nvr_motion::MotionDetector;
-use nvr_track::{TrackConfig, Tracker};
+use nvr_track::{TrackConfig, Tracker, ZoneTracker};
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -712,8 +712,16 @@ fn run_camera_once(
     let mut detections_total = 0u64;
     let mut tracks_total = 0u64;
     let mut stationary_total = 0u64;
+    let mut zone_entries_total = 0u64;
+    let mut loitering_total = 0u64;
     let mut motion_avg = 0.0f64;
     let mut tracker = Tracker::new(TrackConfig::default());
+    let mut zone_tracker = ZoneTracker::from_config(
+        &camera.zones,
+        camera.detect.width,
+        camera.detect.height,
+        camera.detect.fps,
+    );
 
     while !STOP.load(Ordering::Relaxed) {
         let Some(frame) = source.next_frame()? else {
@@ -740,6 +748,16 @@ fn run_camera_once(
                     .iter()
                     .filter(|track| track.is_stationary(tracker.config().stationary_threshold))
                     .count() as u64;
+
+                let zone_updates = zone_tracker.update(&tracks);
+                zone_entries_total += zone_updates
+                    .iter()
+                    .filter(|update| update.new_zone_entered)
+                    .count() as u64;
+                loitering_total += zone_updates
+                    .iter()
+                    .filter(|update| !update.loitering_zones.is_empty())
+                    .count() as u64;
             }
         }
 
@@ -754,6 +772,8 @@ fn run_camera_once(
                 detections_total,
                 tracks_total,
                 stationary_total,
+                zone_entries_total,
+                loitering_total,
                 calibrating = result.calibrating,
                 "stats"
             );

@@ -8,3 +8,4 @@ license.workspace = true
 [dependencies]
 nvr-core = { path = "../nvr-core" }
 nvr-detect = { path = "../nvr-detect" }
+serde_yaml = { workspace = true }
