@@ -68,7 +68,7 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 ## M3. Motion
 
-- [ ] **M3.1** Маски из конфига: полигоны → bitmap на motion-разрешении.
+- [x] **M3.1** Маски из конфига: полигоны → bitmap на motion-разрешении.
 - [ ] **M3.2** SIMD downscale/diff/threshold (`std::simd`/`wide`).
 - [ ] **M3.3** Калибровка, lightning guard, stationary-логика.
 - [ ] **M3.4** Debug dump (кадры/боксы) для сравнения с Frigate.

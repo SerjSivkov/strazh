@@ -351,6 +351,11 @@ fn run_camera_once(camera: &CameraConfig, config: &NvrConfig, options: &RunOptio
         camera.detect.height,
         camera.motion.clone(),
     );
+    detector.set_mask_from_config(
+        &camera.motion.mask,
+        camera.detect.width,
+        camera.detect.height,
+    );
 
     let started = Instant::now();
     let last_frame_ms = Arc::new(AtomicU64::new(0));

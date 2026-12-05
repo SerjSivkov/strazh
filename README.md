@@ -91,6 +91,7 @@ docs/
   11-config.md             Frigate-совместимый конфиг
   12-frame-pipeline.md     пул кадров и режимы capture
   13-runner.md             capture + motion + record, supervisor
+  14-motion-masks.md       маски motion из полигонов
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

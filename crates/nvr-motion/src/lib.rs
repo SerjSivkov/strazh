@@ -17,7 +17,7 @@
 //! a tight loop over ~57k pixels and is typically 5-15x faster for the same
 //! motion resolution.
 
-use nvr_core::{Frame, MotionConfig, Rect};
+use nvr_core::{Frame, MaskEntry, MotionConfig, Rect};
 
 /// Result of one motion detection pass.
 #[derive(Debug, Clone)]
@@ -93,6 +93,25 @@ impl MotionDetector {
     pub fn clear_mask(&mut self) {
         self.mask = None;
         self.reset_background();
+    }
+
+    /// Build a mask from Frigate polygon entries and install it.
+    ///
+    /// Coordinates are in the detect frame (e.g. 1280x720) and are scaled to
+    /// the motion frame. An empty list clears the mask.
+    pub fn set_mask_from_config(
+        &mut self,
+        entries: &[MaskEntry],
+        frame_width: u32,
+        frame_height: u32,
+    ) {
+        if entries.is_empty() {
+            self.clear_mask();
+            return;
+        }
+
+        let mask = build_mask(entries, frame_width, frame_height, self.mw, self.mh);
+        self.set_mask(mask);
     }
 
     pub fn reset_background(&mut self) {
@@ -272,6 +291,81 @@ impl MotionDetector {
         }
 
         out
+    }
+}
+
+/// Rasterize Frigate motion-mask polygons at motion resolution.
+///
+/// `true` means the pixel is ignored (Frigate masks set masked pixels to 0
+/// before the background comparison). Coordinates are in the detect frame and
+/// are scaled to `mw x mh`.
+pub fn build_mask(
+    entries: &[MaskEntry],
+    frame_width: u32,
+    frame_height: u32,
+    mw: usize,
+    mh: usize,
+) -> Vec<bool> {
+    let mut mask = vec![false; mw * mh];
+
+    if entries.is_empty() || frame_width == 0 || frame_height == 0 || mw == 0 || mh == 0 {
+        return mask;
+    }
+
+    let sx = mw as f64 / frame_width as f64;
+    let sy = mh as f64 / frame_height as f64;
+    let mut points = Vec::new();
+
+    for entry in entries {
+        points.clear();
+        points.extend(entry.coords().into_iter().map(|(x, y)| (x * sx, y * sy)));
+        rasterize_polygon(&points, mw, mh, &mut mask);
+    }
+
+    mask
+}
+
+/// Scanline fill with the even-odd rule.
+fn rasterize_polygon(points: &[(f64, f64)], mw: usize, mh: usize, mask: &mut [bool]) {
+    if points.len() < 3 {
+        return;
+    }
+
+    let mut xs = Vec::new();
+
+    for y in 0..mh {
+        let yc = y as f64 + 0.5;
+        xs.clear();
+
+        for i in 0..points.len() {
+            let (x1, y1) = points[i];
+            let (x2, y2) = points[(i + 1) % points.len()];
+
+            if (y1 <= yc && y2 > yc) || (y2 <= yc && y1 > yc) {
+                let t = (yc - y1) / (y2 - y1);
+                xs.push(x1 + t * (x2 - x1));
+            }
+        }
+
+        xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+
+        for pair in xs.chunks_exact(2) {
+            if pair[1] < 0.0 || pair[0] > (mw - 1) as f64 {
+                continue;
+            }
+
+            let start = pair[0].max(0.0).ceil() as usize;
+            let end = pair[1].min((mw - 1) as f64).floor() as usize;
+
+            if start > end || start >= mw {
+                continue;
+            }
+
+            let row = y * mw;
+            for pixel in mask.iter_mut().skip(row + start).take(end - start + 1) {
+                *pixel = true;
+            }
+        }
     }
 }
 
@@ -462,6 +556,50 @@ mod tests {
         }
 
         // Square at full-res x=20..60 maps to motion x=5..15, inside the mask.
+        let f = frame_with_square(320, 240, Some((20, 80, 40, 40)), 41);
+        let result = d.detect(&f);
+        assert!(result.boxes.is_empty(), "masked box: {:?}", result.boxes);
+    }
+
+    #[test]
+    fn mask_scales_and_fills_left_half() {
+        let entry = MaskEntry::String("0,0,640,0,640,720,0,720".into());
+        let mask = build_mask(&[entry], 1280, 720, 320, 180);
+
+        assert_eq!(mask.len(), 320 * 180);
+        assert!(mask[0], "top-left should be masked");
+        assert!(mask[90 * 320 + 100], "left half should be masked");
+        assert!(!mask[90 * 320 + 200], "right half should not be masked");
+    }
+
+    #[test]
+    fn full_frame_mask_covers_everything() {
+        let entry = MaskEntry::Coords(vec![0.0, 0.0, 1280.0, 0.0, 1280.0, 720.0, 0.0, 720.0]);
+        let mask = build_mask(&[entry], 1280, 720, 320, 180);
+        assert!(mask.iter().all(|value| *value));
+    }
+
+    #[test]
+    fn empty_mask_is_empty() {
+        let mask = build_mask(&[], 1280, 720, 320, 180);
+        assert!(mask.iter().all(|value| !*value));
+    }
+
+    #[test]
+    fn set_mask_from_config_ignores_region() {
+        let mut d = detector();
+        // Left half of the 320x240 detect frame, scaled to the 80x60 motion frame.
+        d.set_mask_from_config(
+            &[MaskEntry::String("0,0,160,0,160,240,0,240".into())],
+            320,
+            240,
+        );
+
+        for i in 0..40 {
+            let f = frame_with_square(320, 240, None, i);
+            d.detect(&f);
+        }
+
         let f = frame_with_square(320, 240, Some((20, 80, 40, 40)), 41);
         let result = d.detect(&f);
         assert!(result.boxes.is_empty(), "masked box: {:?}", result.boxes);
