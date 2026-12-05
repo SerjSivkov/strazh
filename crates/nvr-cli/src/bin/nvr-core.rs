@@ -21,7 +21,9 @@ use nvr_detect::{
     is_object_filtered, prepare_tensor, reduce_detections, DType, Detector, InputSpec, Layout,
     ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat, ScoredDetection,
 };
-use nvr_events::{save_snapshot, EventChangeKind, EventConfig, EventManager, SnapshotConfig};
+use nvr_events::{
+    save_snapshot, EventChangeKind, EventConfig, EventManager, MqttPublisher, SnapshotConfig,
+};
 use nvr_motion::MotionDetector;
 use nvr_track::{TrackConfig, Tracker, ZoneTracker};
 
@@ -484,6 +486,11 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         }
     };
 
+    let mqtt = MqttPublisher::new(&config.mqtt, "nvr-core").map(Arc::new);
+    if let Some(mqtt) = &mqtt {
+        mqtt.publish_availability(true);
+    }
+
     install_sigint();
 
     let wall_start = Instant::now();
@@ -514,8 +521,9 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         let config = Arc::clone(&config);
         let options = options.clone();
         let detector = detector.clone();
+        let mqtt = mqtt.clone();
         handles.push(std::thread::spawn(move || {
-            run_camera(camera, config, options, detector);
+            run_camera(camera, config, options, detector, mqtt);
         }));
     }
 
@@ -549,6 +557,10 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         cpu_pct_one_core = cpu_total / wall * 100.0,
         "cpu summary"
     );
+    if let Some(mqtt) = &mqtt {
+        mqtt.publish_availability(false);
+    }
+
     tracing::info!("nvr-core stopped");
     Ok(())
 }
@@ -558,13 +570,20 @@ fn run_camera(
     config: Arc<NvrConfig>,
     options: RunOptions,
     detector: Option<Arc<DetectorShared>>,
+    mqtt: Option<Arc<MqttPublisher>>,
 ) {
     let mut backoff = 1u64;
 
     while !STOP.load(Ordering::Relaxed) {
         let started = Instant::now();
 
-        match run_camera_once(&camera, &config, &options, detector.as_deref()) {
+        match run_camera_once(
+            &camera,
+            &config,
+            &options,
+            detector.as_deref(),
+            mqtt.as_deref(),
+        ) {
             Ok(()) => tracing::info!(camera = %camera.name, "source ended"),
             Err(err) => tracing::warn!(camera = %camera.name, error = %err, "camera error"),
         }
@@ -642,6 +661,7 @@ fn run_camera_once(
     config: &NvrConfig,
     options: &RunOptions,
     detector: Option<&DetectorShared>,
+    mqtt: Option<&MqttPublisher>,
 ) -> Result<()> {
     let input = camera
         .input_path()
@@ -783,6 +803,10 @@ fn run_camera_once(
 
                 let event_changes = event_manager.update(frame_time, &tracks, &zone_updates);
                 for change in &event_changes {
+                    if let Some(mqtt) = mqtt {
+                        mqtt.publish_event(change.kind, &change.event);
+                    }
+
                     match change.kind {
                         EventChangeKind::Started => {
                             events_started_total += 1;

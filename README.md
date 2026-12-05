@@ -107,6 +107,7 @@ docs/
   27-zones.md              зоны, inertia, loitering (M5.2)
   28-events.md             жизненный цикл событий (M5.3)
   29-snapshots.md          JPEG-снапшоты событий (M5.4)
+  30-mqtt.md               MQTT-публикация событий (M5.5)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```
