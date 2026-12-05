@@ -1,0 +1,118 @@
+# nvr-core
+
+Переписывание ядра Frigate на Rust: захват → декодирование → motion → детекция →
+трекинг → запись → API. Репозиторий содержит исследование, план и рабочий
+каркас с бенчмарком.
+
+> **Статус:** исследование + прототип (Phase 0/1). Это ещё не drop-in замена
+> Frigate. Реализованы: конфиг-подмножество, захват кадров через FFmpeg,
+> motion detection без OpenCV/SciPy, бенчмарк. Детекция, трекинг, запись,
+> API и миграция — по [роадмапу](docs/05-roadmap.md).
+
+## TL;DR
+
+1. **Главный потребитель CPU в вашей инсталляции — не Python, а программное
+   декодирование H.264.** 13 ffmpeg-процессов декодируют все входные кадры
+   (25 fps), даже если detect настроен на 1–5 fps. Это ~60–75% из ~535% CPU.
+2. **Переписывание на Rust само по себе не уберёт этот расход.** Оно убирает
+   Python-оверхед, копии кадров и IPC (это ещё ~20–35%), но декод остаётся,
+   пока не включены hwaccel, keyframe-only или субпоток.
+3. **Язык: Rust.** Лучшая связка libav*/ONNX/SIMD и предсказуемая память.
+   Go — приемлемый fallback (особенно из-за go2rtc/mediamtx), Crystal — нет.
+   Elixir — отличный control plane (OTP-супервизия, Phoenix, события), но
+   слабый data plane: motion/tensor prep всё равно уедет в Rust/NIF. Если
+   Elixir — то гибрид, а не замена hot-path (см.
+   [09-elixir-option.md](docs/09-elixir-option.md)).
+4. **Сначала Phase 0 (1–2 недели):** выключить birdseye, включить
+   `-skip_frame nokey` для motion-only камер, проверить субпотоки GCOM,
+   `-threads 1`, при возможности — hwaccel. Ожидаемо 535% → 250–350% **без
+   переписывания**.
+5. **Затем MVP на Rust** для 4 приоритетных камер, параллельно с Frigate,
+   с постепенным cutover. Полный набор функций вашего приложения — ~4–6
+   месяцев на 1–2 разработчиков; полный паритет с Frigate — 12–18 месяцев.
+
+## Быстрый старт
+
+```bash
+cargo test
+cargo build --release
+
+# Синтетический тест motion-детектора (без камеры)
+./target/release/nvr-bench --self-test
+
+# Бенчмарк на локальном файле (генерирует 20-секундный тест)
+ffmpeg -hide_banner -loglevel error -y \
+  -f lavfi -i color=c=gray:s=1280x720:r=25:d=20 \
+  -vf "drawbox=x='mod(t*120\,1200)':y=300:w=120:h=120:color=white:t=fill" \
+  -c:v libx264 -preset ultrafast -pix_fmt yuv420p /tmp/nvr-test.mp4
+./target/release/nvr-bench --input /tmp/nvr-test.mp4 --duration 10 --fps 5
+
+# Бенчмарк на реальном потоке
+./target/release/nvr-bench --input 'https://example/hls/34/index.m3u8' \
+  --duration 30 --fps 5 --width 1280 --height 720
+```
+
+Пример вывода на MacBook (M-серия, 8 ядер):
+
+```
+frames:       5881 in 10.00 s (588.08 fps)
+decode+read:  avg 0.43 ms  p50 0.38  p95 0.64  max 36.87
+motion:       avg 1.26 ms  p50 1.21  p95 1.58  max 8.68
+cpu (self):   user 8.173 s + sys 0.893 s = 9.066 s (90.7% of one core)
+```
+
+Это throughput-тест: файл декодируется быстрее реального времени. В реальном
+времени на 5 fps один канал стоит ~1.6 мс CPU на кадр (motion + чтение) —
+порядка **0.8% одного ядра на камеру**; 13 камер ≈ 10% ядра. Для сравнения,
+Frigate на том же хосте тратит на motion/tensor prep в разы больше.
+
+## Структура
+
+```
+crates/
+  nvr-core/      типы: Frame, Rect, PixelFormat, конфиг, ошибки
+  nvr-capture/   FFmpeg → rawvideo yuv420p → Frame
+  nvr-motion/    motion detection: downscale → blur → diff → threshold →
+                 dilate → connected components → boxes
+  nvr-cli/       nvr-bench
+docs/
+  01-frigate-analysis.md   как устроен Frigate и где проходит поток кадров
+  02-cpu-hotspots.md       куда уходит CPU в вашей инсталляции + быстрые победы
+  03-language-choice.md    Go vs Rust vs Crystal, матрица и решение
+  04-architecture.md       целевая архитектура nvr-core
+  05-roadmap.md            этапы, оценки, критерии выхода
+  06-api-compat.md         API/БД/MQTT, нужные вашему приложению
+  07-risks.md              риски и их снятие
+  08-benchmarks.md         методика замеров и сравнение с Frigate
+  09-elixir-option.md      Elixir/OTP: что даёт, чего не даёт, гибрид
+config/config.example.yml  пример конфига (подмножество Frigate)
+docker/                    Dockerfile
+```
+
+## Что уже работает
+
+- Парсинг Frigate-совместимого YAML-подмножества (камеры, detect, motion,
+  record, objects), неизвестные ключи игнорируются.
+- Захват кадров из файла/URL через FFmpeg с настраиваемым hwaccel и
+  input-аргументами.
+- Motion detection на luma-плоскости: целочисленный downscale, box blur,
+  адаптивный фон, threshold, dilation, 8-связные компоненты, маска.
+- Юнит-тесты на детектор (статика, движущийся объект, маска).
+- Бенчмарк с per-frame latency (avg/p50/p95/max) и CPU self time.
+
+## Чего ещё нет
+
+- Декодирование внутри процесса через libav* (сейчас — дочерний ffmpeg, как в
+  Frigate; это честно для сравнения, но не финальная архитектура).
+- Детектор объектов (ONNX/TFLite/OpenVINO/Coral), трекер, зоны, события.
+- Запись сегментов, ретеншн, SQLite-индекс, снапшоты, превью.
+- REST API, WebSocket, MQTT, live через go2rtc.
+- Распознавание лиц, LPR, аудио, birdseye, PTZ, UI.
+
+См. [roadmap](docs/05-roadmap.md).
+
+## Лицензия
+
+MIT. Frigate тоже MIT; идеи и алгоритмы можно переиспользовать с указанием
+источника. Название «Frigate» и логотипы — товарные знаки Frigate, Inc.,
+поэтому проект называется `nvr-core`.

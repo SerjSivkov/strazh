@@ -1,0 +1,89 @@
+# Пример конфига nvr-core.
+#
+# Это подмножество Frigate-конфига. Сейчас nvr-bench его не читает (бенчмарк
+# принимает аргументы CLI), но структура используется в Phase 1. Неизвестные
+# ключи игнорируются, чтобы конфиг из smarthome/nvr/scripts/render_config.py
+# загружался без правок.
+
+mqtt:
+  enabled: false
+  # host: 192.168.1.10
+  # user: frigate
+  # password: secret
+
+birdseye:
+  enabled: false # в Frigate default true; для экономии CPU выключаем
+
+detectors:
+  cpu0:
+    type: cpu
+
+objects:
+  track:
+    - person
+
+record:
+  enabled: true
+  retain:
+    days: 3
+    mode: all
+
+snapshots:
+  enabled: true
+  clean_copy: true
+  retain:
+    default: 14
+
+# ---------------------------------------------------------------------------
+# Приоритетная камера: детекция person 5 fps + непрерывная запись.
+# ---------------------------------------------------------------------------
+cameras:
+  gcom_00000034:
+    friendly_name: "3 подъезд. Вход со стилобата"
+    enabled: true
+    input: "https://smart.10g-com.ru/hls/00000034/index.m3u8"
+    detect:
+      enabled: true
+      fps: 5
+      width: 1280
+      height: 720
+    motion:
+      threshold: 30
+      contour_area: 10
+      frame_height: 180
+      frame_alpha: 0.05
+    record:
+      enabled: true
+      retain:
+        days: 3
+        mode: all
+    objects:
+      track:
+        - person
+
+  # -------------------------------------------------------------------------
+  # Motion-only камера: детекция выключена, запись по движению.
+  # В Phase 0 для таких камер включаем keyframe-only декод:
+  #   input_args: -skip_frame nokey ...
+  # -------------------------------------------------------------------------
+  gcom_00000090:
+    friendly_name: "3 подъезд. Вид со стороны 4 подъезда"
+    enabled: true
+    input: "https://smart.10g-com.ru/hls/00000090/index.m3u8"
+    detect:
+      enabled: false
+      fps: 1
+      width: 1280
+      height: 720
+    motion:
+      threshold: 30
+      contour_area: 10
+      frame_height: 180
+    record:
+      enabled: true
+      retain:
+        days: 1
+        mode: motion
+    objects:
+      track:
+        - person

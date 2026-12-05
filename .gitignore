@@ -1,0 +1,7 @@
+/target
+**/*.rs.bk
+*.mp4
+*.mkv
+*.h264
+.DS_Store
+.env

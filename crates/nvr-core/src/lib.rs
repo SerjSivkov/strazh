@@ -1,0 +1,13 @@
+//! Core types shared by the nvr-core pipeline.
+//!
+//! The crate deliberately has no knowledge of FFmpeg, HTTP or a database. It
+//! only defines frames, rectangles, configuration and errors so the capture,
+//! motion, detection and recording crates can be tested independently.
+
+pub mod config;
+pub mod frame;
+
+pub use config::{
+    CameraConfig, DetectConfig, MotionConfig, NvrConfig, ObjectsConfig, RecordConfig, RecordMode,
+};
+pub use frame::{Frame, FrameError, PixelFormat, Rect};
