@@ -161,7 +161,9 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (`crates/nvr-face`, YuNet + alignment, `docs/46`).
 - [x] **M8.2** Face library, `sub_label`, API `/api/sub_labels`
       (SQLite-эмбеддинги, `/api/faces`, `docs/47`).
-- [ ] **M8.3** Сравнение качества/CPU с FaceNet small Frigate.
+- [x] **M8.3** Сравнение качества/CPU с FaceNet small Frigate
+      (ArcFace 2.6–5.7 с vs FaceNet 1.0–1.2 с под нагрузкой, `docs/48`;
+      распознавание вынесено в отдельный поток).
 
 ## M9. Миграция
 

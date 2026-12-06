@@ -21,7 +21,10 @@ pub mod embed;
 pub mod yunet;
 
 pub use align::{align_face, warp_rgb, Similarity, FACE_TEMPLATE, TEMPLATE_SIZE};
-pub use detect::{parse_yunet, prepare_yunet_input, FaceDetection, YunetInput, YUNET_SIZE};
+pub use detect::{
+    parse_yunet, prepare_yunet_input, FaceDetection, YunetHeads, YunetInput, YUNET_NMS_IOU,
+    YUNET_SIZE,
+};
 pub use embedding::{
     distance, is_match, normalize_output, prepare_input, EmbeddingLayout, EmbeddingSpec,
 };
@@ -33,7 +36,47 @@ pub use embed::OnnxEmbedder;
 #[cfg(feature = "ort-dynamic")]
 pub use yunet::YuNetDetector;
 
+use std::path::Path;
+
 use thiserror::Error;
+
+/// Create the single ONNX Runtime environment for this process.
+///
+/// `ort` allows one environment per process; create it once and pass it to
+/// every detector/embedder constructor.
+#[cfg(feature = "ort-dynamic")]
+pub fn init_environment(lib: impl AsRef<Path>) -> Result<ort::environment::Environment, FaceError> {
+    ort::init_from(lib.as_ref())
+        .map_err(|error| FaceError::Model(error.to_string()))?
+        .with_name("nvr-face")
+        .build()
+        .map_err(|error| FaceError::Model(error.to_string()))
+}
+
+/// Decode an image file into tightly packed RGB24.
+pub fn load_rgb(path: impl AsRef<Path>) -> Result<(Vec<u8>, u32, u32), FaceError> {
+    let image = image::ImageReader::open(path)
+        .map_err(|error| FaceError::Image(error.to_string()))?
+        .decode()
+        .map_err(|error| FaceError::Image(error.to_string()))?;
+    let rgb = image.to_rgb8();
+    let (width, height) = rgb.dimensions();
+    Ok((rgb.into_raw(), width, height))
+}
+
+/// Write a tightly packed RGB24 image; format follows the file extension.
+pub fn save_rgb(
+    path: impl AsRef<Path>,
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<(), FaceError> {
+    let image =
+        image::RgbImage::from_raw(width, height, rgb.to_vec()).ok_or(FaceError::InvalidImage)?;
+    image
+        .save(path)
+        .map_err(|error| FaceError::Image(error.to_string()))
+}
 
 #[derive(Debug, Error)]
 pub enum FaceError {

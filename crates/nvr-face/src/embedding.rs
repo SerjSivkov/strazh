@@ -1,7 +1,7 @@
 //! Embedding preprocessing and matching.
 //!
 //! FaceNet expects 160×160 NHWC RGB normalized as `x / 127.5 - 1`; ArcFace
-//! expects 112×112 NCHW RGB normalized as `(x - 127.5) / 128`. Both produce a
+//! expects 112×112 NCHW RGB normalized as `x / 127.5 - 1`. Both produce a
 //! vector that is L2-normalized before comparison.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,13 +31,13 @@ impl EmbeddingSpec {
         }
     }
 
-    /// ArcFace: 112×112, NCHW, `(x-127.5)/128`.
+    /// ArcFace: 112×112, NCHW, `x/127.5 - 1` (same as Frigate).
     pub const fn arcface() -> Self {
         Self {
             size: 112,
             layout: EmbeddingLayout::Nchw,
             mean: 127.5,
-            std: 128.0,
+            std: 127.5,
         }
     }
 }
@@ -131,13 +131,13 @@ mod tests {
             size: 2,
             layout: EmbeddingLayout::Nchw,
             mean: 127.5,
-            std: 128.0,
+            std: 127.5,
         };
         // 2×2 pixels: red, green, blue, white.
         let rgb = [255u8, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
         let data = prepare_input(&rgb, &spec);
-        let high = (255.0f32 - 127.5) / 128.0;
-        let low = (0.0f32 - 127.5) / 128.0;
+        let high = (255.0f32 - 127.5) / 127.5;
+        let low = (0.0f32 - 127.5) / 127.5;
 
         // NCHW: red plane, green plane, blue plane.
         assert_eq!(&data[0..4], &[high, low, low, high]);

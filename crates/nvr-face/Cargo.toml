@@ -9,7 +9,13 @@ license.workspace = true
 default = []
 ort-dynamic = ["dep:ort"]
 
+[[bin]]
+name = "nvr-face-bench"
+path = "src/bin/face_bench.rs"
+required-features = ["ort-dynamic"]
+
 [dependencies]
+libc = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 nvr-core = { path = "../nvr-core" }
 rusqlite = { version = "0.32", features = ["bundled"] }

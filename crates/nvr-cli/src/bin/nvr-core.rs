@@ -30,8 +30,9 @@ use nvr_events::{
 };
 #[cfg(feature = "ort-dynamic")]
 use nvr_face::{
-    recognize_faces, sync_from_dir, EmbeddingSpec, FaceConfig, FaceDetector, FaceEmbedder,
-    FaceLibrary, OnnxEmbedder, YuNetDetector,
+    align_face, distance, init_environment, load_rgb, recognize_faces, save_rgb, sync_from_dir,
+    EmbeddingSpec, FaceConfig, FaceDetector, FaceEmbedder, FaceLibrary, OnnxEmbedder,
+    RecognizedFace, YuNetDetector,
 };
 use nvr_motion::MotionDetector;
 use nvr_record::{
@@ -114,9 +115,10 @@ fn build_face_runtime(
         blur_confidence_filter: config.face_recognition.blur_confidence_filter,
     };
 
+    let environment = init_environment(lib)?;
     let mut detector = YuNetDetector::new(
+        &environment,
         model,
-        lib,
         face_config.detection_threshold,
         face_config.min_area,
     )?;
@@ -124,7 +126,7 @@ fn build_face_runtime(
         FaceEmbeddingArg::Facenet => EmbeddingSpec::facenet(),
         FaceEmbeddingArg::Arcface => EmbeddingSpec::arcface(),
     };
-    let mut embedder = OnnxEmbedder::new(embedding, lib, spec)?;
+    let mut embedder = OnnxEmbedder::new(&environment, embedding, spec)?;
 
     let library = FaceLibrary::open(dir.join("faces.db"))?;
     let stats = sync_from_dir(&library, dir, &mut detector, &mut embedder, &face_config)?;
@@ -146,23 +148,43 @@ fn build_face_runtime(
 }
 
 #[cfg(feature = "ort-dynamic")]
-#[allow(clippy::too_many_arguments)]
-fn recognize_event_face(
-    face: &FaceShared,
-    frame: &nvr_core::Frame,
-    rect: Rect,
-    event_id: &str,
-    event_manager: &mut EventManager,
-    event_db: &Option<RecordDb>,
-    events: &EventBus,
+struct FaceJob {
+    event_id: String,
+    rgb: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+#[cfg(feature = "ort-dynamic")]
+type FaceResult = (String, String);
+
+/// Spawn a dedicated recognition thread; the camera loop only queues crops
+/// and polls results, so slow inference never stalls capture.
+#[cfg(feature = "ort-dynamic")]
+fn start_face_worker(
+    face: Arc<FaceShared>,
+) -> (
+    std::sync::mpsc::SyncSender<FaceJob>,
+    std::sync::mpsc::Receiver<FaceResult>,
 ) {
-    let margin = (rect.w.max(rect.h) as f32 * 0.1) as u32;
-    let region = rect.expand(margin, frame.width, frame.height);
+    let (job_tx, job_rx) = std::sync::mpsc::sync_channel::<FaceJob>(4);
+    let (result_tx, result_rx) = std::sync::mpsc::channel::<FaceResult>();
 
-    let Ok((rgb, width, height)) = crop_yuv_to_rgb(frame, region) else {
-        return;
-    };
+    std::thread::spawn(move || {
+        while let Ok(job) = job_rx.recv() {
+            if let Some(name) = recognize_job(&face, &job) {
+                if result_tx.send((job.event_id, name)).is_err() {
+                    break;
+                }
+            }
+        }
+    });
 
+    (job_tx, result_rx)
+}
+
+#[cfg(feature = "ort-dynamic")]
+fn recognize_job(face: &FaceShared, job: &FaceJob) -> Option<String> {
     let mut detector = face
         .detector
         .lock()
@@ -172,19 +194,18 @@ fn recognize_event_face(
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
 
-    let Ok(faces) = recognize_faces(
+    let faces = recognize_faces(
         &mut **detector,
         &mut **embedder,
-        &rgb,
-        width as u32,
-        height as u32,
+        &job.rgb,
+        job.width,
+        job.height,
         &face.config,
-    ) else {
-        return;
-    };
+    )
+    .ok()?;
 
     if faces.is_empty() {
-        return;
+        return None;
     }
 
     let library = face
@@ -201,35 +222,67 @@ fn recognize_event_face(
         }
     }
 
-    let Some((name, count)) = counts.into_iter().max_by_key(|(_, count)| *count) else {
+    let (name, count) = counts.into_iter().max_by_key(|(_, count)| *count)?;
+    if count < face.config.min_faces {
+        return None;
+    }
+
+    Some(name)
+}
+
+#[cfg(feature = "ort-dynamic")]
+fn queue_face_job(
+    sender: &std::sync::mpsc::SyncSender<FaceJob>,
+    frame: &nvr_core::Frame,
+    rect: Rect,
+    event_id: &str,
+) {
+    let margin = (rect.w.max(rect.h) as f32 * 0.1) as u32;
+    let region = rect.expand(margin, frame.width, frame.height);
+
+    let Ok((rgb, width, height)) = crop_yuv_to_rgb(frame, region) else {
         return;
     };
 
-    if count < face.config.min_faces {
-        return;
-    }
+    // Best effort: drop the job when the worker is busy with previous events.
+    let _ = sender.try_send(FaceJob {
+        event_id: event_id.to_string(),
+        rgb,
+        width: width as u32,
+        height: height as u32,
+    });
+}
 
-    if !event_manager.set_sub_label(event_id, Some(name.clone())) {
-        return;
-    }
-
-    tracing::info!(event_id, sub_label = %name, "face recognized");
-
-    if let Some(event) = event_manager.event(event_id).cloned() {
-        if let Some(db) = event_db {
-            if let Err(error) = db.upsert_event(&event_row(&event)) {
-                tracing::warn!(event_id, error = %error, "failed to persist sub-label");
-            }
+#[cfg(feature = "ort-dynamic")]
+fn apply_face_results(
+    receiver: &std::sync::mpsc::Receiver<FaceResult>,
+    event_manager: &mut EventManager,
+    event_db: &Option<RecordDb>,
+    events: &EventBus,
+) {
+    while let Ok((event_id, name)) = receiver.try_recv() {
+        if !event_manager.set_sub_label(&event_id, Some(name.clone())) {
+            continue;
         }
 
-        events.publish(
-            serde_json::json!({
-                "type": "event",
-                "kind": "update",
-                "event": event_json(&event),
-            })
-            .to_string(),
-        );
+        tracing::info!(event_id, sub_label = %name, "face recognized");
+
+        if let Some(event) = event_manager.event(&event_id).cloned() {
+            if let Some(db) = event_db {
+                if let Err(error) = db.upsert_event(&event_row(&event)) {
+                    tracing::warn!(event_id, error = %error, "failed to persist sub-label");
+                }
+            }
+
+            events.publish(
+                serde_json::json!({
+                    "type": "event",
+                    "kind": "update",
+                    "event": event_json(&event),
+                })
+                .to_string(),
+            );
+        }
     }
 }
 
@@ -437,6 +490,45 @@ enum Command {
         #[arg(long)]
         work_dir: Option<String>,
     },
+
+    /// Benchmark face detection and embeddings on an image.
+    Face {
+        /// Image file (JPEG/PNG/WebP).
+        #[arg(long)]
+        image: String,
+
+        /// YuNet detector ONNX model.
+        #[arg(long)]
+        model: String,
+
+        /// Embedding ONNX model (FaceNet or ArcFace).
+        #[arg(long)]
+        embedding: String,
+
+        /// Embedding model kind.
+        #[arg(long, value_enum, default_value_t = FaceEmbeddingArg::Arcface)]
+        embedding_kind: FaceEmbeddingArg,
+
+        /// Shared ONNX Runtime library.
+        #[arg(long)]
+        lib: String,
+
+        /// Timed runs (after one warm-up).
+        #[arg(long, default_value_t = 3)]
+        repeat: u32,
+
+        /// Second image; prints embedding distance between the largest faces.
+        #[arg(long)]
+        compare: Option<String>,
+
+        /// Save the aligned crop of the first face (PNG/JPEG).
+        #[arg(long)]
+        save_aligned: Option<String>,
+
+        /// Aligned crop size; 0 uses the embedder input size.
+        #[arg(long, default_value_t = 0)]
+        aligned_size: u32,
+    },
 }
 
 fn main() -> Result<()> {
@@ -576,6 +668,48 @@ fn main() -> Result<()> {
         } => export_clip_command(
             &db, &camera, start, end, &output, &stream, &ffmpeg, work_dir,
         ),
+        Command::Face {
+            image,
+            model,
+            embedding,
+            embedding_kind,
+            lib,
+            repeat,
+            compare,
+            save_aligned,
+            aligned_size,
+        } => {
+            #[cfg(feature = "ort-dynamic")]
+            {
+                face_command(
+                    &image,
+                    &model,
+                    &embedding,
+                    embedding_kind,
+                    &lib,
+                    repeat,
+                    compare,
+                    save_aligned,
+                    aligned_size,
+                )
+            }
+
+            #[cfg(not(feature = "ort-dynamic"))]
+            {
+                let _ = (
+                    image,
+                    model,
+                    embedding,
+                    embedding_kind,
+                    lib,
+                    repeat,
+                    compare,
+                    save_aligned,
+                    aligned_size,
+                );
+                anyhow::bail!("face benchmarking requires a build with --features ort-dynamic")
+            }
+        }
     }
 }
 
@@ -821,6 +955,123 @@ fn event_row(event: &nvr_events::Event) -> nvr_record::EventRow {
             "top_score": event.data.top_score,
         }),
     }
+}
+
+#[cfg(feature = "ort-dynamic")]
+fn print_faces(faces: &[RecognizedFace]) {
+    println!("faces:     {}", faces.len());
+
+    for (index, face) in faces.iter().enumerate() {
+        println!(
+            "  [{index}] box=({},{},{},{}) score={:.3} embedding={}",
+            face.detection.rect.x,
+            face.detection.rect.y,
+            face.detection.rect.w,
+            face.detection.rect.h,
+            face.detection.score,
+            face.embedding.len()
+        );
+    }
+}
+
+#[cfg(feature = "ort-dynamic")]
+#[allow(clippy::too_many_arguments)]
+fn face_command(
+    image_path: &str,
+    model: &str,
+    embedding_model: &str,
+    kind: FaceEmbeddingArg,
+    lib: &str,
+    repeat: u32,
+    compare: Option<String>,
+    save_aligned: Option<String>,
+    aligned_size: u32,
+) -> Result<()> {
+    let config = FaceConfig {
+        detection_threshold: 0.7,
+        min_area: 100,
+        ..FaceConfig::default()
+    };
+
+    let environment = init_environment(lib)?;
+    let mut detector = YuNetDetector::new(
+        &environment,
+        model,
+        config.detection_threshold,
+        config.min_area,
+    )?;
+    let spec = match kind {
+        FaceEmbeddingArg::Facenet => EmbeddingSpec::facenet(),
+        FaceEmbeddingArg::Arcface => EmbeddingSpec::arcface(),
+    };
+    let mut embedder = OnnxEmbedder::new(&environment, embedding_model, spec)?;
+
+    let (rgb, width, height) = load_rgb(image_path)?;
+    println!("image:     {image_path} ({width}x{height})");
+
+    let faces = recognize_faces(&mut detector, &mut embedder, &rgb, width, height, &config)?;
+    print_faces(&faces);
+
+    if let Some(path) = save_aligned {
+        if let Some(face) = faces.first() {
+            let size = if aligned_size > 0 {
+                aligned_size
+            } else {
+                embedder.input_size()
+            };
+            let aligned = align_face(&rgb, width, height, &face.detection.landmarks, size)?;
+            save_rgb(&path, &aligned, size, size)?;
+            println!("aligned:   {path} ({size}x{size})");
+        }
+    }
+
+    let repeat = repeat.max(1);
+    let (cpu_user_start, cpu_sys_start) = cpu_times_self();
+    let started = Instant::now();
+
+    for _ in 0..repeat {
+        recognize_faces(&mut detector, &mut embedder, &rgb, width, height, &config)?;
+    }
+
+    let elapsed = started.elapsed().as_secs_f64();
+    let (cpu_user_end, cpu_sys_end) = cpu_times_self();
+
+    println!("runs:      {repeat}");
+    println!(
+        "avg:       {:.2} ms ({:.1} fps)",
+        elapsed / repeat as f64 * 1000.0,
+        repeat as f64 / elapsed
+    );
+    println!(
+        "cpu:       user {:.3}s sys {:.3}s",
+        cpu_user_end - cpu_user_start,
+        cpu_sys_end - cpu_sys_start
+    );
+
+    if let Some(compare_path) = compare {
+        let (other_rgb, other_width, other_height) = load_rgb(&compare_path)?;
+        let other = recognize_faces(
+            &mut detector,
+            &mut embedder,
+            &other_rgb,
+            other_width,
+            other_height,
+            &config,
+        )?;
+
+        match (faces.first(), other.first()) {
+            (Some(left), Some(right)) => {
+                let distance = distance(&left.embedding, &right.embedding);
+                println!(
+                    "compare:   {compare_path} distance={distance:.4} match={}",
+                    distance <= config.recognition_threshold
+                );
+            }
+            _ => println!("compare:   no face found in one of the images"),
+        }
+    }
+
+    Ok(())
 }
 
 fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>) -> Result<()> {
@@ -1393,6 +1644,12 @@ fn run_camera_once(
             }
         });
 
+    #[cfg(feature = "ort-dynamic")]
+    let face_channels = options
+        .face_runtime
+        .as_ref()
+        .map(|face| start_face_worker(Arc::clone(face)));
+
     while !STOP.load(Ordering::Relaxed) {
         let Some(frame) = source.next_frame()? else {
             break;
@@ -1409,6 +1666,11 @@ fn run_camera_once(
 
         let frame_time = unix_time();
         options.stats.frame(&camera.name, frame_time);
+
+        #[cfg(feature = "ort-dynamic")]
+        if let Some((_, result_rx)) = &face_channels {
+            apply_face_results(result_rx, &mut event_manager, &event_db, &options.events);
+        }
 
         if let Some(writer) = preview_writer.as_mut() {
             if writer.is_due(frame_time) {
@@ -1558,15 +1820,12 @@ fn run_camera_once(
                             }
 
                             #[cfg(feature = "ort-dynamic")]
-                            if let Some(face) = &options.face_runtime {
-                                recognize_event_face(
-                                    face,
+                            if let Some((job_tx, _)) = &face_channels {
+                                queue_face_job(
+                                    job_tx,
                                     &frame,
                                     change.event.data.rect,
                                     &change.event.id,
-                                    &mut event_manager,
-                                    &event_db,
-                                    &options.events,
                                 );
                             }
                         }

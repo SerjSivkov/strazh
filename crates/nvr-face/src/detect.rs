@@ -1,15 +1,22 @@
 //! YuNet face detector input/output handling.
 //!
-//! YuNet (OpenCV `FaceDetectorYN`) takes a letterboxed BGR float tensor with
-//! mean `(104, 117, 123)` and returns one row per candidate:
-//! `x, y, w, h, 5 × (x, y), score`.
+//! The model used by OpenCV `FaceDetectorYN` (and Frigate) has 12 outputs:
+//! `cls`, `obj`, `bbox` and `kps` for strides 8, 16 and 32 on a 640×640
+//! letterboxed BGR tensor with mean `(104, 117, 123)`.
+//!
+//! Each cell has one anchor. Decoding follows OpenCV:
+//! `score = sqrt(cls * obj)`, `cx = (col + dx) * stride`,
+//! `w = exp(dw) * stride`.
 
 use nvr_core::Rect;
 
 pub const YUNET_SIZE: u32 = 640;
+/// OpenCV's NMS threshold for YuNet.
+pub const YUNET_NMS_IOU: f32 = 0.3;
 
 /// Mean subtracted by OpenCV's `blobFromImage` for YuNet, in BGR order.
 const YUNET_MEAN: [f32; 3] = [104.0, 117.0, 123.0];
+const STRIDES: [u32; 3] = [8, 16, 32];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FaceDetection {
@@ -27,6 +34,15 @@ pub struct YunetInput {
     pub scale: f32,
     pub pad_x: u32,
     pub pad_y: u32,
+}
+
+/// The 12 model outputs, one slice per stride in `STRIDES` order.
+#[derive(Debug, Clone, Copy)]
+pub struct YunetHeads<'a> {
+    pub cls: [&'a [f32]; 3],
+    pub obj: [&'a [f32]; 3],
+    pub bbox: [&'a [f32]; 3],
+    pub kps: [&'a [f32]; 3],
 }
 
 /// Letterbox `rgb` to 640×640 and convert to the YuNet input tensor.
@@ -75,11 +91,10 @@ pub fn prepare_yunet_input(rgb: &[u8], width: u32, height: u32) -> YunetInput {
     }
 }
 
-/// Parse YuNet rows back into image coordinates.
+/// Decode YuNet heads into image-space detections and apply NMS.
 #[allow(clippy::too_many_arguments)]
 pub fn parse_yunet(
-    data: &[f32],
-    rows: usize,
+    heads: &YunetHeads<'_>,
     scale: f32,
     pad_x: u32,
     pad_y: u32,
@@ -87,86 +102,146 @@ pub fn parse_yunet(
     min_area: u32,
     image_width: u32,
     image_height: u32,
+    nms_iou: f32,
 ) -> Vec<FaceDetection> {
-    const STRIDE: usize = 15;
     let mut detections = Vec::new();
 
     if scale <= 0.0 {
         return detections;
     }
 
-    for row in 0..rows {
-        let offset = row * STRIDE;
-        if offset + STRIDE > data.len() {
-            break;
-        }
+    for (head, stride) in STRIDES.iter().enumerate() {
+        let stride = *stride;
+        let columns = (YUNET_SIZE / stride) as usize;
+        let count = columns * columns;
 
-        let score = data[offset + 14];
-        if !score.is_finite() || score < threshold {
+        if heads.cls[head].len() < count
+            || heads.obj[head].len() < count
+            || heads.bbox[head].len() < count * 4
+            || heads.kps[head].len() < count * 10
+        {
             continue;
         }
 
-        let x = (data[offset] - pad_x as f32) / scale;
-        let y = (data[offset + 1] - pad_y as f32) / scale;
-        let w = data[offset + 2] / scale;
-        let h = data[offset + 3] / scale;
+        for index in 0..count {
+            let class_score = heads.cls[head][index];
+            let object_score = heads.obj[head][index];
+            let score = (class_score * object_score).max(0.0).sqrt();
 
-        if !(x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite()) {
-            continue;
-        }
-        if w < 1.0 || h < 1.0 {
-            continue;
-        }
+            if !score.is_finite() || score < threshold {
+                continue;
+            }
 
-        let x1 = x.clamp(0.0, image_width as f32);
-        let y1 = y.clamp(0.0, image_height as f32);
-        let x2 = (x + w).clamp(0.0, image_width as f32);
-        let y2 = (y + h).clamp(0.0, image_height as f32);
+            let row = (index / columns) as f32;
+            let column = (index % columns) as f32;
+            let offset = index * 4;
 
-        let rect = Rect::new(
-            x1.round() as u32,
-            y1.round() as u32,
-            (x2 - x1).max(1.0).round() as u32,
-            (y2 - y1).max(1.0).round() as u32,
-        );
+            let cx = (column + heads.bbox[head][offset]) * stride as f32;
+            let cy = (row + heads.bbox[head][offset + 1]) * stride as f32;
+            let box_width = heads.bbox[head][offset + 2].exp() * stride as f32;
+            let box_height = heads.bbox[head][offset + 3].exp() * stride as f32;
 
-        if rect.area() < min_area as u64 {
-            continue;
-        }
+            let x = (cx - box_width / 2.0 - pad_x as f32) / scale;
+            let y = (cy - box_height / 2.0 - pad_y as f32) / scale;
+            let w = box_width / scale;
+            let h = box_height / scale;
 
-        let mut raw = [(0.0f32, 0.0f32); 5];
-        for (index, landmark) in raw.iter_mut().enumerate() {
-            let lx = (data[offset + 4 + index * 2] - pad_x as f32) / scale;
-            let ly = (data[offset + 5 + index * 2] - pad_y as f32) / scale;
-            *landmark = (
-                lx.clamp(0.0, image_width as f32),
-                ly.clamp(0.0, image_height as f32),
+            if !(x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite()) {
+                continue;
+            }
+            if w < 1.0 || h < 1.0 {
+                continue;
+            }
+
+            let x1 = x.clamp(0.0, image_width as f32);
+            let y1 = y.clamp(0.0, image_height as f32);
+            let x2 = (x + w).clamp(0.0, image_width as f32);
+            let y2 = (y + h).clamp(0.0, image_height as f32);
+
+            let rect = Rect::new(
+                x1.round() as u32,
+                y1.round() as u32,
+                (x2 - x1).max(1.0).round() as u32,
+                (y2 - y1).max(1.0).round() as u32,
             );
+
+            if rect.area() < min_area as u64 {
+                continue;
+            }
+
+            let landmark_offset = index * 10;
+            let mut raw = [(0.0f32, 0.0f32); 5];
+
+            for (point, landmark) in raw.iter_mut().enumerate() {
+                let lx = (column + heads.kps[head][landmark_offset + point * 2]) * stride as f32;
+                let ly = (row + heads.kps[head][landmark_offset + point * 2 + 1]) * stride as f32;
+                *landmark = (
+                    ((lx - pad_x as f32) / scale).clamp(0.0, image_width as f32),
+                    ((ly - pad_y as f32) / scale).clamp(0.0, image_height as f32),
+                );
+            }
+
+            // YuNet returns (right eye, left eye, nose, right mouth, left
+            // mouth); the ArcFace template wants pairs ordered left-to-right
+            // in image coordinates.
+            let (eye_a, eye_b) = if raw[0].0 <= raw[1].0 {
+                (raw[0], raw[1])
+            } else {
+                (raw[1], raw[0])
+            };
+            let (mouth_a, mouth_b) = if raw[3].0 <= raw[4].0 {
+                (raw[3], raw[4])
+            } else {
+                (raw[4], raw[3])
+            };
+
+            detections.push(FaceDetection {
+                rect,
+                score,
+                landmarks: [eye_a, eye_b, raw[2], mouth_a, mouth_b],
+            });
         }
-
-        // YuNet returns (right eye, left eye, nose, right mouth, left mouth);
-        // the ArcFace template expects pairs ordered left-to-right in image
-        // coordinates, so sort each pair by x.
-        let (eye_a, eye_b) = if raw[0].0 <= raw[1].0 {
-            (raw[0], raw[1])
-        } else {
-            (raw[1], raw[0])
-        };
-        let (mouth_a, mouth_b) = if raw[3].0 <= raw[4].0 {
-            (raw[3], raw[4])
-        } else {
-            (raw[4], raw[3])
-        };
-        let landmarks = [eye_a, eye_b, raw[2], mouth_a, mouth_b];
-
-        detections.push(FaceDetection {
-            rect,
-            score,
-            landmarks,
-        });
     }
 
+    nms(&mut detections, nms_iou);
     detections
+}
+
+fn nms(detections: &mut Vec<FaceDetection>, iou_threshold: f32) {
+    detections.sort_by(|left, right| right.score.total_cmp(&left.score));
+
+    let mut kept: Vec<FaceDetection> = Vec::with_capacity(detections.len());
+
+    for detection in detections.drain(..) {
+        if kept
+            .iter()
+            .all(|other| iou(&other.rect, &detection.rect) <= iou_threshold)
+        {
+            kept.push(detection);
+        }
+    }
+
+    *detections = kept;
+}
+
+fn iou(left: &Rect, right: &Rect) -> f32 {
+    let x1 = left.x.max(right.x);
+    let y1 = left.y.max(right.y);
+    let x2 = left.right().min(right.right());
+    let y2 = left.bottom().min(right.bottom());
+
+    if x2 <= x1 || y2 <= y1 {
+        return 0.0;
+    }
+
+    let intersection = ((x2 - x1) as u64 * (y2 - y1) as u64) as f32;
+    let union = left.area() as f32 + right.area() as f32 - intersection;
+
+    if union <= 0.0 {
+        0.0
+    } else {
+        intersection / union
+    }
 }
 
 fn resize_rgb(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
@@ -213,6 +288,25 @@ fn resize_rgb(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec
 mod tests {
     use super::*;
 
+    fn zeros(len: usize) -> Vec<f32> {
+        vec![0.0; len]
+    }
+
+    fn heads<'a>(
+        cls: &'a [f32],
+        obj: &'a [f32],
+        bbox: &'a [f32],
+        kps: &'a [f32],
+        empty: &'a [Vec<f32>; 8],
+    ) -> YunetHeads<'a> {
+        YunetHeads {
+            cls: [cls, &empty[0], &empty[1]],
+            obj: [obj, &empty[2], &empty[3]],
+            bbox: [bbox, &empty[4], &empty[5]],
+            kps: [kps, &empty[6], &empty[7]],
+        }
+    }
+
     #[test]
     fn letterboxes_wide_image() {
         let rgb = vec![255u8; 1280 * 720 * 3];
@@ -232,53 +326,146 @@ mod tests {
     }
 
     #[test]
-    fn parses_and_filters_detections() {
-        let mut data = vec![0.0f32; 15 * 3];
-        // Kept: x=100, y=100, w=100, h=100, score 0.9.
-        data[0..4].copy_from_slice(&[100.0, 100.0, 100.0, 100.0]);
-        data[14] = 0.9;
-        // Dropped: low score.
-        data[15..19].copy_from_slice(&[10.0, 10.0, 100.0, 100.0]);
-        data[29] = 0.1;
-        // Dropped: too small.
-        data[30..34].copy_from_slice(&[10.0, 10.0, 10.0, 10.0]);
-        data[44] = 0.95;
+    fn decodes_one_cell_and_filters_small_faces() {
+        let mut cls = zeros(6400);
+        let mut obj = zeros(6400);
+        let mut bbox = zeros(6400 * 4);
+        let kps = zeros(6400 * 10);
 
-        let detections = parse_yunet(&data, 3, 1.0, 0, 0, 0.7, 750, 640, 640);
+        // Cell (row 5, col 5), stride 8: center (40,40), 80×80 box.
+        let index = 5 * 80 + 5;
+        cls[index] = 0.81;
+        obj[index] = 0.81;
+        bbox[index * 4..index * 4 + 4].copy_from_slice(&[0.0, 0.0, 10.0f32.ln(), 10.0f32.ln()]);
+
+        // Second detection below min_area (8×8).
+        let small = index + 1;
+        cls[small] = 0.81;
+        obj[small] = 0.81;
+        bbox[small * 4..small * 4 + 4].copy_from_slice(&[0.0, 0.0, 0.0, 0.0]);
+
+        let empty = [
+            zeros(1600),
+            zeros(400),
+            zeros(1600),
+            zeros(400),
+            zeros(1600 * 4),
+            zeros(400 * 4),
+            zeros(1600 * 10),
+            zeros(400 * 10),
+        ];
+        let heads = heads(&cls, &obj, &bbox, &kps, &empty);
+
+        let detections = parse_yunet(&heads, 1.0, 0, 0, 0.7, 750, 640, 640, YUNET_NMS_IOU);
 
         assert_eq!(detections.len(), 1);
-        assert_eq!(detections[0].rect, Rect::new(100, 100, 100, 100));
-        assert!((detections[0].score - 0.9).abs() < 1e-6);
+        assert_eq!(detections[0].rect, Rect::new(0, 0, 80, 80));
+        assert!((detections[0].score - 0.81).abs() < 1e-5);
     }
 
     #[test]
-    fn sorts_landmark_pairs_left_to_right() {
-        let mut data = vec![0.0f32; 15];
-        data[0..4].copy_from_slice(&[0.0, 0.0, 100.0, 100.0]);
-        // Right eye at x=70, left eye at x=30; right mouth 80, left mouth 40.
-        data[4..14].copy_from_slice(&[70.0, 20.0, 30.0, 20.0, 50.0, 50.0, 80.0, 80.0, 40.0, 80.0]);
-        data[14] = 0.9;
+    fn suppresses_overlapping_boxes() {
+        let mut cls = zeros(6400);
+        let mut obj = zeros(6400);
+        let mut bbox = zeros(6400 * 4);
+        let kps = zeros(6400 * 10);
 
-        let detections = parse_yunet(&data, 1, 1.0, 0, 0, 0.7, 750, 640, 640);
-        let landmarks = detections[0].landmarks;
+        let first = 5 * 80 + 5;
+        let second = 5 * 80 + 6;
 
-        assert_eq!(landmarks[0].0, 30.0);
-        assert_eq!(landmarks[1].0, 70.0);
-        assert_eq!(landmarks[2], (50.0, 50.0));
-        assert_eq!(landmarks[3].0, 40.0);
-        assert_eq!(landmarks[4].0, 80.0);
+        for index in [first, second] {
+            cls[index] = 0.81;
+            obj[index] = 0.81;
+            bbox[index * 4..index * 4 + 4].copy_from_slice(&[0.0, 0.0, 10.0f32.ln(), 10.0f32.ln()]);
+        }
+        cls[second] = 0.64;
+
+        let empty = [
+            zeros(1600),
+            zeros(400),
+            zeros(1600),
+            zeros(400),
+            zeros(1600 * 4),
+            zeros(400 * 4),
+            zeros(1600 * 10),
+            zeros(400 * 10),
+        ];
+        let heads = heads(&cls, &obj, &bbox, &kps, &empty);
+
+        let detections = parse_yunet(&heads, 1.0, 0, 0, 0.7, 750, 640, 640, YUNET_NMS_IOU);
+
+        assert_eq!(detections.len(), 1);
+        assert!((detections[0].score - 0.81).abs() < 1e-5);
     }
 
     #[test]
     fn maps_padded_coordinates_back() {
-        let mut data = vec![0.0f32; 15];
-        // Input coords: x=100, y=240, w=200, h=200; scale 0.5, pad_y 140.
-        data[0..4].copy_from_slice(&[100.0, 240.0, 200.0, 200.0]);
-        data[14] = 0.8;
+        let mut cls = zeros(6400);
+        let mut obj = zeros(6400);
+        let mut bbox = zeros(6400 * 4);
+        let kps = zeros(6400 * 10);
 
-        let detections = parse_yunet(&data, 1, 0.5, 0, 140, 0.5, 750, 1280, 720);
+        // stride 8, cell (row 30, col 12): center x=100, y=240 in input.
+        let index = 30 * 80 + 12;
+        cls[index] = 0.81;
+        obj[index] = 0.81;
+        bbox[index * 4..index * 4 + 4].copy_from_slice(&[
+            (200.0 / 8.0) - 12.0,
+            (340.0 / 8.0) - 30.0,
+            (200.0f32 / 8.0).ln(),
+            (200.0f32 / 8.0).ln(),
+        ]);
+
+        let empty = [
+            zeros(1600),
+            zeros(400),
+            zeros(1600),
+            zeros(400),
+            zeros(1600 * 4),
+            zeros(400 * 4),
+            zeros(1600 * 10),
+            zeros(400 * 10),
+        ];
+        let heads = heads(&cls, &obj, &bbox, &kps, &empty);
+
+        // scale 0.5, pad_y 140: input (100,240) → image (200,200).
+        let detections = parse_yunet(&heads, 0.5, 0, 140, 0.5, 750, 1280, 720, YUNET_NMS_IOU);
 
         assert_eq!(detections.len(), 1);
         assert_eq!(detections[0].rect, Rect::new(200, 200, 400, 400));
+    }
+
+    #[test]
+    fn sorts_landmark_pairs_left_to_right() {
+        let mut cls = zeros(6400);
+        let mut obj = zeros(6400);
+        let bbox = zeros(6400 * 4);
+        let mut kps = zeros(6400 * 10);
+
+        let index = 5 * 80 + 5;
+        cls[index] = 0.81;
+        obj[index] = 0.81;
+        // Offsets relative to cell: eyes at x 70/30, mouth at 80/40.
+        kps[index * 10..index * 10 + 10]
+            .copy_from_slice(&[70.0, 20.0, 30.0, 20.0, 50.0, 50.0, 80.0, 80.0, 40.0, 80.0]);
+
+        let empty = [
+            zeros(1600),
+            zeros(400),
+            zeros(1600),
+            zeros(400),
+            zeros(1600 * 4),
+            zeros(400 * 4),
+            zeros(1600 * 10),
+            zeros(400 * 10),
+        ];
+        let heads = heads(&cls, &obj, &bbox, &kps, &empty);
+
+        let detections = parse_yunet(&heads, 1.0, 0, 0, 0.7, 0, 640, 640, YUNET_NMS_IOU);
+        let landmarks = detections[0].landmarks;
+
+        assert!(landmarks[0].0 < landmarks[1].0);
+        assert!(landmarks[3].0 < landmarks[4].0);
+        assert_eq!(landmarks[2], ((5.0 + 50.0) * 8.0, (5.0 + 50.0) * 8.0));
     }
 }

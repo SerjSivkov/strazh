@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor as OrtTensor;
 
@@ -10,7 +11,6 @@ use crate::pipeline::FaceEmbedder;
 use crate::FaceError;
 
 pub struct OnnxEmbedder {
-    _environment: ort::environment::Environment,
     session: Session,
     input_name: String,
     output_name: String,
@@ -19,19 +19,19 @@ pub struct OnnxEmbedder {
 
 impl OnnxEmbedder {
     pub fn new(
+        environment: &Environment,
         model_path: impl AsRef<Path>,
-        lib_path: impl AsRef<Path>,
         spec: EmbeddingSpec,
     ) -> Result<Self, FaceError> {
-        let environment = ort::init_from(lib_path.as_ref())
-            .map_err(|error| FaceError::Model(error.to_string()))?
-            .with_name("nvr-face")
-            .build()
-            .map_err(|error| FaceError::Model(error.to_string()))?;
+        let intra_threads = std::env::var("NVR_FACE_THREADS")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(1)
+            .max(1);
 
-        let session = Session::builder(&environment)
+        let session = Session::builder(environment)
             .map_err(|error| FaceError::Model(error.to_string()))?
-            .with_intra_threads(1)
+            .with_intra_threads(intra_threads)
             .map_err(|error| FaceError::Model(error.to_string()))?
             .commit_from_file(model_path)
             .map_err(|error| FaceError::Model(error.to_string()))?;
@@ -48,7 +48,6 @@ impl OnnxEmbedder {
             .ok_or_else(|| FaceError::Model("embedding model has no outputs".into()))?;
 
         Ok(Self {
-            _environment: environment,
             session,
             input_name,
             output_name,

@@ -7,9 +7,9 @@
 
 | Роль | Модель | Вход | Выход |
 | --- | --- | --- | --- |
-| Детектор | YuNet (`facedet.onnx`, OpenCV Zoo) | 640×640, BGR float, mean (104,117,123), NCHW | строки `x,y,w,h, 5×(x,y), score` |
+| Детектор | YuNet (`facedet.onnx`, OpenCV Zoo) | 640×640, BGR float, mean (104,117,123), NCHW | 12 выходов: `cls/obj/bbox/kps` для stride 8/16/32 |
 | Эмбеддинг (small) | FaceNet | 160×160, RGB, `x/127.5-1`, NHWC | вектор |
-| Эмбеддинг | ArcFace | 112×112, RGB, `(x-127.5)/128`, NCHW | 512-d вектор |
+| Эмбеддинг | ArcFace | 112×112, RGB, `x/127.5-1`, NCHW | 512-d вектор |
 
 Модели не скачиваются автоматически: пути передаются в `YuNetDetector::new`
 и `OnnxEmbedder::new`. Инференс — ONNX Runtime в `load-dynamic`
@@ -27,8 +27,9 @@ let faces = recognize_faces(&mut detector, &mut embedder, &rgb, w, h, &FaceConfi
 
 1. **Letterbox** до 640×640 с сохранением пропорций (padding нулями),
    перевод RGB→BGR, вычитание mean.
-2. **Парсинг YuNet**: score ≥ `detection_threshold`, площадь ≥ `min_area`;
-   координаты возвращаются из letterbox в исходный кадр.
+2. **Парсинг YuNet**: `score = sqrt(cls·obj)`, box `cx=(col+dx)·stride`,
+   `w=exp(dw)·stride`; фильтр по `detection_threshold` и `min_area`, NMS
+   (IoU 0.3, как в OpenCV), координаты возвращаются из letterbox в кадр.
 3. **Порядок точек**: YuNet отдаёт (правый глаз, левый глаз, нос, правый
    угол рта, левый угол рта); пары сортируются по x, чтобы совпасть с
    шаблоном ArcFace (слева направо в координатах изображения).
@@ -59,9 +60,9 @@ face_recognition:
 
 ## Тесты
 
-14 тестов без моделей: восстановление similarity (identity, scale+
+17 тестов без моделей: восстановление similarity (identity, scale+
 translation), warp, выравнивание сплошного изображения, letterbox и
-mean-вычитание, парсинг/фильтрация YuNet, сортировка точек, нормализация
+mean-вычитание, декодирование голов YuNet, NMS, сортировка точек, нормализация
 FaceNet/ArcFace, NCHW-плоскости, L2 и distance, фильтр маленьких лиц в
 пайплайне.
 
