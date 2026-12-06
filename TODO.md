@@ -8,8 +8,8 @@
 
 ## Известные факты (baseline, 2026-12-05)
 
-Сервер: `nvr-host`, 6 vCPU, 23 GiB RAM, load ~14 (замеры на тестовом хосте).
-Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
+Референсный тестовый хост: 6 vCPU, 23 GiB RAM, load ~14.
+Frigate 0.18.3 в Docker, 13 HLS-камер (H.264 1920×1080).
 
 | Метрика | Значение |
 | --- | --- |
@@ -24,7 +24,7 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 - Декод и remux записи идут **в одном ffmpeg-процессе** на камеру
   (`-f segment ... -c:v copy` + `rawvideo pipe:`).
-- Субпотоков GCOM нет: master playlist содержит только `1920x1080`.
+- У камер нет субпотоков: master playlist содержит только `1920x1080`.
 - `birdseye` в конфиге не задан → default `enabled: true`.
 - `/dev/dri/card0` есть, но в контейнер не проброшен; VAAPI не проверен.
 - USB-ускорителей (Coral/Hailo) нет.
@@ -40,8 +40,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 - [x] **M0.2** TODO.md с этапами и baseline-фактами.
 - [x] **M0.3** `docs/10-server-baseline.md` + `bench/remote.sh`
       (кросс-сборка Linux x86_64, запуск на сервере внутри контейнера).
-- [x] **M0.4** `strazh validate-config` на реальном `/opt/nvr/config.yml`
-      (без секретов; проверка, что 13 камер парсятся).
+- [x] **M0.4** `strazh validate-config` на реальном конфиге (13 камер,
+      без секретов).
 
 ## M1. Конфиг (Frigate-совместимый)
 
@@ -128,8 +128,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (`crates/strazh-events`, 8 тестов, `docs/28`).
 - [x] **M5.4** Снапшоты JPEG, thumbnails
       (`crates/strazh-events/src/snapshot.rs`, `--snapshot-dir`, `docs/29`).
-- [x] **M5.5** MQTT: `frigate/events`, `frigate/<cam>/<label>`,
-      `frigate/available` (`crates/strazh-events/src/mqtt.rs`, `docs/30`).
+- [x] **M5.5** MQTT: `<prefix>/events`, `<prefix>/<cam>/<label>`,
+      `<prefix>/available` (`topic_prefix`, default `strazh`, `docs/30`).
 - [x] **M5.6** End-to-end на реальном person-клипе: 8 детекций, 4 события,
       4 снапшота, CPU 85.8% (`docs/31`).
 - [x] **M5.7** Уменьшить дробление событий: center-distance fallback,
@@ -181,7 +181,7 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 Runbook — `docs/56-migration.md`.
 
 - [ ] **M9.1** Параллельный запуск strazh и Frigate на 1–2 камерах.
-- [ ] **M9.2** Cutover 4 приоритетных камер.
+- [ ] **M9.2** Cutover 4 detect-камер.
 - [ ] **M9.3** Cutover 9 motion-only камер (keyframe-only).
 - [ ] **M9.4** Frigate остановлен; 2 недели стабильности.
 - [ ] **M9.5** Откат проверен (каталог/БД Frigate сохранены).
@@ -196,6 +196,6 @@ Runbook — `docs/56-migration.md`.
   последствия, альтернативы). Если пункт меняет структуру, зависимости,
   модель процессов, формат хранения или API — сначала ADR.
 - Замеры нагрузки — только на тестовом сервере с Frigate (`STRAZH_HOST`).
-- Не коммитить секреты (`/opt/nvr/.env`, MQTT-пароли).
+- Не коммитить секреты (`.env`, MQTT-пароли).
 - Не менять продовый Frigate без явного решения; сначала параллельный
   запуск.

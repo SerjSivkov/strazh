@@ -28,7 +28,7 @@
    - `pidstat` 30–60 с;
    - `py-spy record` для main и detect;
    - отдельный замер ffmpeg для одной камеры (обычный и `-skip_frame nokey`);
-   - проверить master-playlist GCOM на субпотоки.
+   - проверить master-playlist камер на субпотоки.
 2. Применить quick wins из `docs/02-cpu-hotspots.md`:
    - `birdseye.enabled: false`;
    - `-skip_frame nokey` для 9 motion-only камер;
@@ -48,7 +48,7 @@
 
 ### Риск
 
-Quick wins могут не дать ожидаемого: GCOM может не иметь субпотоков, GOP
+Quick wins могут не дать ожидаемого: камеры могут не иметь субпотоков, GOP
 может быть длинным, keyframe-only может пропускать события. Тогда —
 переходить к Phase 1, но с реалистичным ожиданием: rewrite даст в основном
 устранение Python-оверхеда.

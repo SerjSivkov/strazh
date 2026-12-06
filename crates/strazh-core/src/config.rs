@@ -1,7 +1,7 @@
 //! Frigate-compatible configuration.
 //!
-//! The real deployment generates YAML with `smarthome/nvr/scripts/render_config.py`
-//! and Frigate 0.18/0.19 semantics. This module models the subset needed by the
+//! A deployment may generate YAML with an external renderer; this module
+//! follows Frigate 0.18/0.19 semantics. This module models the subset needed by the
 //! Rust core and ignores unknown keys so the same file can be loaded without
 //! editing. Both the legacy `record.retain.days/mode` and the newer
 //! `record.continuous.days` / `record.motion.days` forms are supported.
@@ -344,13 +344,31 @@ pub struct UiConfig {
     pub order: i32,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MqttConfig {
     pub enabled: bool,
     pub host: String,
     pub user: String,
     pub password: String,
+    /// Topic prefix: `strazh` by default; set `frigate` for Frigate clients.
+    pub topic_prefix: String,
+}
+
+impl Default for MqttConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            host: String::new(),
+            user: String::new(),
+            password: String::new(),
+            topic_prefix: default_topic_prefix(),
+        }
+    }
+}
+
+fn default_topic_prefix() -> String {
+    "strazh".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

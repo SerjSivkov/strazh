@@ -55,7 +55,7 @@ perf top -p <pid>
 ## 4. strazh-bench
 
 ```bash
-cd /Users/serjsivkov/othersway/strazh
+cd /path/to/strazh
 cargo build --release
 
 # синтетика (только motion, без сети)

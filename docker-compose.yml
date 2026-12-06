@@ -11,7 +11,7 @@ services:
     image: strazh/bench:dev
     command:
       - "--input"
-      - "https://smart.10g-com.ru/hls/00000034/index.m3u8"
+      - "https://example.com/hls/camera-1/index.m3u8"
       - "--duration"
       - "60"
       - "--fps"

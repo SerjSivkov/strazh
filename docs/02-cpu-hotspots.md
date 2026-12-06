@@ -20,12 +20,12 @@
 
 ## 2. Ваша инсталляция
 
-Из `smarthome/docs/cameras.md` и `nvr/scripts/render_config.py`:
+Из конфигурации развёртывания:
 
 | Параметр | Значение |
 | --- | --- |
 | Камер | 13 активных (4 приоритетных + 9 motion-only) |
-| Источник | HLS GCOM, H.264, 1080p / 1280×960 / 2560×1440 |
+| Источник | HLS-камеры, H.264, 1080p / 1280×960 / 2560×1440 |
 | Detect | 1280×720, 5 fps на 4 приоритетных, 1 fps на остальных |
 | Детектор | `type: cpu` (TFLite, `num_threads: 3`) |
 | Лица | FaceNet small, CPU, `save_attempts: 500` |
@@ -122,10 +122,10 @@ py-spy record -o /tmp/frigate-detect.svg --pid <detect_pid> --duration 60
 
 Сравните `User time`/`System time`. Разница — потенциальная экономия.
 
-### 4.4 Субпотоки GCOM
+### 4.4 Субпотоки камер
 
 ```bash
-curl -s 'https://smart.10g-com.ru/hls/00000034/index.m3u8'
+curl -s 'https://example.com/hls/camera-1/index.m3u8'
 ```
 
 Если в master-playlist есть варианты (`RESOLUTION=640x360`, `BANDWIDTH=…`),
@@ -177,7 +177,7 @@ input_args: -skip_frame nokey -use_wallclock_as_timestamps 1 -fflags +genpts ...
 
 ### 5.3 Субпоток для detect
 
-Если GCOM отдаёт несколько variant'ов — использовать младший для detect,
+Если камеры отдают несколько variant'ов — использовать младший для detect,
 старший оставить для записи. Это лучший вариант: декод 640×360 вместо
 1080p — в 4–9 раз меньше работы, и motion дешевле.
 

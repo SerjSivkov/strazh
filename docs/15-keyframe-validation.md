@@ -5,9 +5,9 @@
 
 ## Стенд
 
-- Сервер `nvr-host` (6 vCPU, load ~14), Frigate 0.18.3 работает.
+- Тестовый хост (6 vCPU, load ~14), Frigate 0.18.3 работает.
 - Камера `gcom_00000080` — motion-only: `detect.enabled: false`, `fps: 1`,
-  запись `motion.days: 1`, GCOM HLS 1920×1080.
+  запись `motion.days: 1`, HLS 1920×1080.
 - `strazh` собран на сервере (`nice -n 19`, 2 job) и запущен внутри
   контейнера `frigate`:
   ```bash

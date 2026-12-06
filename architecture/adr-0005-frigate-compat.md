@@ -8,7 +8,7 @@
 
 Приложение (Flutter) и Home Assistant уже работают с Frigate:
 
-- конфиг генерируется `smarthome/nvr/scripts/render_config.py` под Frigate;
+- конфиг генерируется внешним рендерером под Frigate;
 - приложение использует `/api/config`, `/api/{cam}/recordings/summary`,
   `/api/preview/.../frames`, `/api/{cam}/recordings/{ts}/snapshot.jpg`,
   `/api/vod/...`, `/api/events?label=person`;

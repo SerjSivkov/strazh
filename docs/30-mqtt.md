@@ -8,7 +8,7 @@
 mqtt:
   enabled: true
   host: 192.168.1.10:1883
-  user: frigate
+  user: strazh
   password: secret
 ```
 
@@ -21,9 +21,17 @@ mqtt:
 
 | Топик | Payload |
 | --- | --- |
-| `frigate/events` | JSON `{"type":"new\|update\|end","before":...,"after":...}` |
-| `frigate/<camera>/<label>` | `ON` / `OFF` |
-| `frigate/available` | `online` / `offline` (retained) |
+| `<prefix>/events` | JSON `{"type":"new\|update\|end","before":...,"after":...}` |
+| `<prefix>/<camera>/<label>` | `ON` / `OFF` |
+| `<prefix>/available` | `online` / `offline` (retained) |
+
+`prefix` задаётся в `mqtt.topic_prefix` (по умолчанию `strazh`). Для
+совместимости с существующими потребителями Frigate:
+
+```yaml
+mqtt:
+  topic_prefix: frigate
+```
 
 `after`:
 
@@ -84,7 +92,7 @@ mqtt.publish_availability(false);
 - Только plain TCP: `rumqttc` собран с `default-features = false` (без TLS).
   Для TLS-брокера нужно включить `use-rustls`/`use-native-tls`.
 - Нет MQTT 5.
-- Нет `frigate/reviews`, `frigate/stats`, `frigate/<camera>/motion`,
+- Нет `<prefix>/reviews`, `<prefix>/stats`, `<prefix>/<camera>/motion`,
   Home Assistant discovery.
 - `before` для update/end — упрощён.
 - Нет `required_zones` для MQTT.

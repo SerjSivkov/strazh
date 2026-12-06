@@ -7,13 +7,13 @@
 
 ```bash
 # Проверить конфиг и увидеть план по камерам
-strazh validate --config /opt/nvr/config/config.yml
+strazh validate --config /etc/strazh/config.yml
 
 # Запустить все включённые камеры на 60 секунд
-strazh run --config /opt/nvr/config/config.yml --duration 60
+strazh run --config /etc/strazh/config.yml --duration 60
 
 # Одна камера, запись сегментов, статистика раз в 5 секунд
-strazh run --config /opt/nvr/config/config.yml \
+strazh run --config /etc/strazh/config.yml \
   --camera gcom_00000034 \
   --duration 60 \
   --record-dir /tmp/strazh-cache \
@@ -66,7 +66,7 @@ run_camera:
   `last_frame` каждые 500 мс. Если кадров нет дольше `--stall-timeout`
   (по умолчанию 20 с), он шлёт `SIGTERM` ffmpeg; блокирующий `read_exact`
   возвращает EOF, supervisor перезапускает камеру. Для keyframe-only камер
-  таймаут должен быть больше GOP (у GCOM ~1 с; у тестового файла 10 с).
+  таймаут должен быть больше GOP (у камер ~1 с; у тестового файла 10 с).
 
 ## Выбор режима
 
@@ -120,7 +120,7 @@ stats camera=motioncam frames=1 fps=0.10 motion_ms=0.19 boxes_total=0 calibratin
 ```
 
 `motioncam` получила 1 кадр за 10 с — у тестового файла GOP 250 (10 с). У
-GCOM GOP короче, поэтому keyframe даёт ~1 fps (см. `docs/10`).
+GOP камер короче, поэтому keyframe даёт ~1 fps (см. `docs/10`).
 
 ## Ограничения
 

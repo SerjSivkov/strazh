@@ -1,10 +1,12 @@
 //! MQTT publishing for events.
 //!
-//! Topics follow Frigate:
-//! * `frigate/events` — JSON with `type` (`new`/`update`/`end`), `before`,
+//! Topics use `mqtt.topic_prefix` (`strazh` by default):
+//! * `<prefix>/events` — JSON with `type` (`new`/`update`/`end`), `before`,
 //!   `after`;
-//! * `frigate/<camera>/<label>` — `ON` / `OFF`;
-//! * `frigate/available` — `online` / `offline`.
+//! * `<prefix>/<camera>/<label>` — `ON` / `OFF`;
+//! * `<prefix>/available` — `online` / `offline`.
+//!
+//! Set `topic_prefix: frigate` to keep existing Frigate consumers working.
 //!
 //! When `mqtt.enabled` is false, [`MqttPublisher::new`] returns `None` and the
 //! runner pays no cost.
@@ -19,6 +21,7 @@ use crate::event::{Event, EventChangeKind};
 
 pub struct MqttPublisher {
     client: Client,
+    prefix: String,
 }
 
 impl MqttPublisher {
@@ -37,6 +40,7 @@ impl MqttPublisher {
         }
 
         let (client, mut connection) = Client::new(options, 10);
+        let prefix = sanitize_prefix(&config.topic_prefix);
 
         std::thread::spawn(move || {
             for notification in connection.iter() {
@@ -46,16 +50,18 @@ impl MqttPublisher {
             }
         });
 
-        Some(Self { client })
+        Some(Self { client, prefix })
     }
 
     pub fn publish_availability(&self, online: bool) {
         let payload = if online { "online" } else { "offline" };
 
-        if let Err(error) =
-            self.client
-                .publish("frigate/available", QoS::AtLeastOnce, true, payload)
-        {
+        if let Err(error) = self.client.publish(
+            availability_topic(&self.prefix),
+            QoS::AtLeastOnce,
+            true,
+            payload,
+        ) {
             tracing::warn!(error = %error, "mqtt availability publish failed");
         }
     }
@@ -75,7 +81,7 @@ impl MqttPublisher {
         });
 
         if let Err(error) = self.client.publish(
-            "frigate/events",
+            events_topic(&self.prefix),
             QoS::AtLeastOnce,
             false,
             payload.to_string(),
@@ -88,11 +94,33 @@ impl MqttPublisher {
         } else {
             "ON"
         };
-        let topic = format!("frigate/{}/{}", event.camera, event.label);
+        let topic = object_topic(&self.prefix, &event.camera, &event.label);
 
         if let Err(error) = self.client.publish(topic, QoS::AtLeastOnce, false, state) {
             tracing::warn!(error = %error, "mqtt object state publish failed");
         }
+    }
+}
+
+pub fn events_topic(prefix: &str) -> String {
+    format!("{prefix}/events")
+}
+
+pub fn availability_topic(prefix: &str) -> String {
+    format!("{prefix}/available")
+}
+
+pub fn object_topic(prefix: &str, camera: &str, label: &str) -> String {
+    format!("{prefix}/{camera}/{label}")
+}
+
+fn sanitize_prefix(value: &str) -> String {
+    let trimmed = value.trim().trim_matches('/');
+
+    if trimmed.is_empty() {
+        "strazh".to_string()
+    } else {
+        trimmed.to_string()
     }
 }
 
@@ -200,8 +228,17 @@ mod tests {
             host: "localhost".into(),
             user: String::new(),
             password: String::new(),
+            topic_prefix: "strazh".into(),
         };
         assert!(MqttPublisher::new(&config, "test").is_none());
+    }
+
+    #[test]
+    fn topics_use_prefix() {
+        assert_eq!(events_topic("strazh"), "strazh/events");
+        assert_eq!(availability_topic("strazh"), "strazh/available");
+        assert_eq!(object_topic("strazh", "cam", "person"), "strazh/cam/person");
+        assert_eq!(events_topic("frigate"), "frigate/events");
     }
 
     #[test]

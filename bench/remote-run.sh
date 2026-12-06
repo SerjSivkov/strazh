@@ -7,13 +7,13 @@
 #
 # Сборка идёт на сервере (`nice -n 19`, 2 job), запуск — в контейнере
 # frigate, где есть ffmpeg 8.1 и смонтирован /config. Все проверки нагрузки —
-# на хосте с Frigate, как просил заказчик.
+# на тестовом хосте с Frigate.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOST="${STRAZH_HOST:-root@nvr-host}"
-KEY="${STRAZH_KEY:-$HOME/.ssh/nvr_vps}"
+HOST="${STRAZH_HOST:-root@your-nvr-host}"
+KEY="${STRAZH_KEY:-$HOME/.ssh/strazh}"
 CAMERAS=("$@")
 if [[ ${#CAMERAS[@]} -eq 0 ]]; then
   CAMERAS=(gcom_00000080)

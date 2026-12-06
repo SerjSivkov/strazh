@@ -1,7 +1,7 @@
-# 10. Baseline на сервере с Frigate (2026-12-05)
+# 10. Baseline на тестовом хосте с Frigate (2026-12-05)
 
-Замеры сделаны на сервере `nvr-host` (hostname `k8s`), где работает
-продовый Frigate 0.18.3. Ничего в конфиге/контейнере не менялось.
+Замеры сделаны на тестовом хосте с референсной инсталляцией Frigate 0.18.3.
+Ничего в конфиге/контейнере не менялось.
 
 ## Хост и контейнер
 
@@ -13,7 +13,7 @@
 | Frigate | `ghcr.io/blakeblackshear/frigate:0.18.3`, up 19 min |
 | CPU контейнера | **438.5%** |
 | RSS контейнера | 3.3 GiB |
-| Камер | 13 |
+| Камер | 13 (HLS, H.264 1920×1080) |
 | ffmpeg-процессов | 27–28 |
 
 ## Распределение CPU
@@ -45,7 +45,7 @@
 - `record.continuous.days: 3` для приоритетных.
 - `birdseye` в конфиге **не задан** → default `enabled: true`.
 - `motion`/`mask`/`zones` в конфиге не заданы (дефолты).
-- GCOM master playlist: только один вариант **1920×1080**, субпотоков нет.
+- Master playlist камер: только один вариант **1920×1080**, субпотоков нет.
 - `/dev/dri/card0` есть, но в контейнер не проброшен; VAAPI не проверен.
 - USB-ускорителей (Coral/Hailo) нет.
 
@@ -55,7 +55,7 @@
 
 ```bash
 FF=/usr/lib/ffmpeg/8.0/bin/ffmpeg
-URL=https://smart.10g-com.ru/hls/00000034/index.m3u8
+URL=https://example.com/hls/camera-1/index.m3u8
 
 docker exec frigate $FF -hide_banner -benchmark -t 15 -i "$URL" \
   -an -vf fps=5,scale=1280:720 -f null -
@@ -72,7 +72,7 @@ docker exec frigate $FF -hide_banner -benchmark -skip_frame nokey -t 15 \
 | keyframe, 1 fps | 0.477 | 0.078 | 0.555 s | **2.79×** |
 
 Вывод: keyframe-only даёт ~2.4–2.8× на декоде, но **не** 10–25×, потому что
-GOP у GCOM короткий, и декодер всё равно тратит время на I-кадры и
+GOP камер короткий, и декодер всё равно тратит время на I-кадры и
 демуксинг. Для 9 motion-only камер этого достаточно.
 
 ## Ожидаемый эффект Phase 0
@@ -131,7 +131,7 @@ keyframe), а не третий знак.
 
 ```json
 {
-  "input": "https://smart.10g-com.ru/hls/00000034/index.m3u8",
+  "input": "https://example.com/hls/camera-1/index.m3u8",
   "frames": 106,
   "wall_s": 20.356,
   "fps": 5.21,

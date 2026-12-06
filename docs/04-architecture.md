@@ -126,7 +126,7 @@ pub struct FrameBuffer {
 - Таймауты на открытие/чтение; exponential backoff с jitter.
 - Watchdog: нет кадров N секунд → переоткрыть; нет сегментов записи →
   перезапустить remux.
-- Для HLS GCOM: `-use_wallclock_as_timestamps`, `genpts`, `reconnect`,
+- Для HLS-камер: `-use_wallclock_as_timestamps`, `genpts`, `reconnect`,
   `rw_timeout` — как в текущем конфиге.
 
 ## 5. Motion
@@ -232,8 +232,8 @@ Sidecar-протокол: Unix socket + `bytes`/SHM; запрос `{id, tensor}`
 - `axum` + `tokio`; JSON через `serde`.
 - Пути — совместимые с Frigate (см. `docs/06-api-compat.md`).
 - WebSocket `/ws` для событий/статов.
-- MQTT: `rumqttc`; топики `frigate/<camera>/...`, `frigate/events`,
-  `frigate/reviews`, `frigate/available`.
+- MQTT: `rumqttc`; топики `<prefix>/<camera>/...`, `<prefix>/events`,
+  `<prefix>/available`; префикс задаётся `mqtt.topic_prefix` (default `strazh`).
 - Auth: выключен по умолчанию (как у вас), включается конфигом; TLS — на
   reverse proxy.
 - Stats: `/api/stats` с per-camera/per-process метриками.
@@ -246,7 +246,7 @@ Sidecar-протокол: Unix socket + `bytes`/SHM; запрос `{id, tensor}`
   (чтобы конфиг из `render_config.py` грузился).
 - Hot reload: file watcher/SIGHUP; камеру можно включить/выключить без
   рестарта процесса.
-- Генератор конфига из GCOM можно оставить на Python — это не hot-path.
+- Генератор конфига камер можно оставить на Python — это не hot-path.
 
 ## 12. Хранилище
 

@@ -10,15 +10,14 @@
 #
 # По умолчанию: если локальный Docker доступен — кросс-сборка в
 # rust:1.96-bookworm; иначе — сборка на сервере (`nice -n 19`, 2 job).
-# Запуск всегда на сервере, как просил заказчик: все проверки нагрузки на
-# хосте с Frigate.
+# Запуск всегда на сервере, все проверки нагрузки — на тестовом хосте с Frigate.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOST="${STRAZH_HOST:-root@nvr-host}"
-KEY="${STRAZH_KEY:-$HOME/.ssh/nvr_vps}"
-STREAM="${1:-https://smart.10g-com.ru/hls/00000034/index.m3u8}"
+HOST="${STRAZH_HOST:-root@your-nvr-host}"
+KEY="${STRAZH_KEY:-$HOME/.ssh/strazh}"
+STREAM="${1:-https://example.com/hls/camera-1/index.m3u8}"
 DURATION="${DURATION:-30}"
 FPS="${FPS:-5}"
 WIDTH="${WIDTH:-1280}"

@@ -5,11 +5,11 @@
 
 ## Текущее состояние
 
-- Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
+- Frigate 0.18.3 в Docker, 13 HLS-камер (H.264 1920×1080).
 - 4 камеры с detect (5 fps), 9 motion-only (1 fps, detect disabled).
 - CPU контейнера ~438–620% (зависит от нагрузки), декод — главный
   потребитель.
-- Конфиг: `/opt/nvr/config.yml`, записи `/media/frigate/recordings`,
+- Конфиг: `/etc/strazh/config.yml`, записи `/media/frigate/recordings`,
   снапшоты/лица `/media/frigate/clips`.
 
 ## Подготовка
@@ -50,8 +50,8 @@
 Frigate не трогаем: strazh читает те же HLS-потоки, но **без записи**.
 
 ```bash
-strazh run --config /opt/nvr/config.yml \
-  --camera gcom_00000034 --camera gcom_00000040 \
+strazh run --config /etc/strazh/config.yml \
+  --camera camera-1 --camera camera-2 \
   --duration 900 \
   --detector openvino \
   --model /openvino-model/ssdlite_mobilenet_v2.xml \
@@ -77,9 +77,9 @@ strazh run --config /opt/nvr/config.yml \
 2. Запустить strazh на них с записью:
 
    ```bash
-   strazh run --config /opt/nvr/config.yml \
-     --camera gcom_00000034 --camera gcom_00000040 \
-     --camera gcom_00000092 --camera gcom_00000100 \
+   strazh run --config /etc/strazh/config.yml \
+     --camera camera-1 --camera camera-2 \
+     --camera camera-3 --camera camera-4 \
      --detector openvino --model … --model-bin … \
      --record-dir /tmp/strazh-cache \
      --recordings-dir /media/frigate/recordings \

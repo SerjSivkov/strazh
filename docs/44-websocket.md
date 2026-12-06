@@ -23,7 +23,7 @@ ws://host:5000/ws
 ```
 
 - `kind` — `new` / `update` / `end` (как в MQTT);
-- `event` — тот же JSON, что уходит в `frigate/events`;
+- `event` — тот же JSON, что уходит в `<prefix>/events`;
 - подписка оформляется до завершения handshake, поэтому первое событие
   после подключения не теряется;
 - медленный клиент: `broadcast` вмещает 256 сообщений, при переполнении
@@ -39,9 +39,12 @@ MQTT-совместимость реализована в M5.5 и не меня�
 
 | Топик | Сообщение |
 | --- | --- |
-| `frigate/events` | `{"type":"new|update|end","before":…,"after":…}` |
-| `frigate/<camera>/<label>` | `ON` / `OFF` |
-| `frigate/available` | `online` / `offline` |
+| `<prefix>/events` | `{"type":"new|update|end","before":…,"after":…}` |
+| `<prefix>/<camera>/<label>` | `ON` / `OFF` |
+| `<prefix>/available` | `online` / `offline` |
+
+Префикс — `mqtt.topic_prefix`, по умолчанию `strazh`; `frigate` включает
+совместимость с существующими клиентами Frigate.
 
 WS и MQTT используют один и тот же `event_json`, поэтому поля совпадают.
 

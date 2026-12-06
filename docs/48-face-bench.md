@@ -1,6 +1,6 @@
 # 48. Замеры лиц: ArcFace ONNX vs FaceNet TFLite (M8.3)
 
-Замеры на сервере `nvr-host` (6 vCPU, load average ~25, Frigate
+Замеры на тестовом хосте (6 vCPU, load average ~25, Frigate
 618% CPU) внутри контейнера `frigate`, ONNX Runtime 1.24.4 из
 `sherpa_onnx`. Абсолютные значения пессимистичны из-за нагрузки; важны
 соотношения.

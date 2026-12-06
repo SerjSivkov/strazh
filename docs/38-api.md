@@ -7,13 +7,13 @@ Axum-сервер с первыми маршрутами, совместимым
 Только API:
 
 ```bash
-strazh serve --config /opt/nvr/config.yml --addr 0.0.0.0:5000
+strazh serve --config /etc/strazh/config.yml --addr 0.0.0.0:5000
 ```
 
 Вместе с захватом/детекцией:
 
 ```bash
-strazh run --config /opt/nvr/config.yml \
+strazh run --config /etc/strazh/config.yml \
   --api-addr 127.0.0.1:5000 \
   --record-dir /tmp/strazh-cache \
   --recordings-dir /media/frigate/recordings

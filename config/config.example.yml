@@ -2,14 +2,16 @@
 #
 # Это подмножество Frigate-конфига. Сейчас strazh-bench его не читает (бенчмарк
 # принимает аргументы CLI), но структура используется в Phase 1. Неизвестные
-# ключи игнорируются, чтобы конфиг из smarthome/nvr/scripts/render_config.py
+# ключи игнорируются, чтобы конфиг из внешнего генератора
 # загружался без правок.
 
 mqtt:
   enabled: false
   # host: 192.168.1.10
-  # user: frigate
+  # user: strazh
   # password: secret
+  # Topic prefix: strazh by default; use "frigate" for Frigate-compatible consumers.
+  topic_prefix: strazh
 
 birdseye:
   enabled: false # в Frigate default true; для экономии CPU выключаем
@@ -41,7 +43,7 @@ cameras:
   gcom_00000034:
     friendly_name: "3 подъезд. Вход со стилобата"
     enabled: true
-    input: "https://smart.10g-com.ru/hls/00000034/index.m3u8"
+    input: "https://example.com/hls/camera-1/index.m3u8"
     detect:
       enabled: true
       fps: 5
@@ -69,7 +71,7 @@ cameras:
   gcom_00000090:
     friendly_name: "3 подъезд. Вид со стороны 4 подъезда"
     enabled: true
-    input: "https://smart.10g-com.ru/hls/00000090/index.m3u8"
+    input: "https://example.com/hls/camera-2/index.m3u8"
     detect:
       enabled: false
       fps: 1

@@ -2,7 +2,7 @@
 
 Цель: приложение (Flutter) и, по возможности, веб-UI Frigate должны работать
 с strazh без изменений. Поэтому в MVP реализуется ровно тот срез API,
-который использует ваше приложение (`smarthome/docs/cameras.md`), плюс
+который использует ваше приложение (описание камер в вашем деплое), плюс
 MQTT для Home Assistant.
 
 ## 1. Эндпоинты, которые использует приложение
@@ -158,17 +158,20 @@ Frigate использует SQLite (peewee). Для совместимости 
 Топики, которые ожидает Home Assistant / ваши автоматизации:
 
 ```
-frigate/available
-frigate/<camera>/state
-frigate/<camera>/motion
-frigate/<camera>/person
-frigate/<camera>/<label>/...
-frigate/events
-frigate/reviews
-frigate/stats
+<prefix>/available
+<prefix>/<camera>/state
+<prefix>/<camera>/motion
+<prefix>/<camera>/person
+<prefix>/<camera>/<label>/...
+<prefix>/events
+<prefix>/reviews
+<prefix>/stats
+
+`prefix` = `mqtt.topic_prefix` (default `strazh`); при `topic_prefix:
+frigate` совпадает с Frigate.
 ```
 
-Формат `frigate/events` — JSON с `before`/`after` (как у Frigate). Если MQTT
+Формат `<prefix>/events` — JSON с `before`/`after` (как у Frigate). Если MQTT
 не критичен для первого cutover, можно включить позже; но у вас он уже
 используется (Mosquitto на Pi), поэтому лучше сделать в Phase 1–2.
 
@@ -180,7 +183,7 @@ frigate/stats
 - приложение ходит на `:1984/api/stream.m3u8?src={cam}`;
 - TLS/прокси — как сейчас (nginx/traefik).
 
-Важно: go2rtc не должен транскодировать. Для GCOM H.264 — только proxy.
+Важно: go2rtc не должен транскодировать. Для H.264-камер — только proxy.
 
 ## 6. Аутентификация
 
