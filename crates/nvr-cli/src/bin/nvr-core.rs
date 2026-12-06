@@ -36,7 +36,7 @@ use nvr_face::{
     EmbeddingSpec, FaceConfig, FaceDetector, FaceEmbedder, FaceLibrary, OnnxEmbedder,
     RecognizedFace, YuNetDetector,
 };
-use nvr_motion::MotionDetector;
+use nvr_motion::{DebugDump, MotionDetector};
 use nvr_record::{
     export_clip, load_segments, PreviewConfig, PreviewWriter, RecordDb, RecordManager,
     RetentionConfig,
@@ -353,6 +353,18 @@ enum Command {
         #[arg(long, default_value_t = 1.0)]
         preview_fps: f32,
 
+        /// Dump motion frames/boxes (PGM + JSON) for debugging.
+        #[arg(long)]
+        debug_dir: Option<String>,
+
+        /// Dump every N frames; 0 means only frames with motion/calibration.
+        #[arg(long, default_value_t = 0)]
+        debug_every: u64,
+
+        /// Maximum dumps per camera; 0 means unlimited.
+        #[arg(long, default_value_t = 200)]
+        debug_max: u64,
+
         /// Cache directory for generated HLS playlists (default: temp dir).
         #[arg(long)]
         vod_dir: Option<String>,
@@ -562,6 +574,9 @@ fn main() -> Result<()> {
             snapshot_dir,
             preview_dir,
             preview_fps,
+            debug_dir,
+            debug_every,
+            debug_max,
             vod_dir,
             faces_dir,
             face_model,
@@ -639,6 +654,9 @@ fn main() -> Result<()> {
                     snapshot_dir: snapshot_dir.map(PathBuf::from),
                     preview_dir: preview_dir.map(PathBuf::from),
                     preview_fps,
+                    debug_dir: debug_dir.map(PathBuf::from),
+                    debug_every,
+                    debug_max,
                     vod_dir: vod_dir.map(PathBuf::from),
                     api_addr,
                     stats: Arc::new(Stats::new()),
@@ -897,6 +915,9 @@ struct RunOptions {
     snapshot_dir: Option<PathBuf>,
     preview_dir: Option<PathBuf>,
     preview_fps: f32,
+    debug_dir: Option<PathBuf>,
+    debug_every: u64,
+    debug_max: u64,
     vod_dir: Option<PathBuf>,
     api_addr: Option<String>,
     stats: Arc<Stats>,
@@ -1704,6 +1725,15 @@ fn run_camera_once(
             }
         });
 
+    let mut debug_dump = options.debug_dir.as_ref().map(|dir| {
+        DebugDump::new(
+            dir.clone(),
+            camera.name.clone(),
+            options.debug_every,
+            options.debug_max,
+        )
+    });
+
     #[cfg(feature = "ort-dynamic")]
     let face_channels = options
         .face_runtime
@@ -1727,6 +1757,11 @@ fn run_camera_once(
 
         let frame_time = unix_time();
         options.stats.frame(&camera.name, frame_time);
+
+        if let Some(dump) = &mut debug_dump {
+            let (luma, mw, mh) = motion_detector.debug_luma();
+            let _ = dump.maybe_dump(luma, mw, mh, &result, frame_time);
+        }
 
         #[cfg(feature = "ort-dynamic")]
         if let Some((_, result_rx)) = &face_channels {

@@ -17,6 +17,10 @@
 //! a tight loop over ~57k pixels and is typically 5-15x faster for the same
 //! motion resolution.
 
+pub mod debug;
+
+pub use debug::DebugDump;
+
 use nvr_core::{Frame, MaskEntry, MotionConfig, Rect};
 use wide::{f32x8, CmpGt};
 
@@ -130,6 +134,11 @@ impl MotionDetector {
 
     pub fn is_calibrating(&self) -> bool {
         self.calibrating
+    }
+
+    /// Blurred motion luma plane for debug dumps.
+    pub fn debug_luma(&self) -> (&[u8], usize, usize) {
+        (&self.blurred, self.mw, self.mh)
     }
 
     pub fn frames_processed(&self) -> u64 {
