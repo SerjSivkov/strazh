@@ -1648,6 +1648,7 @@ fn run_camera_once(
 
     let mut last_report = Instant::now();
     let mut frames = 0u64;
+    let mut interval_frames = 0u64;
     let mut boxes_total = 0u64;
     let mut detections_total = 0u64;
     let mut tracks_total = 0u64;
@@ -1721,6 +1722,7 @@ fn run_camera_once(
 
         motion_avg = motion_avg * 0.95 + motion_ms * 0.05;
         frames += 1;
+        interval_frames += 1;
         boxes_total += result.boxes.len() as u64;
 
         let frame_time = unix_time();
@@ -1904,11 +1906,27 @@ fn run_camera_once(
         }
 
         if last_report.elapsed() >= options.stats_interval {
-            let elapsed = started.elapsed().as_secs_f64().max(0.001);
+            let interval = last_report.elapsed().as_secs_f64().max(0.001);
+            let capture = source.metrics();
+            let fps = interval_frames as f64 / interval;
+
+            options.stats.capture(
+                &camera.name,
+                fps,
+                capture.avg_read_ms(),
+                capture.pool_available,
+                capture.pool_capacity,
+            );
+
             tracing::info!(
                 camera = %camera.name,
                 frames,
-                fps = frames as f64 / elapsed,
+                fps,
+                read_ms = capture.avg_read_ms(),
+                read_max_ms = capture.read_max_ms,
+                bytes = capture.bytes,
+                pool_available = capture.pool_available,
+                pool_capacity = capture.pool_capacity,
                 motion_ms = motion_avg,
                 boxes_total,
                 detections_total,
@@ -1923,6 +1941,7 @@ fn run_camera_once(
                 calibrating = result.calibrating,
                 "stats"
             );
+            interval_frames = 0;
             last_report = Instant::now();
         }
     }

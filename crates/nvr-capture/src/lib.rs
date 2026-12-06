@@ -12,6 +12,7 @@
 
 use std::io::{BufReader, Read};
 use std::process::{Child, Command, Stdio};
+use std::time::Instant;
 
 use anyhow::{Context, Result};
 use nvr_core::{Frame, FramePool, PixelFormat};
@@ -93,6 +94,31 @@ pub struct FfmpegSource {
     height: u32,
     fps: u32,
     frames: u64,
+    bytes: u64,
+    read_total_ms: f64,
+    read_max_ms: f64,
+}
+
+/// Capture metrics since the source was spawned.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CaptureMetrics {
+    pub frames: u64,
+    pub bytes: u64,
+    /// Time blocked in `next_frame` (decode + pipe + pacing).
+    pub read_total_ms: f64,
+    pub read_max_ms: f64,
+    pub pool_available: usize,
+    pub pool_capacity: usize,
+}
+
+impl CaptureMetrics {
+    pub fn avg_read_ms(&self) -> f64 {
+        if self.frames == 0 {
+            0.0
+        } else {
+            self.read_total_ms / self.frames as f64
+        }
+    }
 }
 
 impl FfmpegSource {
@@ -188,6 +214,9 @@ impl FfmpegSource {
             height: cfg.height,
             fps: cfg.fps.max(1),
             frames: 0,
+            bytes: 0,
+            read_total_ms: 0.0,
+            read_max_ms: 0.0,
         })
     }
 
@@ -196,10 +225,15 @@ impl FfmpegSource {
     /// Returns `Ok(None)` on a clean end of stream.
     pub fn next_frame(&mut self) -> Result<Option<Frame>> {
         let mut buffer = self.pool.acquire();
+        let read_started = Instant::now();
 
         match self.stdout.read_exact(buffer.as_mut_slice()) {
             Ok(()) => {
+                let read_ms = read_started.elapsed().as_secs_f64() * 1000.0;
+                self.read_total_ms += read_ms;
+                self.read_max_ms = self.read_max_ms.max(read_ms);
                 self.frames += 1;
+                self.bytes += buffer.len() as u64;
                 let pts_us = (self.frames * 1_000_000 / self.fps as u64) as i64;
                 let frame = Frame::from_pooled(
                     self.width,
@@ -222,6 +256,19 @@ impl FfmpegSource {
 
     pub fn frames_read(&self) -> u64 {
         self.frames
+    }
+
+    pub fn metrics(&self) -> CaptureMetrics {
+        let pool = self.pool.stats();
+
+        CaptureMetrics {
+            frames: self.frames,
+            bytes: self.bytes,
+            read_total_ms: self.read_total_ms,
+            read_max_ms: self.read_max_ms,
+            pool_available: pool.available,
+            pool_capacity: pool.capacity,
+        }
     }
 
     pub fn frame_size(&self) -> usize {

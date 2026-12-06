@@ -95,6 +95,12 @@ pub struct CameraCounters {
     pub snapshots: u64,
     pub preview_frames: u64,
     pub last_frame_time: Option<f64>,
+    /// Frames per second over the last stats interval.
+    pub capture_fps: f64,
+    /// Average time blocked reading a frame (decode + pipe + pacing).
+    pub read_wait_ms: f64,
+    pub pool_available: u64,
+    pub pool_capacity: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -167,6 +173,22 @@ impl Stats {
 
     pub fn preview_frame(&self, camera: &str) {
         self.with(camera, |counters| counters.preview_frames += 1);
+    }
+
+    pub fn capture(
+        &self,
+        camera: &str,
+        fps: f64,
+        read_wait_ms: f64,
+        pool_available: usize,
+        pool_capacity: usize,
+    ) {
+        self.with(camera, |counters| {
+            counters.capture_fps = fps;
+            counters.read_wait_ms = read_wait_ms;
+            counters.pool_available = pool_available as u64;
+            counters.pool_capacity = pool_capacity as u64;
+        });
     }
 
     pub fn snapshot_json(&self) -> StatsSnapshot {

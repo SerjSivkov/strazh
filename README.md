@@ -132,6 +132,7 @@ docs/
   47-face-library.md       библиотека лиц и sub_label (M8.2)
   48-face-bench.md         замеры лиц: ArcFace vs FaceNet (M8.3)
   49-sidecar.md            sidecar-детектор через Unix socket (M4.7)
+  50-metrics.md            метрики захвата (M2.7)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

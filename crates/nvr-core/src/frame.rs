@@ -112,6 +112,14 @@ struct PoolInner {
     free: Mutex<Vec<Vec<u8>>>,
     available: Condvar,
     frame_size: usize,
+    capacity: usize,
+}
+
+/// Snapshot of pool usage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolStats {
+    pub capacity: usize,
+    pub available: usize,
 }
 
 /// Fixed-size buffer pool shared by one capture source.
@@ -133,7 +141,18 @@ impl FramePool {
                 free: Mutex::new(free),
                 available: Condvar::new(),
                 frame_size,
+                capacity,
             }),
+        }
+    }
+
+    /// Buffers currently free and total capacity.
+    pub fn stats(&self) -> PoolStats {
+        let free = self.inner.free.lock().expect("frame pool mutex poisoned");
+
+        PoolStats {
+            capacity: self.inner.capacity,
+            available: free.len(),
         }
     }
 
@@ -159,6 +178,10 @@ impl FramePool {
 
     pub fn frame_size(&self) -> usize {
         self.inner.frame_size
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.inner.capacity
     }
 
     /// Number of buffers currently available (for metrics/tests).
@@ -346,6 +369,25 @@ mod tests {
         assert!(u.contains(&a));
         assert!(u.contains(&b));
         assert!(a.intersects(&b));
+    }
+
+    #[test]
+    fn pool_reports_usage() {
+        let pool = FramePool::new(4, 2);
+        assert_eq!(
+            pool.stats(),
+            PoolStats {
+                capacity: 2,
+                available: 2
+            }
+        );
+
+        let buffer = pool.acquire();
+        assert_eq!(pool.stats().available, 1);
+        assert_eq!(pool.capacity(), 2);
+
+        drop(buffer);
+        assert_eq!(pool.stats().available, 2);
     }
 
     #[test]

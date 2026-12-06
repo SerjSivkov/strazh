@@ -68,7 +68,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       единственный рычаг на этом хосте (`docs/16-hwaccel.md`).
 - [ ] **M2.6b** HWaccel-путь для будущего хоста с QSV/NVDEC/VAAPI:
       маппинг `hwaccel_args`, автодетект, проброс устройства.
-- [ ] **M2.7** Метрики: fps, skipped, decode latency, queue depth, drops.
+- [x] **M2.7** Метрики: fps, read wait, pool depth (`CaptureMetrics`,
+      `docs/50`).
 
 ## M3. Motion
 
