@@ -6,3 +6,8 @@
 .DS_Store
 .env
 models/
+
+# Local Docker deployment data
+/config/config.yml
+/media/
+/models/
