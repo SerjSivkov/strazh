@@ -271,6 +271,7 @@ impl ApiState {
 
 pub fn router(state: ApiState) -> Router {
     Router::new()
+        .route("/", get(index_handler))
         .route("/api/version", get(version_handler))
         .route("/api/config", get(config_handler))
         .route("/api/stats", get(stats_handler))
@@ -310,6 +311,36 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/ws", get(ws_handler))
         .with_state(state)
+}
+
+async fn index_handler(State(state): State<ApiState>) -> Response {
+    let cameras = state.config.cameras.len();
+    let html = format!(
+        r#"<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Strazh</title>
+<style>
+body{{font-family:system-ui,sans-serif;max-width:42rem;margin:4rem auto;padding:0 1rem;color:#222}}
+code{{background:#f4f4f4;padding:.1rem .3rem;border-radius:3px}}
+li{{margin:.35rem 0}}
+</style></head>
+<body>
+<h1>Strazh</h1>
+<p>NVR core is running. Version <code>{version}</code>, cameras <code>{cameras}</code>.</p>
+<ul>
+<li><a href="/api/version">/api/version</a></li>
+<li><a href="/api/stats">/api/stats</a></li>
+<li><a href="/api/config">/api/config</a></li>
+<li><a href="/api/events">/api/events</a></li>
+<li><a href="/api/sub_labels">/api/sub_labels</a></li>
+<li><a href="/api/faces">/api/faces</a></li>
+</ul>
+</body></html>"#,
+        version = VERSION,
+        cameras = cameras
+    );
+
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response()
 }
 
 #[derive(Serialize)]
@@ -879,6 +910,23 @@ mod tests {
     async fn body_string(response: Response) -> String {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn index_page_lists_service() {
+        let response = router(test_state())
+            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        let body = body_string(response).await;
+        assert!(body.contains("Strazh"));
+        assert!(body.contains("/api/version"));
     }
 
     #[tokio::test]
