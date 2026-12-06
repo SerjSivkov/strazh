@@ -149,8 +149,10 @@ docs/
   55-hwaccel.md            HWaccel-путь (M2.6b)
   56-migration.md          runbook миграции (M9)
   57-docker.md             production Docker-образ (M9)
+  58-traefik.md            HTTPS через Traefik (k3s)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
+deploy/k8s/                Service/Endpoints/Ingress + ACME webroot
 ```
 
 ## Что уже работает

@@ -1,0 +1,78 @@
+# Strazh behind k3s Traefik (same pattern as nvr.cloud-basis.ru).
+#
+# 1. Publish the container on the node: -p 5001:5000.
+# 2. Replace 192.168.0.29 with the node's internal IP if different.
+# 3. Apply: kubectl apply -f deploy/k8s/strazh.yaml
+# 4. Issue a certificate and create the strazh-tls secret (docs/58-traefik.md).
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: strazh
+  namespace: default
+spec:
+  ports:
+    - port: 5001
+      targetPort: 5001
+
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: strazh
+  namespace: default
+subsets:
+  - addresses:
+      - ip: 192.168.0.29
+    ports:
+      - port: 5001
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: strazh
+  namespace: default
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - strazh.cloud-basis.ru
+      secretName: strazh-tls
+  rules:
+    - host: strazh.cloud-basis.ru
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: strazh
+                port:
+                  number: 5001
+
+---
+# HTTP-01 challenge route. Served by deploy/k8s/webroot.yaml.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: strazh-acme
+  namespace: default
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: strazh.cloud-basis.ru
+      http:
+        paths:
+          - path: /.well-known/acme-challenge
+            pathType: Prefix
+            backend:
+              service:
+                name: strazh-webroot
+                port:
+                  number: 80

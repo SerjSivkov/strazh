@@ -1,0 +1,53 @@
+# Tiny HTTP-01 webroot for certbot, served from the node's /var/www/html.
+#
+# The host nginx on :8880 is not reachable from the pod network on this
+# cluster, so the challenge directory is mounted into a pod instead.
+#
+#   kubectl apply -f deploy/k8s/webroot.yaml
+#   certbot certonly --webroot -w /var/www/html -d strazh.cloud-basis.ru ...
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: strazh-webroot
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: strazh-webroot
+  template:
+    metadata:
+      labels:
+        app: strazh-webroot
+    spec:
+      nodeName: k8s
+      containers:
+        - name: webroot
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command: ["httpd", "-f", "-p", "80", "-h", "/www"]
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: webroot
+              mountPath: /www
+              readOnly: true
+      volumes:
+        - name: webroot
+          hostPath:
+            path: /var/www/html
+            type: Directory
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: strazh-webroot
+  namespace: default
+spec:
+  selector:
+    app: strazh-webroot
+  ports:
+    - port: 80
+      targetPort: 80

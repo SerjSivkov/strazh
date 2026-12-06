@@ -105,6 +105,8 @@ strazh run --config /etc/strazh/config.yml \
   **5001** → контейнер `5000`, медиа `/opt/nvr/media` → `/media/frigate`.
 - Проверено: 4 камеры пишут сегменты в общую раскладку, `/api/stats` и
   `/api/{cam}/recordings/summary` отвечают, событие и снапшот создаются.
+- Публичный доступ: `https://strazh.cloud-basis.ru/` → Traefik (k3s) →
+  `192.168.0.29:5001`; сертификат Let's Encrypt, автопродление (docs/58).
 
 CPU:
 
