@@ -50,6 +50,8 @@ pub struct RecordingRow {
 #[derive(Debug, Clone, Serialize)]
 pub struct HourSummary {
     pub hour: String,
+    /// Epoch of the first recording in this hour (for playback ranges).
+    pub start_time: f64,
     pub duration: u32,
     pub motion: u32,
     pub objects: u32,
@@ -365,6 +367,15 @@ impl RecordDb {
         }
     }
 
+    pub fn set_event_false_positive(&self, id: &str, value: bool) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE events SET false_positive = ?2 WHERE id = ?1",
+            params![id, i64::from(value)],
+        )?;
+
+        Ok(())
+    }
+
     pub fn set_event_snapshot(&self, id: &str, path: &str) -> Result<(), DbError> {
         self.conn.execute(
             "UPDATE events SET has_snapshot = 1, snapshot_path = ?2 WHERE id = ?1",
@@ -393,7 +404,7 @@ impl RecordDb {
 
     pub fn summary(&self, camera: &str) -> Result<Vec<DaySummary>, DbError> {
         let mut statement = self.conn.prepare(
-            "SELECT local_date, local_hour, SUM(duration), SUM(motion), SUM(objects)
+            "SELECT local_date, local_hour, MIN(start_time), SUM(duration), SUM(motion), SUM(objects)
              FROM recordings
              WHERE camera = ?1
              GROUP BY local_date, local_hour
@@ -405,15 +416,16 @@ impl RecordDb {
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, f64>(2)?,
-                row.get::<_, i64>(3)?,
+                row.get::<_, f64>(3)?,
                 row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
             ))
         })?;
 
         let mut days: Vec<DaySummary> = Vec::new();
 
         for row in rows {
-            let (day, hour, duration, motion, objects) = row?;
+            let (day, hour, start_time, duration, motion, objects) = row?;
 
             if days.last().map(|entry| entry.day != day).unwrap_or(true) {
                 days.push(DaySummary {
@@ -425,6 +437,7 @@ impl RecordDb {
 
             days.last_mut().unwrap().hours.push(HourSummary {
                 hour,
+                start_time,
                 duration: duration.round() as u32,
                 motion: motion as u32,
                 objects: objects as u32,
@@ -525,6 +538,7 @@ mod tests {
         assert_eq!(days[0].hours[0].hour, "04");
         assert_eq!(days[0].hours[1].hour, "03");
         assert_eq!(days[0].hours[1].duration, 20);
+        assert!((days[0].hours[1].start_time - 100.0).abs() < 1e-6);
         assert_eq!(days[1].day, "2026-12-04");
     }
 
@@ -624,6 +638,9 @@ mod tests {
             .unwrap();
         assert_eq!(recent.len(), 1);
         assert_eq!(recent[0].id, "c");
+
+        db.set_event_false_positive("a", true).unwrap();
+        assert_eq!(db.event("a").unwrap().unwrap().false_positive, Some(true));
 
         db.set_event_snapshot("b", "/snap/b.jpg").unwrap();
         let b = db.event("b").unwrap().unwrap();

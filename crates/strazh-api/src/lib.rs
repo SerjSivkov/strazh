@@ -13,7 +13,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, patch};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use strazh_core::NvrConfig;
@@ -29,6 +29,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const UI_INDEX: &str = include_str!("../../../ui/index.html");
 const UI_APP_JS: &str = include_str!("../../../ui/app.js");
 const UI_STYLE_CSS: &str = include_str!("../../../ui/style.css");
+const UI_HLS_JS: &str = include_str!("../../../ui/hls.min.js");
 
 /// JSON error in Frigate's `{"success": false, "message": ...}` shape.
 #[derive(Debug)]
@@ -278,6 +279,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/", get(ui_index_handler))
         .route("/assets/app.js", get(ui_js_handler))
         .route("/assets/style.css", get(ui_css_handler))
+        .route("/assets/hls.min.js", get(ui_hls_handler))
         .route("/status", get(index_handler))
         .route("/api/cameras", get(cameras_handler))
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
@@ -299,6 +301,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/preview/:camera/:file", get(preview_frame_handler))
         .route("/api/events", get(events_handler))
         .route("/api/events/:event_id", get(event_handler))
+        .route(
+            "/api/events/:event_id/false_positive",
+            patch(event_false_positive_handler),
+        )
         .route("/api/faces", get(faces_handler))
         .route("/api/sub_labels", get(sub_labels_handler))
         .route(
@@ -337,6 +343,17 @@ async fn ui_js_handler() -> Response {
             "application/javascript; charset=utf-8",
         )],
         UI_APP_JS,
+    )
+        .into_response()
+}
+
+async fn ui_hls_handler() -> Response {
+    (
+        [(
+            header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        UI_HLS_JS,
     )
         .into_response()
 }
@@ -735,6 +752,30 @@ async fn sub_labels_handler(State(state): State<ApiState>) -> Result<Json<Vec<St
     .map_err(|error| ApiError::internal(error.to_string()))??;
 
     Ok(Json(labels))
+}
+
+#[derive(Debug, Deserialize)]
+struct FalsePositiveBody {
+    false_positive: bool,
+}
+
+async fn event_false_positive_handler(
+    State(state): State<ApiState>,
+    AxumPath(event_id): AxumPath<String>,
+    Json(body): Json<FalsePositiveBody>,
+) -> Result<Json<EventResponse>, ApiError> {
+    let db_path = events_db(&state)?;
+
+    let event = tokio::task::spawn_blocking(move || -> Result<Option<EventRow>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        db.set_event_false_positive(&event_id, body.false_positive)?;
+        Ok(db.event(&event_id)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??
+    .ok_or_else(|| ApiError::not_found("event not found"))?;
+
+    Ok(Json(EventResponse::from_row(event)))
 }
 
 async fn event_snapshot_handler(
@@ -1136,6 +1177,50 @@ mod tests {
             local_date: "2026-12-05".into(),
             local_hour: hour.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn event_false_positive_can_be_updated() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        let db = RecordDb::open(&db_path).unwrap();
+        db.upsert_event(&EventRow {
+            id: "evt".into(),
+            camera: "cam".into(),
+            label: "person".into(),
+            sub_label: None,
+            start_time: 1000.0,
+            end_time: Some(1010.0),
+            false_positive: None,
+            zones: Vec::new(),
+            entered_zones: Vec::new(),
+            has_clip: false,
+            has_snapshot: false,
+            snapshot_path: None,
+            data: serde_json::json!({}),
+        })
+        .unwrap();
+
+        let mut state = test_state();
+        state.db_path = Some(db_path);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/api/events/evt/false_positive")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"false_positive":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["false_positive"], true);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

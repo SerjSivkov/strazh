@@ -3,8 +3,11 @@ const statusPill = document.getElementById('service-status');
 
 let refreshTimer = null;
 
-async function api(path) {
-  const response = await fetch(path, { headers: { Accept: 'application/json' } });
+async function api(path, options) {
+  const response = await fetch(path, {
+    headers: { Accept: 'application/json', ...(options?.headers || {}) },
+    ...options,
+  });
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
   return response.json();
 }
@@ -22,6 +25,11 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[ch]));
+}
+
+function formatTime(seconds) {
+  if (!seconds) return '—';
+  return new Date(seconds * 1000).toLocaleString();
 }
 
 function cameraCard(camera, counters) {
@@ -97,10 +105,266 @@ function updatePreviews() {
   }
 }
 
+function eventCard(event) {
+  const thumbnail = event.has_snapshot
+    ? `<img class="event-thumb" src="/api/events/${encodeURIComponent(event.id)}/thumbnail.jpg" alt="">`
+    : '<div class="event-thumb thumb-off">нет фото</div>';
+  const flags = [
+    event.sub_label ? `<span class="badge">${escapeHtml(event.sub_label)}</span>` : '',
+    event.false_positive ? '<span class="badge off">ложное</span>' : '',
+  ].join('');
+
+  return `
+    <article class="event-card" data-event="${escapeHtml(event.id)}">
+      ${thumbnail}
+      <div class="event-body">
+        <div class="event-title">${escapeHtml(event.label)} <span class="muted">· ${escapeHtml(event.camera)}</span></div>
+        <div class="muted small">${escapeHtml(formatTime(event.start_time))}</div>
+        <div class="badges">${flags}</div>
+      </div>
+    </article>`;
+}
+
+async function renderEvents() {
+  app.innerHTML = `
+    <section class="row">
+      <select id="filter-camera"><option value="">Все камеры</option></select>
+      <input id="filter-label" placeholder="label (person, car…)" list="label-list">
+      <datalist id="label-list">
+        <option value="person"></option><option value="car"></option>
+        <option value="dog"></option><option value="cat"></option>
+      </datalist>
+      <select id="filter-range">
+        <option value="24h">24 часа</option>
+        <option value="7d">7 дней</option>
+        <option value="all">Всё время</option>
+      </select>
+      <button id="filter-apply">Показать</button>
+      <span id="events-count" class="muted"></span>
+    </section>
+    <section id="events-list" class="events-grid"><div class="empty">Загрузка…</div></section>
+  `;
+
+  try {
+    const cameras = await api('/api/cameras');
+    const select = document.getElementById('filter-camera');
+    for (const camera of cameras) {
+      const option = document.createElement('option');
+      option.value = camera.name;
+      option.textContent = camera.friendly_name || camera.name;
+      select.appendChild(option);
+    }
+  } catch {
+    /* фильтр по камерам не критичен */
+  }
+
+  document.getElementById('filter-apply').addEventListener('click', loadEvents);
+  document.getElementById('filter-label').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') loadEvents();
+  });
+  loadEvents();
+}
+
+async function loadEvents() {
+  const list = document.getElementById('events-list');
+  const count = document.getElementById('events-count');
+  list.innerHTML = '<div class="empty">Загрузка…</div>';
+
+  const params = new URLSearchParams({ limit: '100' });
+  const camera = document.getElementById('filter-camera').value;
+  const label = document.getElementById('filter-label').value.trim();
+  const range = document.getElementById('filter-range').value;
+  if (camera) params.set('camera', camera);
+  if (label) params.set('label', label);
+  if (range !== 'all') {
+    const seconds = range === '24h' ? 86_400 : 7 * 86_400;
+    params.set('after', String(Date.now() / 1000 - seconds));
+  }
+
+  try {
+    const events = await api(`/api/events?${params}`);
+    count.textContent = `${events.length} событий`;
+    list.innerHTML = events.length
+      ? events.map(eventCard).join('')
+      : '<div class="empty">Событий нет</div>';
+    for (const card of list.querySelectorAll('[data-event]')) {
+      card.addEventListener('click', () => openEvent(card.dataset.event));
+    }
+  } catch (error) {
+    list.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function openEvent(id) {
+  let event;
+  try {
+    event = await api(`/api/events/${encodeURIComponent(id)}`);
+  } catch (error) {
+    alert(`Не удалось открыть событие: ${error.message}`);
+    return;
+  }
+
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-backdrop';
+  overlay.innerHTML = `
+    <div class="modal">
+      <div class="modal-head">
+        <h3>${escapeHtml(event.label)} · ${escapeHtml(event.camera)}</h3>
+        <button class="modal-close" aria-label="Закрыть">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-media">
+          ${event.has_snapshot ? `<img class="modal-snapshot" src="/api/events/${encodeURIComponent(event.id)}/snapshot.jpg" alt="">` : '<div class="empty">Нет снапшота</div>'}
+          ${event.has_clip ? `<video class="modal-video" controls preload="none" src="/api/events/${encodeURIComponent(event.id)}/clip.mp4"></video>` : ''}
+        </div>
+        <dl class="details">
+          <dt>Начало</dt><dd>${escapeHtml(formatTime(event.start_time))}</dd>
+          <dt>Конец</dt><dd>${escapeHtml(formatTime(event.end_time))}</dd>
+          <dt>sub_label</dt><dd>${escapeHtml(event.sub_label || '—')}</dd>
+          <dt>Зоны</dt><dd>${escapeHtml((event.zones || []).join(', ') || '—')}</dd>
+          <dt>Score</dt><dd>${escapeHtml(event.data?.score ?? '—')}</dd>
+          <dt>False positive</dt><dd>${event.false_positive ? 'да' : 'нет'}</dd>
+        </dl>
+      </div>
+      <div class="modal-foot">
+        <button id="toggle-false-positive">${event.false_positive ? 'Снять отметку «ложное»' : 'Отметить как ложное'}</button>
+      </div>
+    </div>`;
+
+  const close = () => overlay.remove();
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  overlay.querySelector('.modal-close').addEventListener('click', close);
+  overlay.querySelector('#toggle-false-positive').addEventListener('click', async () => {
+    try {
+      await api(`/api/events/${encodeURIComponent(event.id)}/false_positive`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ false_positive: !event.false_positive }),
+      });
+      close();
+      loadEvents();
+    } catch (error) {
+      alert(`Не удалось обновить: ${error.message}`);
+    }
+  });
+
+  document.body.appendChild(overlay);
+}
+
+let hlsPlayer = null;
+
+async function renderRecordings() {
+  app.innerHTML = `
+    <section class="row">
+      <select id="rec-camera"></select>
+      <button id="rec-refresh">Обновить</button>
+      <span id="rec-status" class="muted"></span>
+    </section>
+    <section id="recordings-list"><div class="empty">Загрузка…</div></section>
+    <section class="player">
+      <h3 id="player-title">Выберите час</h3>
+      <video id="rec-player" controls playsinline></video>
+      <div id="player-status" class="muted"></div>
+    </section>
+  `;
+
+  try {
+    const cameras = await api('/api/cameras');
+    const select = document.getElementById('rec-camera');
+    for (const camera of cameras) {
+      const option = document.createElement('option');
+      option.value = camera.name;
+      option.textContent = camera.friendly_name || camera.name;
+      select.appendChild(option);
+    }
+  } catch (error) {
+    document.getElementById('recordings-list').innerHTML =
+      `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    return;
+  }
+
+  document.getElementById('rec-refresh').addEventListener('click', loadRecordings);
+  document.getElementById('rec-camera').addEventListener('change', loadRecordings);
+  loadRecordings();
+}
+
+async function loadRecordings() {
+  const list = document.getElementById('recordings-list');
+  const status = document.getElementById('rec-status');
+  const camera = document.getElementById('rec-camera').value;
+  list.innerHTML = '<div class="empty">Загрузка…</div>';
+
+  try {
+    const days = await api(`/api/${encodeURIComponent(camera)}/recordings/summary`);
+    status.textContent = days.length ? '' : 'Записей нет';
+    list.innerHTML = days.length
+      ? days.map((day) => `
+        <div class="day">
+          <h3>${escapeHtml(day.day)}</h3>
+          <div class="hours">
+            ${day.hours.map((hour) => `
+              <button class="hour" data-start="${hour.start_time}" data-duration="${hour.duration}">
+                ${escapeHtml(hour.hour)}:00 <span class="muted">${Math.round(hour.duration / 60)} мин</span>
+              </button>`).join('')}
+          </div>
+        </div>`).join('')
+      : '<div class="empty">Записей нет</div>';
+
+    for (const button of list.querySelectorAll('.hour')) {
+      button.addEventListener('click', () => {
+        playHour(camera, Number(button.dataset.start), Number(button.dataset.duration), button.textContent.trim());
+      });
+    }
+  } catch (error) {
+    list.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+  }
+}
+
+function playHour(camera, start, duration, label) {
+  const video = document.getElementById('rec-player');
+  const status = document.getElementById('player-status');
+  document.getElementById('player-title').textContent = `Запись ${label}`;
+  status.textContent = 'Готовим HLS…';
+  video.pause();
+
+  if (hlsPlayer) {
+    hlsPlayer.destroy();
+    hlsPlayer = null;
+  }
+  video.removeAttribute('src');
+  video.load();
+
+  const end = start + Math.max(duration, 10);
+  const url = `/api/vod/${encodeURIComponent(camera)}/start/${start}/end/${end}/master.m3u8`;
+
+  if (window.Hls && Hls.isSupported()) {
+    hlsPlayer = new Hls({
+      manifestLoadingTimeOut: 60000,
+      manifestLoadingMaxRetry: 2,
+      levelLoadingTimeOut: 60000,
+    });
+    hlsPlayer.loadSource(url);
+    hlsPlayer.attachMedia(video);
+    hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
+      status.textContent = '';
+      video.play().catch(() => {});
+    });
+    hlsPlayer.on(Hls.Events.ERROR, (_event, data) => {
+      if (data.fatal) {
+        status.textContent = `Ошибка HLS: ${data.type}`;
+      }
+    });
+  } else {
+    video.src = url;
+    status.textContent = '';
+    video.play().catch(() => {});
+  }
+}
+
 const pages = {
   dashboard: renderDashboard,
-  events: () => { app.innerHTML = '<div class="empty">События: следующий этап M10.3.</div>'; },
-  recordings: () => { app.innerHTML = '<div class="empty">Записи: следующий этап M10.4.</div>'; },
+  events: renderEvents,
+  recordings: renderRecordings,
   system: () => { app.innerHTML = '<div class="empty">Система: следующий этап M10.6.</div>'; },
 };
 
@@ -108,6 +372,10 @@ function route() {
   if (refreshTimer) {
     clearInterval(refreshTimer);
     refreshTimer = null;
+  }
+  if (hlsPlayer) {
+    hlsPlayer.destroy();
+    hlsPlayer = null;
   }
 
   const hash = location.hash.replace(/^#\/?/, '');
