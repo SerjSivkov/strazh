@@ -4,12 +4,12 @@
 трекинг → запись → API. Репозиторий содержит исследование, план и рабочий
 каркас с бенчмарком.
 
-> **Статус:** рабочий прототип (M0–M7). Реализованы конфиг, захват,
+> **Статус:** рабочий прототип (M0–M8). Реализованы конфиг, захват,
 > motion, детекция (tract/ort/OpenVINO), трекинг, зоны, события,
 > снапшоты, MQTT, запись с индексом и retention, VOD/HLS, preview-кадры и
 > HTTP API с WebSocket, лица (YuNet, ArcFace/FaceNet, библиотека,
-> `sub_label`). Не реализованы sidecar-ускорители (M4.7), миграция (M9)
-> и UI.
+> `sub_label`, sidecar-детектор для ускорителей). Не реализованы миграция
+> (M9) и UI.
 
 ## TL;DR
 
@@ -131,6 +131,7 @@ docs/
   46-faces.md              лица: детекция и эмбеддинги (M8.1)
   47-face-library.md       библиотека лиц и sub_label (M8.2)
   48-face-bench.md         замеры лиц: ArcFace vs FaceNet (M8.3)
+  49-sidecar.md            sidecar-детектор через Unix socket (M4.7)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```
@@ -155,7 +156,6 @@ docker/                    Dockerfile
 ## Чего ещё нет
 
 - Декодирование внутри процесса через libav* (сейчас — дочерний ffmpeg).
-- Sidecar-протокол для Coral/Hailo/DeepX (M4.7).
 - LPR, аудио, birdseye, PTZ, UI.
 - Лёгкая ONNX-модель эмбеддинга (сейчас ArcFace R50 тяжеловат для 6 vCPU).
 - Auth/TLS, полноценный `/api/stats` Frigate, миграция (M9).

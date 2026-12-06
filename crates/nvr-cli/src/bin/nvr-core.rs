@@ -18,6 +18,8 @@ use nvr_core::{CameraConfig, NvrConfig, Rect};
 use nvr_detect::OpenVinoDetector;
 #[cfg(feature = "ort-dynamic")]
 use nvr_detect::OrtDetector;
+#[cfg(unix)]
+use nvr_detect::SidecarDetector;
 use nvr_detect::{
     crop_yuv_to_rgb, detection_to_rect, get_cluster_candidates, get_cluster_region,
     get_min_region_size, is_object_filtered, prepare_tensor, reduce_detections, DType, Detector,
@@ -49,6 +51,7 @@ enum DetectorArg {
     Onnx,
     Ort,
     Openvino,
+    Sidecar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
@@ -404,6 +407,10 @@ enum Command {
         #[arg(long)]
         onnx_lib: Option<String>,
 
+        /// Unix socket of the detector sidecar (Coral/Hailo/DeepX).
+        #[arg(long)]
+        sidecar_socket: Option<String>,
+
         /// OpenVINO device (`CPU`, `GPU`, `NPU`).
         #[arg(long, default_value = "CPU")]
         openvino_device: String,
@@ -568,6 +575,7 @@ fn main() -> Result<()> {
             model,
             model_bin,
             onnx_lib,
+            sidecar_socket,
             openvino_device,
             confidence,
             max_regions,
@@ -606,6 +614,14 @@ fn main() -> Result<()> {
                         model_bin.context("--model-bin is required with --detector openvino")?,
                     ),
                     device: openvino_device,
+                    confidence,
+                    max_regions,
+                },
+                DetectorArg::Sidecar => DetectorOptions::Sidecar {
+                    socket: PathBuf::from(
+                        sidecar_socket
+                            .context("--sidecar-socket is required with --detector sidecar")?,
+                    ),
                     confidence,
                     max_regions,
                 },
@@ -861,6 +877,11 @@ enum DetectorOptions {
         model: PathBuf,
         model_bin: PathBuf,
         device: String,
+        confidence: f32,
+        max_regions: usize,
+    },
+    Sidecar {
+        socket: PathBuf,
         confidence: f32,
         max_regions: usize,
     },
@@ -1273,6 +1294,44 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                     "nvr-core was built without the openvino feature; \
                      rebuild with `--features openvino`"
                 );
+            }
+        }
+        DetectorOptions::Sidecar {
+            socket,
+            confidence,
+            max_regions,
+        } => {
+            #[cfg(unix)]
+            {
+                let spec = InputSpec {
+                    width: 640,
+                    height: 640,
+                    layout: Layout::Nhwc,
+                    pixel_format: ModelPixelFormat::Rgb,
+                    dtype: DType::U8,
+                };
+                let labels = coco_labels();
+                let sidecar = SidecarDetector::new(socket.clone(), spec, *confidence);
+
+                tracing::info!(
+                    socket = %socket.display(),
+                    confidence,
+                    max_regions,
+                    "sidecar detector configured"
+                );
+
+                Some(shared_detector(
+                    Box::new(sidecar),
+                    spec,
+                    labels,
+                    *max_regions,
+                ))
+            }
+
+            #[cfg(not(unix))]
+            {
+                let _ = (socket, confidence, max_regions);
+                anyhow::bail!("the sidecar detector is only supported on Unix")
             }
         }
     };

@@ -99,7 +99,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       ONNX/tract (`docs/23`).
 - [x] **M4.6** NMS, консолидация, фильтры объектов, порог
       (`crates/nvr-detect/src/nms.rs`, 7 тестов, `docs/20`).
-- [ ] **M4.7** Sidecar-протокол для Coral/Hailo/DeepX (Unix socket + SHM).
+- [x] **M4.7** Sidecar-протокол для Coral/Hailo/DeepX
+      (`crates/nvr-detect/src/sidecar.rs`, ADR-0011, `docs/49`).
 - [x] **M4.8** Сравнение CPU/качества с CPU-детектором Frigate.
       OpenVINO SSD 300: 1 регион — **4.3 fps / 70.2% CPU / 4 person**;
       2 региона — 2.35 fps / 78.5%. Ort YOLOv8n 640 — 0.49 fps.

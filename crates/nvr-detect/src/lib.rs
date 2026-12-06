@@ -17,6 +17,8 @@ pub mod openvino_detector;
 #[cfg(feature = "ort-dynamic")]
 pub mod ort_detector;
 pub mod region;
+#[cfg(unix)]
+pub mod sidecar;
 pub mod tensor;
 
 pub use detector::{detection_to_rect, Detection, Detector, DetectorError, MockDetector};
@@ -33,6 +35,8 @@ pub use region::{
     calculate_region, get_cluster_candidates, get_cluster_region, get_min_region_size,
     get_startup_regions, RegionCell, RegionGrid, GRID_SIZE,
 };
+#[cfg(unix)]
+pub use sidecar::SidecarDetector;
 pub use tensor::{
     crop_yuv_to_rgb, prepare_tensor, DType, InputSpec, Layout, ModelPixelFormat, Tensor,
     TensorData, TensorError,
