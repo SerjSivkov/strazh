@@ -94,6 +94,34 @@ strazh run --config /etc/strazh/config.yml \
 3. Проверить: сегменты появляются в `recordings/YYYY-MM-DD/HH/<cam>/`,
    summary и clip.mp4 работают, retention чистит старое.
 
+## M9.2: выполнено (2026-12-06)
+
+- Бэкап конфига Frigate: `/config/config.yml.bak-20261206152617`.
+- В Frigate выставлено `enabled: false` для `gcom_00000034`, `gcom_00000040`,
+  `gcom_00000044`, `gcom_00000092`; Frigate перезапущен.
+- Копия исходного конфига для Strazh: `/opt/strazh/config.yml` (все камеры
+  включены, выбор — через `STRAZH_CAMERAS`).
+- Запущен контейнер `strazh` (restart unless-stopped), API на хосте
+  **5001** → контейнер `5000`, медиа `/opt/nvr/media` → `/media/frigate`.
+- Проверено: 4 камеры пишут сегменты в общую раскладку, `/api/stats` и
+  `/api/{cam}/recordings/summary` отвечают, событие и снапшот создаются.
+
+CPU:
+
+| Компонент | CPU |
+| --- | ---: |
+| Frigate до cutover (13 камер) | ~550% |
+| Frigate после (9 камер) | ~376% |
+| Strazh (4 камеры, OpenVINO) | ~187% |
+
+Итог по сумме — примерно паритет: освобождённые 174% почти полностью
+съедает OpenVINO-детектор на 5 fps. Основной выигрыш ожидается на M9.3
+(9 motion-only камер в keyframe-режиме).
+
+**Важно:** конфиг Frigate генерируется внешним рендерером. Чтобы
+`enabled: false` не потерялся, обновите генератор (или добавьте эти
+камеры в исключения) до следующего рендера.
+
 ## M9.3 Cutover 9 motion-only камер
 
 Те же флаги, без `--detector` (motion-only). Runner сам выбирает
