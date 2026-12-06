@@ -361,11 +361,140 @@ function playHour(camera, start, duration, label) {
   }
 }
 
+async function renderCamera(name) {
+  app.innerHTML = '<div class="empty">Загрузка камеры…</div>';
+
+  let camera;
+  let counters = {};
+  let events = [];
+  try {
+    const [cameras, stats, recent] = await Promise.all([
+      api('/api/cameras'),
+      api('/api/stats'),
+      api(`/api/events?camera=${encodeURIComponent(name)}&limit=12`),
+    ]);
+    camera = cameras.find((item) => item.name === name);
+    counters = stats.cameras?.[name] || {};
+    events = recent;
+  } catch (error) {
+    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    return;
+  }
+
+  if (!camera) {
+    app.innerHTML = '<div class="empty">Камера не найдена</div>';
+    return;
+  }
+
+  const badges = [
+    camera.detect_enabled ? '<span class="badge on">detect</span>' : '<span class="badge">motion</span>',
+    camera.record_enabled ? '<span class="badge on">record</span>' : '<span class="badge">no record</span>',
+    camera.enabled ? '<span class="badge on">online</span>' : '<span class="badge off">disabled</span>',
+  ].join('');
+
+  app.innerHTML = `
+    <section class="camera-head">
+      <div>
+        <h2>${escapeHtml(camera.friendly_name || camera.name)}</h2>
+        <div class="badges">${badges}</div>
+      </div>
+      <a class="muted" href="#/">← все камеры</a>
+    </section>
+    <section class="camera-layout">
+      <div>
+        <img class="camera-preview" data-camera-preview="${escapeHtml(camera.name)}" alt="">
+      </div>
+      <aside class="panel">
+        <dl class="details">
+          <dt>Разрешение</dt><dd>${escapeHtml(camera.width)}×${escapeHtml(camera.height)}</dd>
+          <dt>Detect fps</dt><dd>${escapeHtml(camera.fps)}</dd>
+          <dt>Capture fps</dt><dd>${(counters.capture_fps || 0).toFixed(1)}</dd>
+          <dt>Детекции</dt><dd>${counters.detections || 0}</dd>
+          <dt>События</dt><dd>${counters.events || 0}</dd>
+          <dt>Зоны</dt><dd>${escapeHtml((camera.zones || []).join(', ') || '—')}</dd>
+        </dl>
+        <div class="row" style="margin-top:1rem">
+          <a class="button" href="#/events">Все события</a>
+          <a class="button" href="#/recordings">Записи</a>
+        </div>
+      </aside>
+    </section>
+    <h3 class="section-title">Последние события</h3>
+    <section class="events-grid">
+      ${events.length ? events.map(eventCard).join('') : '<div class="empty">Событий нет</div>'}
+    </section>
+  `;
+
+  for (const card of app.querySelectorAll('[data-event]')) {
+    card.addEventListener('click', () => openEvent(card.dataset.event));
+  }
+
+  updateCameraPreview();
+  refreshTimer = setInterval(updateCameraPreview, 2000);
+}
+
+function updateCameraPreview() {
+  const image = document.querySelector('img[data-camera-preview]');
+  if (!image) return;
+  image.src = `/api/${encodeURIComponent(image.dataset.cameraPreview)}/latest.jpg?t=${Date.now()}`;
+}
+
+async function renderSystem() {
+  app.innerHTML = '<div class="empty">Загрузка…</div>';
+
+  let stats;
+  let version;
+  try {
+    [stats, version] = await Promise.all([api('/api/stats'), api('/api/version')]);
+  } catch (error) {
+    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    return;
+  }
+
+  const cameras = stats.cameras || {};
+  const rows = Object.entries(cameras).map(([name, counters]) => `
+    <tr>
+      <td>${escapeHtml(name)}</td>
+      <td>${(counters.capture_fps || 0).toFixed(1)}</td>
+      <td>${counters.frames || 0}</td>
+      <td>${counters.detections || 0}</td>
+      <td>${counters.tracks || 0}</td>
+      <td>${counters.events || 0}</td>
+      <td>${counters.snapshots || 0}</td>
+      <td>${(counters.read_wait_ms || 0).toFixed(1)} мс</td>
+      <td>${counters.pool_available ?? '—'}/${counters.pool_capacity ?? '—'}</td>
+    </tr>`).join('');
+
+  app.innerHTML = `
+    <section class="summary">
+      <div><strong>v${escapeHtml(version.version)}</strong><span>${escapeHtml(version.service)}</span></div>
+      <div><strong>${Math.floor((stats.uptime_seconds || 0) / 3600)} ч</strong><span>uptime</span></div>
+      <div><strong>${Object.keys(cameras).length}</strong><span>камер в stats</span></div>
+      <div><strong><a href="/api/config">config</a></strong><span>YAML (basic auth)</span></div>
+    </section>
+    <section class="panel">
+      <table class="table">
+        <thead><tr>
+          <th>Камера</th><th>fps</th><th>Кадры</th><th>Детекции</th>
+          <th>Треки</th><th>События</th><th>Снапшоты</th><th>Read wait</th><th>Пул</th>
+        </tr></thead>
+        <tbody>${rows || '<tr><td colspan="9" class="muted">Нет данных</td></tr>'}</tbody>
+      </table>
+    </section>
+    <p class="muted small">
+      API: <a href="/api/version">version</a> ·
+      <a href="/api/stats">stats</a> ·
+      <a href="/api/events">events</a> ·
+      <a href="/api/cameras">cameras</a>
+    </p>
+  `;
+}
+
 const pages = {
   dashboard: renderDashboard,
   events: renderEvents,
   recordings: renderRecordings,
-  system: () => { app.innerHTML = '<div class="empty">Система: следующий этап M10.6.</div>'; },
+  system: renderSystem,
 };
 
 function route() {
@@ -379,9 +508,15 @@ function route() {
   }
 
   const hash = location.hash.replace(/^#\/?/, '');
-  const page = hash.split('/')[0] || 'dashboard';
+  const parts = hash.split('/');
+  const page = parts[0] || 'dashboard';
   for (const link of document.querySelectorAll('[data-page]')) {
     link.classList.toggle('active', link.dataset.page === page);
+  }
+
+  if (page === 'camera') {
+    renderCamera(decodeURIComponent(parts[1] || ''));
+    return;
   }
 
   const render = pages[page] || pages.dashboard;
