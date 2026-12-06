@@ -63,6 +63,10 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (нет кадров N секунд → SIGTERM ffmpeg → restart).
 - [ ] **M2.5** In-process libav* decode (`ffmpeg-next`/`rsmpeg`) за feature
       flag; fallback на ffmpeg child.
+      Отложено: в контейнере Frigate нет libav*-dev и shared libav
+      (ffmpeg статический), Linux-feature негде собрать и проверить;
+      ADR-0002 фиксирует staged capture. Дочерний ffmpeg уже даёт
+      keyframe 5.24× и сравним с Frigate по CPU.
 - [x] **M2.6a** Проверка hwaccel на сервере: Cirrus Logic GD 5446,
       VAAPI/QSV/NVDEC недоступны, `/dev/dri` не проброшен. Keyframe-only —
       единственный рычаг на этом хосте (`docs/16-hwaccel.md`).
@@ -172,6 +176,9 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       распознавание вынесено в отдельный поток).
 
 ## M9. Миграция
+
+Требует явного решения: продовый Frigate не меняем без согласования.
+Runbook — `docs/56-migration.md`.
 
 - [ ] **M9.1** Параллельный запуск nvr-core и Frigate на 1–2 камерах.
 - [ ] **M9.2** Cutover 4 приоритетных камер.
