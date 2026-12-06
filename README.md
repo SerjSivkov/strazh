@@ -34,6 +34,16 @@ NVR-ядро на Rust: захват → декодирование → motion �
 
 ## Быстрый старт
 
+Docker (production-подобный запуск):
+
+```bash
+cp config/config.example.yml config/config.yml
+mkdir -p models media
+docker compose up -d --build
+```
+
+Локальная сборка:
+
 ```bash
 cargo test
 cargo build --release
@@ -138,6 +148,7 @@ docs/
   54-motion-bench.md       motion vs Frigate на клипах (M3.5)
   55-hwaccel.md            HWaccel-путь (M2.6b)
   56-migration.md          runbook миграции (M9)
+  57-docker.md             production Docker-образ (M9)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

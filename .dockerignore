@@ -1,0 +1,12 @@
+# Build context exclusions for docker/Dockerfile.
+target
+target-linux
+.git
+.gitignore
+models
+media
+config.yml
+*.mp4
+*.mkv
+*.h264
+.DS_Store

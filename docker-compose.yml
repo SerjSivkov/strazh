@@ -1,37 +1,44 @@
-# Пример запуска strazh рядом с Frigate (Phase 1).
+# Production-like Strazh deployment, modelled after Frigate's compose file.
 #
-# Пока это только бенчмарк: он не пишет записи и не поднимает API.
-# go2rtc оставлен как sidecar для live — его не переписываем.
+#   cp config/config.example.yml config/config.yml   # edit cameras
+#   mkdir -p models media
+#   docker compose up -d --build
+#
+# OpenVINO model: copy it once from an existing Frigate image:
+#   docker cp frigate:/openvino-model/. ./models/
+#
+# Live view (go2rtc/WebRTC) is not bundled; keep go2rtc as a sidecar if you
+# need it, as with Frigate.
 
 services:
-  strazh-bench:
+  strazh:
     build:
-      context: ..
+      context: .
       dockerfile: docker/Dockerfile
-    image: strazh/bench:dev
-    command:
-      - "--input"
-      - "https://example.com/hls/camera-1/index.m3u8"
-      - "--duration"
-      - "60"
-      - "--fps"
-      - "5"
-      - "--width"
-      - "1280"
-      - "--height"
-      - "720"
-    # Для реального cutover здесь будет strazh с volume /media/frigate,
-    # конфигом и портами 5000/8971.
-    restart: "no"
-
-  go2rtc:
-    image: alexxit/go2rtc:latest
-    container_name: go2rtc
+      args:
+        STRAZH_FEATURES: openvino,ort-dynamic
+        CARGO_BUILD_JOBS: "2"
+    image: strazh/strazh:dev
+    container_name: strazh
     restart: unless-stopped
     ports:
-      - "1984:1984" # API + HLS/WebRTC
-      - "8554:8554" # RTSP
-      - "8555:8555/tcp"
-      - "8555:8555/udp"
+      - "5000:5000"
     volumes:
-      - ./go2rtc.yaml:/config/go2rtc.yaml:ro
+      - ./config/config.yml:/config/config.yml:ro
+      - ./media:/media/frigate
+      - ./models:/models:ro
+    environment:
+      TZ: ${TZ:-UTC}
+      STRAZH_DETECTOR: openvino
+      STRAZH_MODEL: /models/ssdlite_mobilenet_v2.xml
+      STRAZH_MODEL_BIN: /models/ssdlite_mobilenet_v2.bin
+      STRAZH_CONFIDENCE: "0.4"
+      STRAZH_MAX_REGIONS: "2"
+      STRAZH_RECORD: "1"
+      STRAZH_RETAIN_DAYS: "3"
+      # STRAZH_CAMERAS: camera-1,camera-2
+      # STRAZH_FACES: "1"
+    shm_size: "64mb"
+    # Hardware decode (see docs/55-hwaccel.md):
+    # devices:
+    #   - /dev/dri:/dev/dri
