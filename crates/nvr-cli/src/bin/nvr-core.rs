@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use nvr_api::{ApiState, EventBus, Stats};
-use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, RecordOutput};
+use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, HwAccel, RecordOutput};
 use nvr_core::{CameraConfig, NvrConfig, Rect};
 #[cfg(feature = "openvino")]
 use nvr_detect::OpenVinoDetector;
@@ -324,6 +324,14 @@ enum Command {
         #[arg(long, default_value = "ffmpeg")]
         ffmpeg: String,
 
+        /// Hardware decode: auto, none, vaapi, qsv, cuda, videotoolbox.
+        #[arg(long, default_value = "auto")]
+        hwaccel: String,
+
+        /// VAAPI render node (default /dev/dri/renderD128).
+        #[arg(long)]
+        hwaccel_device: Option<String>,
+
         /// Directory for segment recording. Omit to disable recording.
         #[arg(long)]
         record_dir: Option<String>,
@@ -567,6 +575,8 @@ fn main() -> Result<()> {
             config,
             duration,
             ffmpeg,
+            hwaccel,
+            hwaccel_device,
             record_dir,
             recordings_dir,
             db_path,
@@ -647,6 +657,8 @@ fn main() -> Result<()> {
                 duration,
                 RunOptions {
                     ffmpeg,
+                    hwaccel,
+                    hwaccel_device,
                     record_dir,
                     recordings_dir: recordings_dir.map(PathBuf::from),
                     db_path: db_path.map(PathBuf::from),
@@ -908,6 +920,8 @@ enum DetectorOptions {
 #[derive(Clone)]
 struct RunOptions {
     ffmpeg: String,
+    hwaccel: String,
+    hwaccel_device: Option<String>,
     record_dir: Option<String>,
     recordings_dir: Option<PathBuf>,
     db_path: Option<PathBuf>,
@@ -1619,6 +1633,11 @@ fn run_camera_once(
         None
     };
 
+    let hwaccel = HwAccel::parse(&options.hwaccel, options.hwaccel_device.as_deref());
+    if let Some(hwaccel) = &hwaccel {
+        tracing::info!(camera = %camera.name, hwaccel = ?hwaccel, "hardware decode enabled");
+    }
+
     let capture = CaptureConfig {
         input,
         width: camera.detect.width,
@@ -1628,6 +1647,14 @@ fn run_camera_once(
         record,
         ffmpeg_path: options.ffmpeg.clone(),
         hwaccel: None,
+        hwaccel_args: hwaccel
+            .as_ref()
+            .map(HwAccel::input_args)
+            .unwrap_or_default(),
+        hwaccel_filter: hwaccel
+            .as_ref()
+            .and_then(HwAccel::filter_prefix)
+            .map(str::to_string),
         input_args: camera.input_args(),
         realtime,
         loop_input: false,

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::{Parser, ValueEnum};
-use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, RecordOutput};
+use nvr_capture::{CaptureConfig, CaptureMode, FfmpegSource, HwAccel, RecordOutput};
 use nvr_core::{Frame, MotionConfig, PixelFormat};
 use nvr_motion::MotionDetector;
 
@@ -132,6 +132,11 @@ fn bench(args: &Args) -> Result<()> {
         .context("--input is required unless --self-test is used")?;
 
     let loop_input = !input.contains("://");
+    let hwaccel = args
+        .hwaccel
+        .as_deref()
+        .and_then(|value| HwAccel::parse(value, None));
+
     let capture = CaptureConfig {
         input: input.clone(),
         width: args.width,
@@ -148,7 +153,15 @@ fn bench(args: &Args) -> Result<()> {
             copy_audio: false,
         }),
         ffmpeg_path: args.ffmpeg.clone(),
-        hwaccel: args.hwaccel.clone(),
+        hwaccel: None,
+        hwaccel_args: hwaccel
+            .as_ref()
+            .map(HwAccel::input_args)
+            .unwrap_or_default(),
+        hwaccel_filter: hwaccel
+            .as_ref()
+            .and_then(HwAccel::filter_prefix)
+            .map(str::to_string),
         input_args: args.input_args.clone(),
         realtime: args.realtime,
         loop_input,

@@ -66,8 +66,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 - [x] **M2.6a** Проверка hwaccel на сервере: Cirrus Logic GD 5446,
       VAAPI/QSV/NVDEC недоступны, `/dev/dri` не проброшен. Keyframe-only —
       единственный рычаг на этом хосте (`docs/16-hwaccel.md`).
-- [ ] **M2.6b** HWaccel-путь для будущего хоста с QSV/NVDEC/VAAPI:
-      маппинг `hwaccel_args`, автодетект, проброс устройства.
+- [x] **M2.6b** HWaccel-путь для будущего хоста с QSV/NVDEC/VAAPI
+      (`HwAccel`, `--hwaccel auto`, `docs/55`; на GPU не проверялся).
 - [x] **M2.7** Метрики: fps, read wait, pool depth (`CaptureMetrics`,
       `docs/50`).
 

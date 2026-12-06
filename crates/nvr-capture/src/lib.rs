@@ -10,6 +10,10 @@
 //! boundary. This module is intentionally isolated behind `FfmpegSource` so
 //! that swap is local.
 
+pub mod hwaccel;
+
+pub use hwaccel::HwAccel;
+
 use std::io::{BufReader, Read};
 use std::process::{Child, Command, Stdio};
 use std::time::Instant;
@@ -58,6 +62,10 @@ pub struct CaptureConfig {
     pub ffmpeg_path: String,
     /// Optional FFmpeg hwaccel name: `videotoolbox`, `vaapi`, `cuda`, `qsv`, ...
     pub hwaccel: Option<String>,
+    /// Full hardware input args (takes precedence over `hwaccel`).
+    pub hwaccel_args: Vec<String>,
+    /// Filter prefix that downloads GPU frames, e.g. `hwdownload,format=nv12`.
+    pub hwaccel_filter: Option<String>,
     /// Extra input arguments placed before `-i` (e.g. HLS reconnect flags).
     pub input_args: Vec<String>,
     /// Read the input at native frame rate (`-re`). Useful for local files;
@@ -78,6 +86,8 @@ impl Default for CaptureConfig {
             record: None,
             ffmpeg_path: "ffmpeg".to_string(),
             hwaccel: None,
+            hwaccel_args: Vec::new(),
+            hwaccel_filter: None,
             input_args: Vec::new(),
             realtime: false,
             loop_input: false,
@@ -141,6 +151,7 @@ impl FfmpegSource {
         if let Some(hwaccel) = &cfg.hwaccel {
             cmd.args(["-hwaccel", hwaccel]);
         }
+        cmd.args(&cfg.hwaccel_args);
 
         cmd.args(&cfg.input_args);
         if cfg.mode == CaptureMode::Keyframe {
@@ -183,10 +194,14 @@ impl FfmpegSource {
             cmd.arg(pattern);
         }
 
-        let filter = format!(
+        let base_filter = format!(
             "fps={},scale={}:{}:flags=fast_bilinear",
             cfg.fps, cfg.width, cfg.height
         );
+        let filter = match &cfg.hwaccel_filter {
+            Some(prefix) if !prefix.is_empty() => format!("{prefix},{base_filter}"),
+            _ => base_filter,
+        };
         cmd.args(["-an", "-sn", "-dn", "-vf", &filter]);
         cmd.args(["-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]);
 
