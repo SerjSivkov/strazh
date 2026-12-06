@@ -61,7 +61,7 @@ mqtt:
 останавливая камеры.
 
 ```rust
-let mqtt = MqttPublisher::new(&config.mqtt, "nvr-core").map(Arc::new);
+let mqtt = MqttPublisher::new(&config.mqtt, "strazh").map(Arc::new);
 mqtt.publish_availability(true);
 
 // на каждое изменение события:
@@ -93,6 +93,6 @@ mqtt.publish_availability(false);
 
 ## Ссылки
 
-- `crates/nvr-events/src/mqtt.rs`.
+- `crates/strazh-events/src/mqtt.rs`.
 - `docs/28-events.md`.
 - Frigate: `frigate/comms/mqtt.py`.

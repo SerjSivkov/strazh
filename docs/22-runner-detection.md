@@ -1,12 +1,12 @@
 # 22. Детекция в runner (M4.8, интеграция)
 
-`nvr-core run` теперь умеет: motion → регионы → tensor prep → ONNX →
+`strazh run` теперь умеет: motion → регионы → tensor prep → ONNX →
 фильтры → NMS.
 
 ## CLI
 
 ```bash
-nvr-core run --config /config/config.yml \
+strazh run --config /config/config.yml \
   --camera gcom_00000034 \
   --duration 30 \
   --detector onnx \
@@ -52,7 +52,7 @@ detections_total в stats
 
 ```bash
 ./scripts/download-model.sh
-nvr-core run --config /tmp/nvr-local.yml --camera testcam --duration 6 \
+strazh run --config /tmp/strazh-local.yml --camera testcam --duration 6 \
   --detector onnx --model models/yolov8n.onnx --max-regions 2
 ```
 
@@ -86,7 +86,7 @@ DETECTOR=onnx MAX_REGIONS=2 DURATION=30 \
 ```
 
 Скрипт копирует `models/yolov8n.onnx` в контейнер (`/tmp/yolov8n.onnx`),
-собирает `nvr-core` на сервере и запускает с детектором.
+собирает `strazh` на сервере и запускает с детектором.
 
 Ожидания:
 
@@ -127,7 +127,7 @@ Frigate на тех же камерах использует TFLite SSD 320×320
 
 - Пайплайн (регионы → tensor → детектор → NMS) работает и протестирован.
 - Блокер — **скорость бэкенда**, а не архитектура.
-- 4 приоритетные камеры пока нельзя переводить на nvr-core; 9 motion-only
+- 4 приоритетные камеры пока нельзя переводить на strazh; 9 motion-only
   камер можно (keyframe, без детекции, 5.24×).
 
 ### ort load-dynamic

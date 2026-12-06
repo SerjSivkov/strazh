@@ -1,6 +1,6 @@
 # 21. ONNX-детектор (tract-onnx)
 
-`nvr-detect::OnnxDetector` — ONNX-бэкенд на **`tract-onnx` 0.23**
+`strazh-detect::OnnxDetector` — ONNX-бэкенд на **`tract-onnx` 0.23**
 (pure Rust). Нативные библиотеки не нужны: бинарник собирается на Debian 12
 и macOS одинаково.
 
@@ -48,7 +48,7 @@ confidence = 0.25
 ## Smoke test
 
 ```bash
-cargo test -p nvr-detect --test onnx_smoke -- --nocapture
+cargo test -p strazh-detect --test onnx_smoke -- --nocapture
 ```
 
 Результат:
@@ -88,7 +88,7 @@ run:            94 ms   (YOLOv8n 640×640)
 
 ## Ссылки
 
-- `crates/nvr-detect/src/onnx.rs`.
-- `crates/nvr-detect/tests/onnx_smoke.rs`.
+- `crates/strazh-detect/src/onnx.rs`.
+- `crates/strazh-detect/tests/onnx_smoke.rs`.
 - `scripts/download-model.sh`.
 - [ADR-0008](../architecture/adr-0008-onnx-backend.md).

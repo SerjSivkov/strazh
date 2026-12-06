@@ -51,7 +51,7 @@ added=… skipped=… failed=… removed=…`.
 Флаги:
 
 ```bash
-nvr-core run --config … \
+strazh run --config … \
   --faces-dir /media/frigate/clips/faces \
   --face-model /models/facedet.onnx \
   --face-embedding /models/facenet.onnx \
@@ -93,5 +93,5 @@ nvr-core run --config … \
 
 ## Ссылки
 
-- `crates/nvr-face/src/library.rs`.
+- `crates/strazh-face/src/library.rs`.
 - `docs/46-faces.md`, `docs/42-events-api.md`.

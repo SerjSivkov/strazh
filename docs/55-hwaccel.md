@@ -6,8 +6,8 @@
 ## Выбор
 
 ```bash
-nvr-core run --config … --hwaccel auto
-nvr-core run --config … --hwaccel vaapi --hwaccel-device /dev/dri/renderD129
+strazh run --config … --hwaccel auto
+strazh run --config … --hwaccel vaapi --hwaccel-device /dev/dri/renderD129
 ```
 
 `--hwaccel`: `auto` (по умолчанию), `none`, `vaapi`, `qsv`, `cuda`,
@@ -38,7 +38,7 @@ nvr-core run --config … --hwaccel vaapi --hwaccel-device /dev/dri/renderD129
 
 ```yaml
 services:
-  nvr-core:
+  strazh:
     devices:
       - /dev/dri:/dev/dri        # VAAPI/QSV
     # или
@@ -69,5 +69,5 @@ services:
 
 ## Ссылки
 
-- `crates/nvr-capture/src/hwaccel.rs`.
+- `crates/strazh-capture/src/hwaccel.rs`.
 - `docs/16-hwaccel.md`.

@@ -52,31 +52,31 @@ perf top -p <pid>
 
 Смотрите `User time`, `System time`, `Elapsed`, `Maximum resident set size`.
 
-## 4. nvr-bench
+## 4. strazh-bench
 
 ```bash
-cd /Users/serjsivkov/othersway/nvr-core
+cd /Users/serjsivkov/othersway/strazh
 cargo build --release
 
 # синтетика (только motion, без сети)
-./target/release/nvr-bench --self-test
+./target/release/strazh-bench --self-test
 
 # файл (throughput)
-./target/release/nvr-bench --input /tmp/nvr-test.mp4 --duration 10 --fps 5
+./target/release/strazh-bench --input /tmp/strazh-test.mp4 --duration 10 --fps 5
 
 # реальный поток
-./target/release/nvr-bench --input 'https://…/index.m3u8' \
+./target/release/strazh-bench --input 'https://…/index.m3u8' \
   --duration 60 --fps 5 --width 1280 --height 720
 
 # keyframe-only
-./target/release/nvr-bench --input 'https://…/index.m3u8' \
+./target/release/strazh-bench --input 'https://…/index.m3u8' \
   --duration 60 --fps 5 --input-arg=-skip_frame --input-arg=nokey
 
 # JSON для скриптов
-./target/release/nvr-bench --input /tmp/nvr-test.mp4 --duration 10 --json
+./target/release/strazh-bench --input /tmp/strazh-test.mp4 --duration 10 --json
 ```
 
-`nvr-bench` меряет:
+`strazh-bench` меряет:
 - `decode+read` — время блокирующего чтения кадра из pipe;
 - `motion` — время `MotionDetector::detect`;
 - `cpu (self)` — user+sys самого Rust-процесса (без ffmpeg-ребёнка).
@@ -84,11 +84,11 @@ cargo build --release
 Для полного CPU используйте `pidstat` по PID ffmpeg (печатается в выводе) или
 `/usr/bin/time -v` вокруг всей команды.
 
-## 5. Сравнение Frigate vs nvr-core
+## 5. Сравнение Frigate vs strazh
 
 1. Один и тот же поток, один и тот же хост, одна и та же detect-конфигурация.
 2. Frigate: снять `/api/stats` и `pidstat` за 60 с.
-3. nvr-core: `nvr-bench` за 60 с + `pidstat` по ffmpeg.
+3. strazh: `strazh-bench` за 60 с + `pidstat` по ffmpeg.
 4. Сравнить:
    - суммарный CPU на камеру;
    - motion latency;
@@ -124,11 +124,11 @@ recall/precision motion и событий.
 | --- | ---: |
 | Frigate сейчас | ~535% |
 | Frigate + Phase 0 | ~250–350% |
-| nvr-core, software decode | ~250–350% |
-| nvr-core + keyframe-only | ~150–250% |
-| nvr-core + hwaccel | ~50–120% |
+| strazh, software decode | ~250–350% |
+| strazh + keyframe-only | ~150–250% |
+| strazh + hwaccel | ~50–120% |
 
-Это не гарантия, а планка для проверки гипотез. Если nvr-core на software
+Это не гарантия, а планка для проверки гипотез. Если strazh на software
 decode не лучше Frigate — значит, узкое место не в Python, и нужно
 сосредоточиться на декоде/железе, а не на языке.
 

@@ -18,12 +18,12 @@
 
 ## A/B
 
-`NVR_MOTION_SCALAR=1` переключает diff/threshold на скалярный цикл
+`STRAZH_MOTION_SCALAR=1` переключает diff/threshold на скалярный цикл
 (поле `MotionDetector::simd`), остальное без изменений:
 
 ```bash
-docker exec frigate /tmp/nvr-bench --self-test
-docker exec -e NVR_MOTION_SCALAR=1 frigate /tmp/nvr-bench --self-test
+docker exec frigate /tmp/strazh-bench --self-test
+docker exec -e STRAZH_MOTION_SCALAR=1 frigate /tmp/strazh-bench --self-test
 ```
 
 ## Замер (сервер, 120 синтетических кадров 1280×720, load ~25)
@@ -56,5 +56,5 @@ Frigate. Абсолютные значения на этом хосте высо
 
 ## Ссылки
 
-- `crates/nvr-motion/src/lib.rs`.
+- `crates/strazh-motion/src/lib.rs`.
 - `docs/08-benchmarks.md`, `docs/10-server-baseline.md`.

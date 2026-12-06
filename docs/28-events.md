@@ -1,6 +1,6 @@
 # 28. События (M5.3)
 
-`nvr-events` — жизненный цикл событий: start / update / end.
+`strazh-events` — жизненный цикл событий: start / update / end.
 
 ## Состояния
 
@@ -86,6 +86,6 @@ for change in changes {
 
 ## Ссылки
 
-- `crates/nvr-events/src/event.rs`.
+- `crates/strazh-events/src/event.rs`.
 - `docs/26-tracker.md`, `docs/27-zones.md`.
 - Frigate: `frigate/track/object_processing.py` (event lifecycle).

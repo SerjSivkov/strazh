@@ -1,0 +1,2158 @@
+//! `strazh` — the NVR binary.
+//!
+//! M2 scope: config-driven capture + motion + optional segment recording with
+//! a per-camera supervisor. Object detection, tracking and the API come later.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand, ValueEnum};
+use strazh_api::{ApiState, EventBus, Stats};
+use strazh_capture::{CaptureConfig, CaptureMode, FfmpegSource, HwAccel, RecordOutput};
+use strazh_core::{CameraConfig, NvrConfig, Rect};
+#[cfg(feature = "openvino")]
+use strazh_detect::OpenVinoDetector;
+#[cfg(feature = "ort-dynamic")]
+use strazh_detect::OrtDetector;
+#[cfg(unix)]
+use strazh_detect::SidecarDetector;
+use strazh_detect::{
+    crop_yuv_to_rgb, detection_to_rect, get_cluster_candidates, get_cluster_region,
+    get_min_region_size, is_object_filtered, prepare_tensor, reduce_detections, DType, Detector,
+    InputSpec, Layout, ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat,
+    ScoredDetection,
+};
+use strazh_events::{
+    event_json, kind_str, save_snapshot, EventChangeKind, EventConfig, EventManager, MqttPublisher,
+    SnapshotConfig,
+};
+#[cfg(feature = "ort-dynamic")]
+use strazh_face::{
+    align_face, distance, init_environment, load_rgb, recognize_faces, save_rgb, sync_from_dir,
+    EmbeddingSpec, FaceConfig, FaceDetector, FaceEmbedder, FaceLibrary, OnnxEmbedder,
+    RecognizedFace, YuNetDetector,
+};
+use strazh_motion::{DebugDump, MotionDetector};
+use strazh_record::{
+    export_clip, load_segments, PreviewConfig, PreviewWriter, RecordDb, RecordManager,
+    RetentionConfig,
+};
+use strazh_track::{TrackConfig, Tracker, ZoneTracker};
+
+static STOP: AtomicBool = AtomicBool::new(false);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum DetectorArg {
+    None,
+    Onnx,
+    Ort,
+    Openvino,
+    Sidecar,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
+enum FaceEmbeddingArg {
+    #[default]
+    Facenet,
+    Arcface,
+}
+
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(not(feature = "ort-dynamic"), allow(dead_code))]
+struct FaceOptions {
+    faces_dir: Option<PathBuf>,
+    model: Option<PathBuf>,
+    embedding: Option<PathBuf>,
+    lib: Option<PathBuf>,
+    kind: FaceEmbeddingArg,
+}
+
+impl FaceOptions {
+    fn requested(&self) -> bool {
+        self.faces_dir.is_some() || self.model.is_some() || self.embedding.is_some()
+    }
+}
+
+#[cfg(feature = "ort-dynamic")]
+struct FaceShared {
+    detector: Mutex<Box<dyn FaceDetector>>,
+    embedder: Mutex<Box<dyn FaceEmbedder>>,
+    library: Mutex<FaceLibrary>,
+    config: FaceConfig,
+}
+
+#[cfg(feature = "ort-dynamic")]
+fn build_face_runtime(
+    options: &FaceOptions,
+    config: &NvrConfig,
+) -> Result<Option<Arc<FaceShared>>> {
+    if !config.face_recognition.enabled {
+        return Ok(None);
+    }
+
+    let (Some(dir), Some(model), Some(embedding), Some(lib)) = (
+        &options.faces_dir,
+        &options.model,
+        &options.embedding,
+        &options.lib,
+    ) else {
+        if options.requested() {
+            anyhow::bail!(
+                "face recognition requires --faces-dir, --face-model, --face-embedding \
+                 and --face-lib/--onnx-lib"
+            );
+        }
+        return Ok(None);
+    };
+
+    let face_config = FaceConfig {
+        detection_threshold: config.face_recognition.detection_threshold,
+        min_area: config.face_recognition.min_area,
+        recognition_threshold: config.face_recognition.recognition_threshold,
+        unknown_score: config.face_recognition.unknown_score,
+        min_faces: config.face_recognition.min_faces as usize,
+        blur_confidence_filter: config.face_recognition.blur_confidence_filter,
+    };
+
+    let environment = init_environment(lib)?;
+    let mut detector = YuNetDetector::new(
+        &environment,
+        model,
+        face_config.detection_threshold,
+        face_config.min_area,
+    )?;
+    let spec = match options.kind {
+        FaceEmbeddingArg::Facenet => EmbeddingSpec::facenet(),
+        FaceEmbeddingArg::Arcface => EmbeddingSpec::arcface(),
+    };
+    let mut embedder = OnnxEmbedder::new(&environment, embedding, spec)?;
+
+    let library = FaceLibrary::open(dir.join("faces.db"))?;
+    let stats = sync_from_dir(&library, dir, &mut detector, &mut embedder, &face_config)?;
+    tracing::info!(
+        faces_dir = %dir.display(),
+        added = stats.added,
+        skipped = stats.skipped,
+        failed = stats.failed,
+        removed = stats.removed,
+        "face library synced"
+    );
+
+    Ok(Some(Arc::new(FaceShared {
+        detector: Mutex::new(Box::new(detector)),
+        embedder: Mutex::new(Box::new(embedder)),
+        library: Mutex::new(library),
+        config: face_config,
+    })))
+}
+
+#[cfg(feature = "ort-dynamic")]
+struct FaceJob {
+    event_id: String,
+    rgb: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+#[cfg(feature = "ort-dynamic")]
+type FaceResult = (String, String);
+
+/// Spawn a dedicated recognition thread; the camera loop only queues crops
+/// and polls results, so slow inference never stalls capture.
+#[cfg(feature = "ort-dynamic")]
+fn start_face_worker(
+    face: Arc<FaceShared>,
+) -> (
+    std::sync::mpsc::SyncSender<FaceJob>,
+    std::sync::mpsc::Receiver<FaceResult>,
+) {
+    let (job_tx, job_rx) = std::sync::mpsc::sync_channel::<FaceJob>(4);
+    let (result_tx, result_rx) = std::sync::mpsc::channel::<FaceResult>();
+
+    std::thread::spawn(move || {
+        while let Ok(job) = job_rx.recv() {
+            if let Some(name) = recognize_job(&face, &job) {
+                if result_tx.send((job.event_id, name)).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+
+    (job_tx, result_rx)
+}
+
+#[cfg(feature = "ort-dynamic")]
+fn recognize_job(face: &FaceShared, job: &FaceJob) -> Option<String> {
+    let mut detector = face
+        .detector
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    let mut embedder = face
+        .embedder
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+
+    let faces = recognize_faces(
+        &mut **detector,
+        &mut **embedder,
+        &job.rgb,
+        job.width,
+        job.height,
+        &face.config,
+    )
+    .ok()?;
+
+    if faces.is_empty() {
+        return None;
+    }
+
+    let library = face
+        .library
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for detected in &faces {
+        if let Ok(Some(matched)) =
+            library.classify(&detected.embedding, face.config.recognition_threshold)
+        {
+            *counts.entry(matched.name).or_default() += 1;
+        }
+    }
+
+    let (name, count) = counts.into_iter().max_by_key(|(_, count)| *count)?;
+    if count < face.config.min_faces {
+        return None;
+    }
+
+    Some(name)
+}
+
+#[cfg(feature = "ort-dynamic")]
+fn queue_face_job(
+    sender: &std::sync::mpsc::SyncSender<FaceJob>,
+    frame: &strazh_core::Frame,
+    rect: Rect,
+    event_id: &str,
+) {
+    let margin = (rect.w.max(rect.h) as f32 * 0.1) as u32;
+    let region = rect.expand(margin, frame.width, frame.height);
+
+    let Ok((rgb, width, height)) = crop_yuv_to_rgb(frame, region) else {
+        return;
+    };
+
+    // Best effort: drop the job when the worker is busy with previous events.
+    let _ = sender.try_send(FaceJob {
+        event_id: event_id.to_string(),
+        rgb,
+        width: width as u32,
+        height: height as u32,
+    });
+}
+
+#[cfg(feature = "ort-dynamic")]
+fn apply_face_results(
+    receiver: &std::sync::mpsc::Receiver<FaceResult>,
+    event_manager: &mut EventManager,
+    event_db: &Option<RecordDb>,
+    events: &EventBus,
+) {
+    while let Ok((event_id, name)) = receiver.try_recv() {
+        if !event_manager.set_sub_label(&event_id, Some(name.clone())) {
+            continue;
+        }
+
+        tracing::info!(event_id, sub_label = %name, "face recognized");
+
+        if let Some(event) = event_manager.event(&event_id).cloned() {
+            if let Some(db) = event_db {
+                if let Err(error) = db.upsert_event(&event_row(&event)) {
+                    tracing::warn!(event_id, error = %error, "failed to persist sub-label");
+                }
+            }
+
+            events.publish(
+                serde_json::json!({
+                    "type": "event",
+                    "kind": "update",
+                    "event": event_json(&event),
+                })
+                .to_string(),
+            );
+        }
+    }
+}
+
+#[derive(Parser, Debug)]
+#[command(name = "strazh", version, about = "Rust NVR core (Frigate-compatible)")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand, Debug)]
+#[allow(clippy::large_enum_variant)]
+enum Command {
+    /// Parse a config and print the effective per-camera plan.
+    Validate {
+        /// Path to a Frigate-compatible YAML config.
+        #[arg(long, short)]
+        config: String,
+    },
+
+    /// Run capture + motion (+ optional recording) until stopped.
+    Run {
+        /// Path to a Frigate-compatible YAML config.
+        #[arg(long, short)]
+        config: String,
+
+        /// Run duration in seconds; 0 means until Ctrl-C.
+        #[arg(long, default_value_t = 0)]
+        duration: u64,
+
+        /// FFmpeg binary.
+        #[arg(long, default_value = "ffmpeg")]
+        ffmpeg: String,
+
+        /// Hardware decode: auto, none, vaapi, qsv, cuda, videotoolbox.
+        #[arg(long, default_value = "auto")]
+        hwaccel: String,
+
+        /// VAAPI render node (default /dev/dri/renderD128).
+        #[arg(long)]
+        hwaccel_device: Option<String>,
+
+        /// Directory for segment recording. Omit to disable recording.
+        #[arg(long)]
+        record_dir: Option<String>,
+
+        /// Frigate-style recordings directory
+        /// (`recordings/YYYY-MM-DD/HH/<cam>/<ts>.mp4`). Requires `--record-dir`.
+        #[arg(long)]
+        recordings_dir: Option<String>,
+
+        /// SQLite index path (default: `<recordings_dir>/../frigate.db`).
+        #[arg(long)]
+        db_path: Option<String>,
+
+        /// Delete recordings older than this many days.
+        #[arg(long, default_value_t = 3)]
+        retain_days: u32,
+
+        /// Directory for event JPEG snapshots. Omit to disable snapshots.
+        #[arg(long)]
+        snapshot_dir: Option<String>,
+
+        /// Directory for preview frames (JPEG, 1 fps). Omit to disable.
+        #[arg(long)]
+        preview_dir: Option<String>,
+
+        /// Preview frames per second.
+        #[arg(long, default_value_t = 1.0)]
+        preview_fps: f32,
+
+        /// Dump motion frames/boxes (PGM + JSON) for debugging.
+        #[arg(long)]
+        debug_dir: Option<String>,
+
+        /// Dump every N frames; 0 means only frames with motion/calibration.
+        #[arg(long, default_value_t = 0)]
+        debug_every: u64,
+
+        /// Maximum dumps per camera; 0 means unlimited.
+        #[arg(long, default_value_t = 200)]
+        debug_max: u64,
+
+        /// Cache directory for generated HLS playlists (default: temp dir).
+        #[arg(long)]
+        vod_dir: Option<String>,
+
+        /// Face training images and faces.db. Enables face recognition.
+        #[arg(long)]
+        faces_dir: Option<String>,
+
+        /// YuNet face detector ONNX model.
+        #[arg(long)]
+        face_model: Option<String>,
+
+        /// Face embedding ONNX model (FaceNet or ArcFace).
+        #[arg(long)]
+        face_embedding: Option<String>,
+
+        /// Embedding model kind.
+        #[arg(long, value_enum, default_value_t = FaceEmbeddingArg::Facenet)]
+        face_embedding_kind: FaceEmbeddingArg,
+
+        /// Shared ONNX Runtime for face models (defaults to --onnx-lib).
+        #[arg(long)]
+        face_lib: Option<String>,
+
+        /// Only these cameras (repeatable). Empty means all enabled cameras.
+        #[arg(long = "camera")]
+        cameras: Vec<String>,
+
+        /// Stats log interval in seconds.
+        #[arg(long, default_value_t = 5)]
+        stats_interval: u64,
+
+        /// Restart a camera when no frame arrives for this many seconds.
+        #[arg(long, default_value_t = 20)]
+        stall_timeout: u64,
+
+        /// Detection backend.
+        #[arg(long, value_enum, default_value_t = DetectorArg::None)]
+        detector: DetectorArg,
+
+        /// ONNX model path (required with `--detector onnx` or `ort`),
+        /// or OpenVINO IR `.xml` with `--detector openvino`.
+        #[arg(long)]
+        model: Option<String>,
+
+        /// OpenVINO IR `.bin` weights (required with `--detector openvino`).
+        #[arg(long)]
+        model_bin: Option<String>,
+
+        /// Shared ONNX Runtime library for `--detector ort`
+        /// (e.g. `sherpa_onnx/lib/libonnxruntime.so`).
+        #[arg(long)]
+        onnx_lib: Option<String>,
+
+        /// Unix socket of the detector sidecar (Coral/Hailo/DeepX).
+        #[arg(long)]
+        sidecar_socket: Option<String>,
+
+        /// OpenVINO device (`CPU`, `GPU`, `NPU`).
+        #[arg(long, default_value = "CPU")]
+        openvino_device: String,
+
+        /// Detector confidence threshold.
+        #[arg(long, default_value_t = 0.25)]
+        confidence: f32,
+
+        /// Maximum detector regions per frame.
+        #[arg(long, default_value_t = 4)]
+        max_regions: usize,
+
+        /// Serve the HTTP API while running (e.g. `127.0.0.1:5000`).
+        #[arg(long)]
+        api_addr: Option<String>,
+    },
+
+    /// Serve only the HTTP API (version, config, stats).
+    Serve {
+        /// Path to a Frigate-compatible YAML config.
+        #[arg(long, short)]
+        config: String,
+
+        /// Listen address.
+        #[arg(long, default_value = "0.0.0.0:5000")]
+        addr: String,
+
+        /// SQLite recordings index.
+        #[arg(long)]
+        db_path: Option<String>,
+
+        /// Preview frames directory.
+        #[arg(long)]
+        preview_dir: Option<String>,
+
+        /// Event snapshots directory.
+        #[arg(long)]
+        snapshot_dir: Option<String>,
+
+        /// Cache directory for generated HLS playlists (default: temp dir).
+        #[arg(long)]
+        vod_dir: Option<String>,
+
+        /// Face training images and faces.db.
+        #[arg(long)]
+        faces_dir: Option<String>,
+
+        /// FFmpeg binary for frame extraction.
+        #[arg(long, default_value = "ffmpeg")]
+        ffmpeg: String,
+    },
+
+    /// Export a time range from indexed recordings into one MP4.
+    Clip {
+        /// SQLite index path (`frigate.db`).
+        #[arg(long)]
+        db: String,
+
+        /// Camera name as stored in the index.
+        #[arg(long)]
+        camera: String,
+
+        /// Range start, Unix seconds.
+        #[arg(long)]
+        start: f64,
+
+        /// Range end, Unix seconds.
+        #[arg(long)]
+        end: f64,
+
+        /// Output MP4 path.
+        #[arg(long)]
+        output: String,
+
+        /// Stream type to use (`main` or `sub`).
+        #[arg(long, default_value = "main")]
+        stream: String,
+
+        /// FFmpeg binary.
+        #[arg(long, default_value = "ffmpeg")]
+        ffmpeg: String,
+
+        /// Directory for the temporary concat list (default: output parent).
+        #[arg(long)]
+        work_dir: Option<String>,
+    },
+
+    /// Benchmark face detection and embeddings on an image.
+    Face {
+        /// Image file (JPEG/PNG/WebP).
+        #[arg(long)]
+        image: String,
+
+        /// YuNet detector ONNX model.
+        #[arg(long)]
+        model: String,
+
+        /// Embedding ONNX model (FaceNet or ArcFace).
+        #[arg(long)]
+        embedding: String,
+
+        /// Embedding model kind.
+        #[arg(long, value_enum, default_value_t = FaceEmbeddingArg::Arcface)]
+        embedding_kind: FaceEmbeddingArg,
+
+        /// Shared ONNX Runtime library.
+        #[arg(long)]
+        lib: String,
+
+        /// Timed runs (after one warm-up).
+        #[arg(long, default_value_t = 3)]
+        repeat: u32,
+
+        /// Second image; prints embedding distance between the largest faces.
+        #[arg(long)]
+        compare: Option<String>,
+
+        /// Save the aligned crop of the first face (PNG/JPEG).
+        #[arg(long)]
+        save_aligned: Option<String>,
+
+        /// Aligned crop size; 0 uses the embedder input size.
+        #[arg(long, default_value_t = 0)]
+        aligned_size: u32,
+    },
+}
+
+fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_target(false)
+        .init();
+
+    let cli = Cli::parse();
+
+    match cli.command {
+        Command::Validate { config } => validate(&config),
+        Command::Run {
+            config,
+            duration,
+            ffmpeg,
+            hwaccel,
+            hwaccel_device,
+            record_dir,
+            recordings_dir,
+            db_path,
+            retain_days,
+            snapshot_dir,
+            preview_dir,
+            preview_fps,
+            debug_dir,
+            debug_every,
+            debug_max,
+            vod_dir,
+            faces_dir,
+            face_model,
+            face_embedding,
+            face_embedding_kind,
+            face_lib,
+            cameras,
+            stats_interval,
+            stall_timeout,
+            detector,
+            model,
+            model_bin,
+            onnx_lib,
+            sidecar_socket,
+            openvino_device,
+            confidence,
+            max_regions,
+            api_addr,
+        } => {
+            let face_options = FaceOptions {
+                faces_dir: faces_dir.map(PathBuf::from),
+                model: face_model.map(PathBuf::from),
+                embedding: face_embedding.map(PathBuf::from),
+                lib: face_lib.or_else(|| onnx_lib.clone()).map(PathBuf::from),
+                kind: face_embedding_kind,
+            };
+
+            let detector = match detector {
+                DetectorArg::None => DetectorOptions::None,
+                DetectorArg::Onnx => DetectorOptions::Onnx {
+                    model: PathBuf::from(
+                        model.context("--model is required with --detector onnx")?,
+                    ),
+                    confidence,
+                    max_regions,
+                },
+                DetectorArg::Ort => DetectorOptions::Ort {
+                    model: PathBuf::from(model.context("--model is required with --detector ort")?),
+                    lib: PathBuf::from(
+                        onnx_lib.context("--onnx-lib is required with --detector ort")?,
+                    ),
+                    confidence,
+                    max_regions,
+                },
+                DetectorArg::Openvino => DetectorOptions::OpenVino {
+                    model: PathBuf::from(
+                        model.context("--model is required with --detector openvino")?,
+                    ),
+                    model_bin: PathBuf::from(
+                        model_bin.context("--model-bin is required with --detector openvino")?,
+                    ),
+                    device: openvino_device,
+                    confidence,
+                    max_regions,
+                },
+                DetectorArg::Sidecar => DetectorOptions::Sidecar {
+                    socket: PathBuf::from(
+                        sidecar_socket
+                            .context("--sidecar-socket is required with --detector sidecar")?,
+                    ),
+                    confidence,
+                    max_regions,
+                },
+            };
+
+            run(
+                &config,
+                duration,
+                RunOptions {
+                    ffmpeg,
+                    hwaccel,
+                    hwaccel_device,
+                    record_dir,
+                    recordings_dir: recordings_dir.map(PathBuf::from),
+                    db_path: db_path.map(PathBuf::from),
+                    retain_days,
+                    snapshot_dir: snapshot_dir.map(PathBuf::from),
+                    preview_dir: preview_dir.map(PathBuf::from),
+                    preview_fps,
+                    debug_dir: debug_dir.map(PathBuf::from),
+                    debug_every,
+                    debug_max,
+                    vod_dir: vod_dir.map(PathBuf::from),
+                    api_addr,
+                    stats: Arc::new(Stats::new()),
+                    events: EventBus::default(),
+                    face: face_options,
+                    #[cfg(feature = "ort-dynamic")]
+                    face_runtime: None,
+                    stats_interval: Duration::from_secs(stats_interval.max(1)),
+                    stall_timeout: Duration::from_secs(stall_timeout.max(1)),
+                    detector,
+                },
+                cameras,
+            )
+        }
+        Command::Serve {
+            config,
+            addr,
+            db_path,
+            preview_dir,
+            snapshot_dir,
+            vod_dir,
+            faces_dir,
+            ffmpeg,
+        } => serve_api(
+            &config,
+            &addr,
+            db_path,
+            preview_dir,
+            snapshot_dir,
+            vod_dir,
+            faces_dir,
+            ffmpeg,
+        ),
+        Command::Clip {
+            db,
+            camera,
+            start,
+            end,
+            output,
+            stream,
+            ffmpeg,
+            work_dir,
+        } => export_clip_command(
+            &db, &camera, start, end, &output, &stream, &ffmpeg, work_dir,
+        ),
+        Command::Face {
+            image,
+            model,
+            embedding,
+            embedding_kind,
+            lib,
+            repeat,
+            compare,
+            save_aligned,
+            aligned_size,
+        } => {
+            #[cfg(feature = "ort-dynamic")]
+            {
+                face_command(
+                    &image,
+                    &model,
+                    &embedding,
+                    embedding_kind,
+                    &lib,
+                    repeat,
+                    compare,
+                    save_aligned,
+                    aligned_size,
+                )
+            }
+
+            #[cfg(not(feature = "ort-dynamic"))]
+            {
+                let _ = (
+                    image,
+                    model,
+                    embedding,
+                    embedding_kind,
+                    lib,
+                    repeat,
+                    compare,
+                    save_aligned,
+                    aligned_size,
+                );
+                anyhow::bail!("face benchmarking requires a build with --features ort-dynamic")
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_clip_command(
+    db_path: &str,
+    camera: &str,
+    start: f64,
+    end: f64,
+    output: &str,
+    stream: &str,
+    ffmpeg: &str,
+    work_dir: Option<String>,
+) -> Result<()> {
+    let db = RecordDb::open(db_path).context("open recordings index")?;
+    let segments = load_segments(&db, camera, start, end, Some(stream))?;
+
+    if segments.is_empty() {
+        anyhow::bail!("no {stream} recordings for {camera} in [{start}, {end}]");
+    }
+
+    let output = PathBuf::from(output);
+    let work_dir = work_dir.map(PathBuf::from).unwrap_or_else(|| {
+        output
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    });
+
+    export_clip(
+        std::path::Path::new(ffmpeg),
+        &segments,
+        start,
+        end,
+        &output,
+        &work_dir,
+    )?;
+
+    println!(
+        "wrote {} from {} segment(s)",
+        output.display(),
+        segments.len()
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn serve_api(
+    config_path: &str,
+    addr: &str,
+    db_path: Option<String>,
+    preview_dir: Option<String>,
+    snapshot_dir: Option<String>,
+    vod_dir: Option<String>,
+    faces_dir: Option<String>,
+    ffmpeg: String,
+) -> Result<()> {
+    let yaml = std::fs::read_to_string(config_path)
+        .with_context(|| format!("failed to read config {config_path}"))?;
+    let config = NvrConfig::from_yaml_str(&yaml)?;
+
+    let mut state = ApiState::new(config, yaml);
+    state.db_path = db_path.map(PathBuf::from);
+    state.preview_dir = preview_dir.map(PathBuf::from);
+    state.snapshot_dir = snapshot_dir.map(PathBuf::from);
+    state.vod_dir = vod_dir.map(PathBuf::from);
+    state.face_db_path = faces_dir.map(|dir| PathBuf::from(dir).join("faces.db"));
+    state.ffmpeg = PathBuf::from(ffmpeg);
+
+    let addr: SocketAddr = addr
+        .parse()
+        .with_context(|| format!("invalid listen address {addr}"))?;
+
+    strazh_api::serve_blocking(state, addr)?;
+    Ok(())
+}
+
+fn validate(path: &str) -> Result<()> {
+    let config = NvrConfig::load(path).with_context(|| format!("failed to load config {path}"))?;
+
+    println!("config:    {path}");
+    println!("cameras:   {}", config.cameras.len());
+    println!("birdseye:  enabled={}", config.birdseye.enabled);
+    println!("mqtt:      enabled={}", config.mqtt.enabled);
+    println!("auth:      enabled={}", config.auth.enabled);
+    println!("objects:   {:?}", config.objects.track);
+    println!();
+    println!(
+        "{:<24} {:>6} {:>4} {:>9} {:<18} {:<9} input",
+        "camera", "detect", "fps", "size", "record", "capture"
+    );
+
+    for camera in config.cameras.values() {
+        let capture = if camera.detect.enabled {
+            "full"
+        } else {
+            "keyframe"
+        };
+
+        let record = if camera.record.enabled {
+            &camera.record
+        } else {
+            &config.record
+        };
+
+        let record_summary = if record.has_recordings() {
+            format!(
+                "all:{}d motion:{}d",
+                record.continuous_days(),
+                record.motion_days()
+            )
+        } else {
+            "off".to_string()
+        };
+
+        println!(
+            "{:<24} {:>6} {:>4} {:>4}x{:<4} {:<18} {:<9} {}",
+            camera.name,
+            if camera.detect.enabled { "on" } else { "off" },
+            camera.detect.fps,
+            camera.detect.width,
+            camera.detect.height,
+            record_summary,
+            capture,
+            camera.input_path().unwrap_or("<none>"),
+        );
+    }
+
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
+enum DetectorOptions {
+    None,
+    Onnx {
+        model: PathBuf,
+        confidence: f32,
+        max_regions: usize,
+    },
+    Ort {
+        model: PathBuf,
+        lib: PathBuf,
+        confidence: f32,
+        max_regions: usize,
+    },
+    OpenVino {
+        model: PathBuf,
+        model_bin: PathBuf,
+        device: String,
+        confidence: f32,
+        max_regions: usize,
+    },
+    Sidecar {
+        socket: PathBuf,
+        confidence: f32,
+        max_regions: usize,
+    },
+}
+
+#[derive(Clone)]
+struct RunOptions {
+    ffmpeg: String,
+    hwaccel: String,
+    hwaccel_device: Option<String>,
+    record_dir: Option<String>,
+    recordings_dir: Option<PathBuf>,
+    db_path: Option<PathBuf>,
+    retain_days: u32,
+    snapshot_dir: Option<PathBuf>,
+    preview_dir: Option<PathBuf>,
+    preview_fps: f32,
+    debug_dir: Option<PathBuf>,
+    debug_every: u64,
+    debug_max: u64,
+    vod_dir: Option<PathBuf>,
+    api_addr: Option<String>,
+    stats: Arc<Stats>,
+    events: EventBus,
+    face: FaceOptions,
+    #[cfg(feature = "ort-dynamic")]
+    face_runtime: Option<Arc<FaceShared>>,
+    stats_interval: Duration,
+    stall_timeout: Duration,
+    detector: DetectorOptions,
+}
+
+struct DetectorShared {
+    detector: Mutex<Box<dyn Detector>>,
+    spec: InputSpec,
+    labels: Vec<String>,
+    min_region: u32,
+    max_regions: usize,
+    nms: NmsConfig,
+}
+
+fn coco_labels() -> Vec<String> {
+    // YOLOv8n is COCO-trained: class 0 is person. Other classes are kept as
+    // placeholders; the camera's `objects.track` filter drops them.
+    let mut labels = vec!["person".to_string()];
+    for index in 1..80 {
+        labels.push(format!("class_{index}"));
+    }
+    labels
+}
+
+#[cfg(feature = "openvino")]
+fn coco91_labels() -> Vec<String> {
+    // OpenVINO SSDLite uses the 91-class COCO labelmap: 0 = background,
+    // 1 = person. Other classes are placeholders.
+    let mut labels = vec!["background".to_string(), "person".to_string()];
+    for index in 2..91 {
+        labels.push(format!("class_{index}"));
+    }
+    labels
+}
+
+fn shared_detector(
+    detector: Box<dyn Detector>,
+    spec: InputSpec,
+    labels: Vec<String>,
+    max_regions: usize,
+) -> Arc<DetectorShared> {
+    Arc::new(DetectorShared {
+        detector: Mutex::new(detector),
+        spec,
+        labels,
+        min_region: get_min_region_size(spec.width, spec.height),
+        max_regions,
+        nms: NmsConfig::default(),
+    })
+}
+
+fn event_row(event: &strazh_events::Event) -> strazh_record::EventRow {
+    strazh_record::EventRow {
+        id: event.id.clone(),
+        camera: event.camera.clone(),
+        label: event.label.clone(),
+        sub_label: event.sub_label.clone(),
+        start_time: event.start_time,
+        end_time: event.end_time,
+        false_positive: event.false_positive,
+        zones: event.zones.clone(),
+        entered_zones: event.entered_zones.clone(),
+        has_clip: event.has_clip,
+        has_snapshot: event.has_snapshot,
+        snapshot_path: event.snapshot_path.clone(),
+        data: serde_json::json!({
+            "box": event.data.box_norm,
+            "region": event.data.region_norm,
+            "score": event.data.score,
+            "top_score": event.data.top_score,
+        }),
+    }
+}
+
+#[cfg(feature = "ort-dynamic")]
+fn print_faces(faces: &[RecognizedFace]) {
+    println!("faces:     {}", faces.len());
+
+    for (index, face) in faces.iter().enumerate() {
+        println!(
+            "  [{index}] box=({},{},{},{}) score={:.3} embedding={}",
+            face.detection.rect.x,
+            face.detection.rect.y,
+            face.detection.rect.w,
+            face.detection.rect.h,
+            face.detection.score,
+            face.embedding.len()
+        );
+    }
+}
+
+#[cfg(feature = "ort-dynamic")]
+#[allow(clippy::too_many_arguments)]
+fn face_command(
+    image_path: &str,
+    model: &str,
+    embedding_model: &str,
+    kind: FaceEmbeddingArg,
+    lib: &str,
+    repeat: u32,
+    compare: Option<String>,
+    save_aligned: Option<String>,
+    aligned_size: u32,
+) -> Result<()> {
+    let config = FaceConfig {
+        detection_threshold: 0.7,
+        min_area: 100,
+        ..FaceConfig::default()
+    };
+
+    let environment = init_environment(lib)?;
+    let mut detector = YuNetDetector::new(
+        &environment,
+        model,
+        config.detection_threshold,
+        config.min_area,
+    )?;
+    let spec = match kind {
+        FaceEmbeddingArg::Facenet => EmbeddingSpec::facenet(),
+        FaceEmbeddingArg::Arcface => EmbeddingSpec::arcface(),
+    };
+    let mut embedder = OnnxEmbedder::new(&environment, embedding_model, spec)?;
+
+    let (rgb, width, height) = load_rgb(image_path)?;
+    println!("image:     {image_path} ({width}x{height})");
+
+    let faces = recognize_faces(&mut detector, &mut embedder, &rgb, width, height, &config)?;
+    print_faces(&faces);
+
+    if let Some(path) = save_aligned {
+        if let Some(face) = faces.first() {
+            let size = if aligned_size > 0 {
+                aligned_size
+            } else {
+                embedder.input_size()
+            };
+            let aligned = align_face(&rgb, width, height, &face.detection.landmarks, size)?;
+            save_rgb(&path, &aligned, size, size)?;
+            println!("aligned:   {path} ({size}x{size})");
+        }
+    }
+
+    let repeat = repeat.max(1);
+    let (cpu_user_start, cpu_sys_start) = cpu_times_self();
+    let started = Instant::now();
+
+    for _ in 0..repeat {
+        recognize_faces(&mut detector, &mut embedder, &rgb, width, height, &config)?;
+    }
+
+    let elapsed = started.elapsed().as_secs_f64();
+    let (cpu_user_end, cpu_sys_end) = cpu_times_self();
+
+    println!("runs:      {repeat}");
+    println!(
+        "avg:       {:.2} ms ({:.1} fps)",
+        elapsed / repeat as f64 * 1000.0,
+        repeat as f64 / elapsed
+    );
+    println!(
+        "cpu:       user {:.3}s sys {:.3}s",
+        cpu_user_end - cpu_user_start,
+        cpu_sys_end - cpu_sys_start
+    );
+
+    if let Some(compare_path) = compare {
+        let (other_rgb, other_width, other_height) = load_rgb(&compare_path)?;
+        let other = recognize_faces(
+            &mut detector,
+            &mut embedder,
+            &other_rgb,
+            other_width,
+            other_height,
+            &config,
+        )?;
+
+        match (faces.first(), other.first()) {
+            (Some(left), Some(right)) => {
+                let distance = distance(&left.embedding, &right.embedding);
+                println!(
+                    "compare:   {compare_path} distance={distance:.4} match={}",
+                    distance <= config.recognition_threshold
+                );
+            }
+            _ => println!("compare:   no face found in one of the images"),
+        }
+    }
+
+    Ok(())
+}
+
+fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>) -> Result<()> {
+    let mut options = options;
+    let config = Arc::new(
+        NvrConfig::load(config_path)
+            .with_context(|| format!("failed to load config {config_path}"))?,
+    );
+
+    #[cfg(feature = "ort-dynamic")]
+    {
+        options.face_runtime = build_face_runtime(&options.face, config.as_ref())?;
+    }
+
+    #[cfg(not(feature = "ort-dynamic"))]
+    {
+        if options.face.requested() {
+            anyhow::bail!("face recognition requires a build with --features ort-dynamic");
+        }
+    }
+
+    if let Some(addr) = &options.api_addr {
+        let yaml = std::fs::read_to_string(config_path).unwrap_or_default();
+        let mut state = ApiState::new((*config).clone(), yaml);
+        state.stats = Arc::clone(&options.stats);
+        state.events = options.events.clone();
+        state.db_path = options.db_path.clone();
+        state.preview_dir = options.preview_dir.clone();
+        state.snapshot_dir = options.snapshot_dir.clone();
+        state.vod_dir = options.vod_dir.clone();
+        state.face_db_path = options
+            .face
+            .faces_dir
+            .as_ref()
+            .map(|dir| dir.join("faces.db"));
+        state.ffmpeg = PathBuf::from(&options.ffmpeg);
+
+        let addr: SocketAddr = addr
+            .parse()
+            .with_context(|| format!("invalid --api-addr {addr}"))?;
+
+        std::thread::spawn(move || {
+            if let Err(error) = strazh_api::serve_blocking(state, addr) {
+                tracing::error!(error = %error, "api server stopped");
+            }
+        });
+    }
+
+    // One index for both recording segments and events.
+    if options.db_path.is_none() {
+        if let Some(recordings_dir) = &options.recordings_dir {
+            options.db_path = Some(
+                recordings_dir
+                    .parent()
+                    .unwrap_or(recordings_dir)
+                    .join("frigate.db"),
+            );
+        }
+    }
+
+    let detector = match &options.detector {
+        DetectorOptions::None => None,
+        DetectorOptions::Onnx {
+            model,
+            confidence,
+            max_regions,
+        } => {
+            let spec = InputSpec {
+                width: 640,
+                height: 640,
+                layout: Layout::Nchw,
+                pixel_format: ModelPixelFormat::Rgb,
+                dtype: DType::F32Normalized,
+            };
+            let labels = coco_labels();
+            let onnx = OnnxDetector::new(
+                model,
+                spec,
+                labels.clone(),
+                *confidence,
+                OutputFormat::Yolo { class_count: 80 },
+            )
+            .with_context(|| format!("failed to load ONNX model {}", model.display()))?;
+
+            tracing::info!(
+                model = %model.display(),
+                confidence,
+                max_regions,
+                "ONNX detector loaded (tract)"
+            );
+
+            Some(shared_detector(Box::new(onnx), spec, labels, *max_regions))
+        }
+        DetectorOptions::Ort {
+            model,
+            lib,
+            confidence,
+            max_regions,
+        } => {
+            #[cfg(feature = "ort-dynamic")]
+            {
+                let spec = InputSpec {
+                    width: 640,
+                    height: 640,
+                    layout: Layout::Nchw,
+                    pixel_format: ModelPixelFormat::Rgb,
+                    dtype: DType::F32Normalized,
+                };
+                let labels = coco_labels();
+                let ort = OrtDetector::new(
+                    model,
+                    lib,
+                    spec,
+                    labels.clone(),
+                    *confidence,
+                    OutputFormat::Yolo { class_count: 80 },
+                )
+                .with_context(|| {
+                    format!(
+                        "failed to load ONNX Runtime {} / model {}",
+                        lib.display(),
+                        model.display()
+                    )
+                })?;
+
+                tracing::info!(
+                    model = %model.display(),
+                    lib = %lib.display(),
+                    confidence,
+                    max_regions,
+                    "ONNX detector loaded (ort load-dynamic)"
+                );
+
+                Some(shared_detector(Box::new(ort), spec, labels, *max_regions))
+            }
+
+            #[cfg(not(feature = "ort-dynamic"))]
+            {
+                let _ = (model, lib, confidence, max_regions);
+                anyhow::bail!(
+                    "strazh was built without the ort-dynamic feature; \
+                     rebuild with `--features ort-dynamic`"
+                );
+            }
+        }
+        DetectorOptions::OpenVino {
+            model,
+            model_bin,
+            device,
+            confidence,
+            max_regions,
+        } => {
+            #[cfg(feature = "openvino")]
+            {
+                let spec = InputSpec {
+                    width: 300,
+                    height: 300,
+                    layout: Layout::Nhwc,
+                    pixel_format: ModelPixelFormat::Bgr,
+                    dtype: DType::U8,
+                };
+                let labels = coco91_labels();
+                let openvino = OpenVinoDetector::new(
+                    model,
+                    model_bin,
+                    device,
+                    spec,
+                    labels.clone(),
+                    *confidence,
+                )
+                .with_context(|| {
+                    format!(
+                        "failed to load OpenVINO model {} ({})",
+                        model.display(),
+                        model_bin.display()
+                    )
+                })?;
+
+                tracing::info!(
+                    model = %model.display(),
+                    device = %device,
+                    confidence,
+                    max_regions,
+                    "OpenVINO detector loaded"
+                );
+
+                Some(shared_detector(
+                    Box::new(openvino),
+                    spec,
+                    labels,
+                    *max_regions,
+                ))
+            }
+
+            #[cfg(not(feature = "openvino"))]
+            {
+                let _ = (model, model_bin, device, confidence, max_regions);
+                anyhow::bail!(
+                    "strazh was built without the openvino feature; \
+                     rebuild with `--features openvino`"
+                );
+            }
+        }
+        DetectorOptions::Sidecar {
+            socket,
+            confidence,
+            max_regions,
+        } => {
+            #[cfg(unix)]
+            {
+                let spec = InputSpec {
+                    width: 640,
+                    height: 640,
+                    layout: Layout::Nhwc,
+                    pixel_format: ModelPixelFormat::Rgb,
+                    dtype: DType::U8,
+                };
+                let labels = coco_labels();
+                let sidecar = SidecarDetector::new(socket.clone(), spec, *confidence);
+
+                tracing::info!(
+                    socket = %socket.display(),
+                    confidence,
+                    max_regions,
+                    "sidecar detector configured"
+                );
+
+                Some(shared_detector(
+                    Box::new(sidecar),
+                    spec,
+                    labels,
+                    *max_regions,
+                ))
+            }
+
+            #[cfg(not(unix))]
+            {
+                let _ = (socket, confidence, max_regions);
+                anyhow::bail!("the sidecar detector is only supported on Unix")
+            }
+        }
+    };
+
+    let mqtt = MqttPublisher::new(&config.mqtt, "strazh").map(Arc::new);
+    if let Some(mqtt) = &mqtt {
+        mqtt.publish_availability(true);
+    }
+
+    if let (Some(cache_dir), Some(recordings_dir)) = (&options.record_dir, &options.recordings_dir)
+    {
+        let cache_dir = PathBuf::from(cache_dir);
+        let recordings_dir = recordings_dir.clone();
+        let db_path = options.db_path.clone().unwrap_or_else(|| {
+            recordings_dir
+                .parent()
+                .unwrap_or(&recordings_dir)
+                .join("frigate.db")
+        });
+        match RecordDb::open(&db_path) {
+            Ok(db) => {
+                let manager =
+                    RecordManager::new(cache_dir, recordings_dir.clone(), 10.0).with_db(db);
+                tracing::info!(
+                    recordings = %recordings_dir.display(),
+                    db = %db_path.display(),
+                    "recording index started"
+                );
+
+                std::thread::spawn(move || {
+                    let retain_days = options.retain_days;
+                    let mut last_cleanup: Option<Instant> = None;
+
+                    while !STOP.load(Ordering::Relaxed) {
+                        if let Err(error) = manager.process() {
+                            tracing::warn!(error = %error, "record manager error");
+                        }
+
+                        let should_cleanup = last_cleanup
+                            .map_or(true, |last| last.elapsed() >= Duration::from_secs(3600));
+
+                        if should_cleanup {
+                            if let Some(result) = manager.cleanup(&RetentionConfig {
+                                days: retain_days,
+                                max_bytes: None,
+                            }) {
+                                match result {
+                                    Ok(stats) => tracing::info!(
+                                        recordings = stats.recordings,
+                                        bytes = stats.bytes,
+                                        "retention cleanup"
+                                    ),
+                                    Err(error) => {
+                                        tracing::warn!(error = %error, "retention cleanup failed")
+                                    }
+                                }
+                            }
+
+                            last_cleanup = Some(Instant::now());
+                        }
+
+                        sleep_interruptible(Duration::from_secs(5));
+                    }
+                });
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "failed to open recordings database");
+            }
+        }
+    }
+
+    install_sigint();
+
+    let wall_start = Instant::now();
+    let cpu_start = cpu_times_self();
+
+    if duration > 0 {
+        let duration = Duration::from_secs(duration);
+        std::thread::spawn(move || {
+            let end = Instant::now() + duration;
+            while Instant::now() < end && !STOP.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            STOP.store(true, Ordering::SeqCst);
+        });
+    }
+
+    let mut handles = Vec::new();
+
+    for camera in config.cameras.values() {
+        if !camera.enabled {
+            continue;
+        }
+        if !only.is_empty() && !only.contains(&camera.name) {
+            continue;
+        }
+
+        let camera = camera.clone();
+        let config = Arc::clone(&config);
+        let options = options.clone();
+        let detector = detector.clone();
+        let mqtt = mqtt.clone();
+        handles.push(std::thread::spawn(move || {
+            run_camera(camera, config, options, detector, mqtt);
+        }));
+    }
+
+    if handles.is_empty() {
+        anyhow::bail!("no cameras selected");
+    }
+
+    tracing::info!(
+        cameras = handles.len(),
+        duration_s = duration,
+        record_dir = ?options.record_dir,
+        "strazh started"
+    );
+
+    for handle in handles {
+        let _ = handle.join();
+    }
+
+    let wall = wall_start.elapsed().as_secs_f64().max(0.001);
+    let (self_user, self_sys) = cpu_times_self();
+    let (child_user, child_sys) = cpu_times_children();
+    let cpu_self = (self_user - cpu_start.0).max(0.0) + (self_sys - cpu_start.1).max(0.0);
+    let cpu_children = child_user + child_sys;
+    let cpu_total = cpu_self + cpu_children;
+
+    tracing::info!(
+        wall_s = wall,
+        cpu_self_s = cpu_self,
+        cpu_children_s = cpu_children,
+        cpu_total_s = cpu_total,
+        cpu_pct_one_core = cpu_total / wall * 100.0,
+        "cpu summary"
+    );
+    if let Some(mqtt) = &mqtt {
+        mqtt.publish_availability(false);
+    }
+
+    tracing::info!("strazh stopped");
+    Ok(())
+}
+
+fn run_camera(
+    camera: CameraConfig,
+    config: Arc<NvrConfig>,
+    options: RunOptions,
+    detector: Option<Arc<DetectorShared>>,
+    mqtt: Option<Arc<MqttPublisher>>,
+) {
+    let mut backoff = 1u64;
+
+    while !STOP.load(Ordering::Relaxed) {
+        let started = Instant::now();
+
+        match run_camera_once(
+            &camera,
+            &config,
+            &options,
+            detector.as_deref(),
+            mqtt.as_deref(),
+        ) {
+            Ok(()) => tracing::info!(camera = %camera.name, "source ended"),
+            Err(err) => tracing::warn!(camera = %camera.name, error = %err, "camera error"),
+        }
+
+        if STOP.load(Ordering::Relaxed) {
+            break;
+        }
+
+        // A long healthy run resets the backoff.
+        if started.elapsed() >= Duration::from_secs(60) {
+            backoff = 1;
+        }
+
+        tracing::warn!(
+            camera = %camera.name,
+            backoff_s = backoff,
+            "restarting capture"
+        );
+        sleep_interruptible(Duration::from_secs(backoff));
+        backoff = (backoff * 2).min(30);
+    }
+}
+
+struct StallWatchdog {
+    done: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl StallWatchdog {
+    fn spawn(pid: u32, start: Instant, timeout: Duration, last_frame: Arc<AtomicU64>) -> Self {
+        let done = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&done);
+
+        let handle = std::thread::spawn(move || {
+            while !flag.load(Ordering::Relaxed) && !STOP.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(500));
+
+                let elapsed_ms = start.elapsed().as_millis() as u64;
+                let last = last_frame.load(Ordering::Relaxed);
+                if elapsed_ms.saturating_sub(last) >= timeout.as_millis() as u64 {
+                    tracing::warn!(
+                        pid,
+                        timeout_s = timeout.as_secs(),
+                        "no frames; terminating ffmpeg"
+                    );
+
+                    #[cfg(unix)]
+                    unsafe {
+                        libc::kill(pid as i32, libc::SIGTERM);
+                    }
+
+                    break;
+                }
+            }
+        });
+
+        Self {
+            done,
+            handle: Some(handle),
+        }
+    }
+}
+
+impl Drop for StallWatchdog {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn run_camera_once(
+    camera: &CameraConfig,
+    config: &NvrConfig,
+    options: &RunOptions,
+    detector: Option<&DetectorShared>,
+    mqtt: Option<&MqttPublisher>,
+) -> Result<()> {
+    let input = camera
+        .input_path()
+        .with_context(|| format!("camera {} has no input", camera.name))?
+        .to_string();
+    let realtime = !input.contains("://");
+
+    let mode = if camera.detect.enabled {
+        CaptureMode::Full
+    } else {
+        CaptureMode::Keyframe
+    };
+
+    let record = if camera.record_enabled(&config.record) {
+        options.record_dir.as_ref().map(|directory| RecordOutput {
+            directory: directory.clone(),
+            filename_pattern: format!("{}@%Y%m%d%H%M%S%z.mp4", camera.name),
+            segment_time: 10,
+            copy_audio: false,
+        })
+    } else {
+        None
+    };
+
+    let hwaccel = HwAccel::parse(&options.hwaccel, options.hwaccel_device.as_deref());
+    if let Some(hwaccel) = &hwaccel {
+        tracing::info!(camera = %camera.name, hwaccel = ?hwaccel, "hardware decode enabled");
+    }
+
+    let capture = CaptureConfig {
+        input,
+        width: camera.detect.width,
+        height: camera.detect.height,
+        fps: camera.detect.fps,
+        mode,
+        record,
+        ffmpeg_path: options.ffmpeg.clone(),
+        hwaccel: None,
+        hwaccel_args: hwaccel
+            .as_ref()
+            .map(HwAccel::input_args)
+            .unwrap_or_default(),
+        hwaccel_filter: hwaccel
+            .as_ref()
+            .and_then(HwAccel::filter_prefix)
+            .map(str::to_string),
+        input_args: camera.input_args(),
+        realtime,
+        loop_input: false,
+    };
+
+    let mut source = FfmpegSource::spawn(&capture)?;
+    tracing::info!(
+        camera = %camera.name,
+        mode = ?mode,
+        fps = camera.detect.fps,
+        ffmpeg_pid = source.pid(),
+        "capture started"
+    );
+
+    let mut motion_detector = MotionDetector::new(
+        camera.detect.width,
+        camera.detect.height,
+        camera.motion.clone(),
+    );
+    motion_detector.set_mask_from_config(
+        &camera.motion.mask,
+        camera.detect.width,
+        camera.detect.height,
+    );
+
+    let filters = ObjectFilters {
+        track: camera.track_labels(&config.objects).to_vec(),
+        ..ObjectFilters::default()
+    };
+
+    let started = Instant::now();
+    let last_frame_ms = Arc::new(AtomicU64::new(0));
+    let _watchdog = StallWatchdog::spawn(
+        source.pid(),
+        started,
+        options.stall_timeout,
+        Arc::clone(&last_frame_ms),
+    );
+
+    let mut last_report = Instant::now();
+    let mut frames = 0u64;
+    let mut interval_frames = 0u64;
+    let mut boxes_total = 0u64;
+    let mut detections_total = 0u64;
+    let mut tracks_total = 0u64;
+    let mut stationary_total = 0u64;
+    let mut zone_entries_total = 0u64;
+    let mut loitering_total = 0u64;
+    let mut events_started_total = 0u64;
+    let mut events_ended_total = 0u64;
+    let mut snapshots_total = 0u64;
+    let mut motion_avg = 0.0f64;
+    let mut tracker = Tracker::new(TrackConfig::default());
+    let mut zone_tracker = ZoneTracker::from_config(
+        &camera.zones,
+        camera.detect.width,
+        camera.detect.height,
+        camera.detect.fps,
+    );
+    let mut event_manager = EventManager::new(
+        EventConfig::default(),
+        camera.name.clone(),
+        camera.detect.width,
+        camera.detect.height,
+    );
+    let snapshot_config = options
+        .snapshot_dir
+        .as_ref()
+        .map(|directory| SnapshotConfig::new(directory.clone()));
+
+    let mut preview_writer = options.preview_dir.as_ref().map(|directory| {
+        PreviewWriter::new(
+            directory.clone(),
+            camera.name.clone(),
+            PreviewConfig {
+                fps: options.preview_fps,
+                ..PreviewConfig::default()
+            },
+        )
+    });
+    let mut last_preview_cleanup: Option<Instant> = None;
+
+    let event_db = options
+        .db_path
+        .as_ref()
+        .and_then(|path| match RecordDb::open(path) {
+            Ok(db) => Some(db),
+            Err(error) => {
+                tracing::warn!(
+                    db = %path.display(),
+                    error = %error,
+                    "failed to open event database"
+                );
+                None
+            }
+        });
+
+    let mut debug_dump = options.debug_dir.as_ref().map(|dir| {
+        DebugDump::new(
+            dir.clone(),
+            camera.name.clone(),
+            options.debug_every,
+            options.debug_max,
+        )
+    });
+
+    #[cfg(feature = "ort-dynamic")]
+    let face_channels = options
+        .face_runtime
+        .as_ref()
+        .map(|face| start_face_worker(Arc::clone(face)));
+
+    while !STOP.load(Ordering::Relaxed) {
+        let Some(frame) = source.next_frame()? else {
+            break;
+        };
+        last_frame_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
+
+        let t0 = Instant::now();
+        let result = motion_detector.detect(&frame);
+        let motion_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        motion_avg = motion_avg * 0.95 + motion_ms * 0.05;
+        frames += 1;
+        interval_frames += 1;
+        boxes_total += result.boxes.len() as u64;
+
+        let frame_time = unix_time();
+        options.stats.frame(&camera.name, frame_time);
+
+        if let Some(dump) = &mut debug_dump {
+            let (luma, mw, mh) = motion_detector.debug_luma();
+            let _ = dump.maybe_dump(luma, mw, mh, &result, frame_time);
+        }
+
+        #[cfg(feature = "ort-dynamic")]
+        if let Some((_, result_rx)) = &face_channels {
+            apply_face_results(result_rx, &mut event_manager, &event_db, &options.events);
+        }
+
+        if let Some(writer) = preview_writer.as_mut() {
+            if writer.is_due(frame_time) {
+                let region = Rect::new(0, 0, frame.width, frame.height);
+                match crop_yuv_to_rgb(&frame, region) {
+                    Ok((rgb, width, height)) => {
+                        match writer.maybe_write(frame_time, &rgb, width as u32, height as u32) {
+                            Ok(Some(_)) => options.stats.preview_frame(&camera.name),
+                            Ok(None) => {}
+                            Err(error) => tracing::warn!(
+                                camera = %camera.name,
+                                error = %error,
+                                "failed to write preview frame"
+                            ),
+                        }
+                    }
+                    Err(error) => tracing::warn!(
+                        camera = %camera.name,
+                        error = %error,
+                        "failed to convert preview frame"
+                    ),
+                }
+            }
+
+            let should_cleanup = last_preview_cleanup
+                .map_or(true, |last| last.elapsed() >= Duration::from_secs(3600));
+            if should_cleanup {
+                match writer.cleanup(frame_time) {
+                    Ok(removed) if removed > 0 => tracing::info!(
+                        camera = %camera.name,
+                        removed,
+                        "preview frames cleaned"
+                    ),
+                    Ok(_) => {}
+                    Err(error) => tracing::warn!(
+                        camera = %camera.name,
+                        error = %error,
+                        "preview cleanup failed"
+                    ),
+                }
+                last_preview_cleanup = Some(Instant::now());
+            }
+        }
+
+        if camera.detect.enabled {
+            if let Some(detector) = detector {
+                let detections = detect_frame(&frame, &result.boxes, detector, &filters);
+                detections_total += detections.len() as u64;
+                options.stats.add_detections(&camera.name, detections.len());
+
+                let tracks = tracker.update(frame_time, detections);
+                tracks_total += tracks.len() as u64;
+                options.stats.add_tracks(&camera.name, tracks.len());
+                stationary_total += tracks
+                    .iter()
+                    .filter(|track| track.is_stationary(tracker.config().stationary_threshold))
+                    .count() as u64;
+
+                let zone_updates = zone_tracker.update(&tracks);
+                zone_entries_total += zone_updates
+                    .iter()
+                    .filter(|update| update.new_zone_entered)
+                    .count() as u64;
+                loitering_total += zone_updates
+                    .iter()
+                    .filter(|update| !update.loitering_zones.is_empty())
+                    .count() as u64;
+
+                let event_changes = event_manager.update(frame_time, &tracks, &zone_updates);
+                for change in &event_changes {
+                    if let Some(mqtt) = mqtt {
+                        mqtt.publish_event(change.kind, &change.event);
+                    }
+
+                    if let Some(db) = &event_db {
+                        if let Err(error) = db.upsert_event(&event_row(&change.event)) {
+                            tracing::warn!(
+                                event_id = %change.event.id,
+                                error = %error,
+                                "failed to persist event"
+                            );
+                        }
+                    }
+
+                    options.events.publish(
+                        serde_json::json!({
+                            "type": "event",
+                            "kind": kind_str(change.kind),
+                            "event": event_json(&change.event),
+                        })
+                        .to_string(),
+                    );
+
+                    match change.kind {
+                        EventChangeKind::Started => {
+                            events_started_total += 1;
+                            options.stats.event_started(&camera.name);
+                            tracing::info!(
+                                camera = %camera.name,
+                                event_id = %change.event.id,
+                                label = %change.event.label,
+                                zones = ?change.event.zones,
+                                "event started"
+                            );
+
+                            if let Some(config) = &snapshot_config {
+                                match save_snapshot(
+                                    &frame,
+                                    change.event.data.rect,
+                                    &change.event.id,
+                                    &camera.name,
+                                    config,
+                                ) {
+                                    Ok(path) => {
+                                        snapshots_total += 1;
+                                        options.stats.snapshot(&camera.name);
+                                        event_manager.mark_snapshot(
+                                            &change.event.id,
+                                            path.display().to_string(),
+                                        );
+                                        if let Some(db) = &event_db {
+                                            if let Err(error) = db.set_event_snapshot(
+                                                &change.event.id,
+                                                &path.display().to_string(),
+                                            ) {
+                                                tracing::warn!(
+                                                    event_id = %change.event.id,
+                                                    error = %error,
+                                                    "failed to persist event snapshot"
+                                                );
+                                            }
+                                        }
+                                        tracing::info!(
+                                            camera = %camera.name,
+                                            event_id = %change.event.id,
+                                            path = %path.display(),
+                                            "snapshot saved"
+                                        );
+                                    }
+                                    Err(error) => tracing::warn!(
+                                        camera = %camera.name,
+                                        event_id = %change.event.id,
+                                        error = %error,
+                                        "snapshot failed"
+                                    ),
+                                }
+                            }
+
+                            #[cfg(feature = "ort-dynamic")]
+                            if let Some((job_tx, _)) = &face_channels {
+                                queue_face_job(
+                                    job_tx,
+                                    &frame,
+                                    change.event.data.rect,
+                                    &change.event.id,
+                                );
+                            }
+                        }
+                        EventChangeKind::Ended => {
+                            events_ended_total += 1;
+                            tracing::info!(
+                                camera = %camera.name,
+                                event_id = %change.event.id,
+                                label = %change.event.label,
+                                "event ended"
+                            );
+                        }
+                        EventChangeKind::Updated => {}
+                    }
+                }
+            }
+        }
+
+        if last_report.elapsed() >= options.stats_interval {
+            let interval = last_report.elapsed().as_secs_f64().max(0.001);
+            let capture = source.metrics();
+            let fps = interval_frames as f64 / interval;
+
+            options.stats.capture(
+                &camera.name,
+                fps,
+                capture.avg_read_ms(),
+                capture.pool_available,
+                capture.pool_capacity,
+            );
+
+            tracing::info!(
+                camera = %camera.name,
+                frames,
+                fps,
+                read_ms = capture.avg_read_ms(),
+                read_max_ms = capture.read_max_ms,
+                bytes = capture.bytes,
+                pool_available = capture.pool_available,
+                pool_capacity = capture.pool_capacity,
+                motion_ms = motion_avg,
+                boxes_total,
+                detections_total,
+                tracks_total,
+                stationary_total,
+                zone_entries_total,
+                loitering_total,
+                events_started_total,
+                events_ended_total,
+                snapshots_total,
+                active_events = event_manager.active().count(),
+                calibrating = result.calibrating,
+                "stats"
+            );
+            interval_frames = 0;
+            last_report = Instant::now();
+        }
+    }
+
+    Ok(())
+}
+
+fn detect_frame(
+    frame: &strazh_core::Frame,
+    motion_boxes: &[strazh_core::Rect],
+    detector: &DetectorShared,
+    filters: &ObjectFilters,
+) -> Vec<ScoredDetection> {
+    if motion_boxes.is_empty() {
+        return Vec::new();
+    }
+
+    let clusters =
+        get_cluster_candidates(frame.width, frame.height, detector.min_region, motion_boxes);
+
+    let mut regions: Vec<strazh_core::Rect> = clusters
+        .iter()
+        .map(|cluster| {
+            get_cluster_region(
+                frame.width,
+                frame.height,
+                detector.min_region,
+                cluster,
+                motion_boxes,
+            )
+        })
+        .collect();
+
+    regions.sort_by_key(|region| (region.x, region.y, region.w, region.h));
+    regions.dedup();
+    regions.sort_by_key(|region| std::cmp::Reverse(region.area()));
+    regions.truncate(detector.max_regions);
+
+    let frame_area = frame.width as u64 * frame.height as u64;
+    let mut scored = Vec::new();
+
+    for region in regions {
+        let tensor = match prepare_tensor(frame, region, &detector.spec) {
+            Ok(tensor) => tensor,
+            Err(error) => {
+                tracing::debug!(error = %error, "tensor prep failed");
+                continue;
+            }
+        };
+
+        let raw = {
+            let mut onnx = detector.detector.lock().expect("detector mutex poisoned");
+
+            match onnx.detect(&tensor) {
+                Ok(detections) => detections,
+                Err(error) => {
+                    tracing::warn!(error = %error, "detector inference failed");
+                    continue;
+                }
+            }
+        };
+
+        for detection in raw {
+            let Some(rect) = detection_to_rect(&detection, region, frame.width, frame.height)
+            else {
+                continue;
+            };
+
+            let label = detector
+                .labels
+                .get(detection.class_id)
+                .cloned()
+                .unwrap_or_else(|| format!("class_{}", detection.class_id));
+
+            if is_object_filtered(&label, detection.score, rect, filters, frame_area) {
+                continue;
+            }
+
+            scored.push(ScoredDetection::new(label, detection.score, rect, region));
+        }
+    }
+
+    reduce_detections(frame.width, frame.height, scored, &detector.nms)
+}
+
+fn unix_time() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn sleep_interruptible(duration: Duration) {
+    let end = Instant::now() + duration;
+    while Instant::now() < end && !STOP.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+#[cfg(unix)]
+fn cpu_times_self() -> (f64, f64) {
+    read_rusage(libc::RUSAGE_SELF)
+}
+
+#[cfg(unix)]
+fn cpu_times_children() -> (f64, f64) {
+    read_rusage(libc::RUSAGE_CHILDREN)
+}
+
+#[cfg(unix)]
+fn read_rusage(who: libc::c_int) -> (f64, f64) {
+    // SAFETY: `getrusage` fills a zeroed `rusage`; the return value is checked.
+    unsafe {
+        let mut usage: libc::rusage = std::mem::zeroed();
+        if libc::getrusage(who, &mut usage) == 0 {
+            let user = usage.ru_utime.tv_sec as f64 + usage.ru_utime.tv_usec as f64 / 1_000_000.0;
+            let sys = usage.ru_stime.tv_sec as f64 + usage.ru_stime.tv_usec as f64 / 1_000_000.0;
+            return (user, sys);
+        }
+    }
+
+    (0.0, 0.0)
+}
+
+#[cfg(not(unix))]
+fn cpu_times_self() -> (f64, f64) {
+    (0.0, 0.0)
+}
+
+#[cfg(not(unix))]
+fn cpu_times_children() -> (f64, f64) {
+    (0.0, 0.0)
+}
+
+#[cfg(unix)]
+fn install_sigint() {
+    // SAFETY: installing a handler that only stores into an atomic.
+    unsafe {
+        libc::signal(
+            libc::SIGINT,
+            handle_sigint as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGTERM,
+            handle_sigint as *const () as libc::sighandler_t,
+        );
+    }
+}
+
+#[cfg(unix)]
+extern "C" fn handle_sigint(_signal: libc::c_int) {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+#[cfg(not(unix))]
+fn install_sigint() {}

@@ -93,7 +93,7 @@ loitering_total += ...loitering_zones непусты...;
 
 ## Ссылки
 
-- `crates/nvr-track/src/zones.rs`.
+- `crates/strazh-track/src/zones.rs`.
 - `docs/26-tracker.md`.
 - Frigate: `frigate/config/camera/zone.py`,
   `frigate/track/tracked_object.py`.

@@ -1262,136 +1262,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nvr-api"
-version = "0.1.0"
-dependencies = [
- "axum",
- "futures-util",
- "http-body-util",
- "nvr-core",
- "nvr-face",
- "nvr-record",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite",
- "tower",
- "tracing",
-]
-
-[[package]]
-name = "nvr-capture"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "nvr-core",
-]
-
-[[package]]
-name = "nvr-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "libc",
- "nvr-api",
- "nvr-capture",
- "nvr-core",
- "nvr-detect",
- "nvr-events",
- "nvr-face",
- "nvr-motion",
- "nvr-record",
- "nvr-track",
- "serde_json",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "nvr-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_yaml",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nvr-detect"
-version = "0.1.0"
-dependencies = [
- "nvr-core",
- "openvino",
- "ort",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tract-onnx",
-]
-
-[[package]]
-name = "nvr-events"
-version = "0.1.0"
-dependencies = [
- "jpeg-encoder",
- "nvr-core",
- "nvr-detect",
- "nvr-track",
- "rumqttc",
- "serde_json",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "nvr-face"
-version = "0.1.0"
-dependencies = [
- "image",
- "libc",
- "nvr-core",
- "ort",
- "rusqlite",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "nvr-motion"
-version = "0.1.0"
-dependencies = [
- "nvr-core",
- "serde_json",
- "wide",
-]
-
-[[package]]
-name = "nvr-record"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "jpeg-encoder",
- "nvr-core",
- "nvr-detect",
- "rusqlite",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "nvr-track"
-version = "0.1.0"
-dependencies = [
- "nvr-core",
- "nvr-detect",
- "serde_yaml",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1987,6 +1857,136 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 dependencies = [
  "lock_api 0.4.14",
+]
+
+[[package]]
+name = "strazh-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "strazh-core",
+ "strazh-face",
+ "strazh-record",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "strazh-capture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "strazh-core",
+]
+
+[[package]]
+name = "strazh-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "libc",
+ "serde_json",
+ "strazh-api",
+ "strazh-capture",
+ "strazh-core",
+ "strazh-detect",
+ "strazh-events",
+ "strazh-face",
+ "strazh-motion",
+ "strazh-record",
+ "strazh-track",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "strazh-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_yaml",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "strazh-detect"
+version = "0.1.0"
+dependencies = [
+ "openvino",
+ "ort",
+ "serde",
+ "serde_json",
+ "strazh-core",
+ "thiserror 2.0.21",
+ "tract-onnx",
+]
+
+[[package]]
+name = "strazh-events"
+version = "0.1.0"
+dependencies = [
+ "jpeg-encoder",
+ "rumqttc",
+ "serde_json",
+ "strazh-core",
+ "strazh-detect",
+ "strazh-track",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "strazh-face"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "libc",
+ "ort",
+ "rusqlite",
+ "strazh-core",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "strazh-motion"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "strazh-core",
+ "wide",
+]
+
+[[package]]
+name = "strazh-record"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jpeg-encoder",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "strazh-core",
+ "strazh-detect",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "strazh-track"
+version = "0.1.0"
+dependencies = [
+ "serde_yaml",
+ "strazh-core",
+ "strazh-detect",
 ]
 
 [[package]]

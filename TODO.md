@@ -1,4 +1,4 @@
-# TODO — nvr-core (Rust)
+# TODO — Strazh (Rust)
 
 План переписывания Frigate на Rust. Один пункт = один коммит. Отмечать `[x]`
 только после того, как код собран, протестирован и (для пунктов с нагрузкой)
@@ -8,7 +8,7 @@
 
 ## Известные факты (baseline, 2026-12-05)
 
-Сервер: `95.167.243.47`, hostname `k8s`, 6 vCPU, 23 GiB RAM, load ~14.
+Сервер: `nvr-host`, 6 vCPU, 23 GiB RAM, load ~14 (замеры на тестовом хосте).
 Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 
 | Метрика | Значение |
@@ -40,7 +40,7 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 - [x] **M0.2** TODO.md с этапами и baseline-фактами.
 - [x] **M0.3** `docs/10-server-baseline.md` + `bench/remote.sh`
       (кросс-сборка Linux x86_64, запуск на сервере внутри контейнера).
-- [x] **M0.4** `nvr-core validate-config` на реальном `/opt/nvr/config.yml`
+- [x] **M0.4** `strazh validate-config` на реальном `/opt/nvr/config.yml`
       (без секретов; проверка, что 13 камер парсятся).
 
 ## M1. Конфиг (Frigate-совместимый)
@@ -51,7 +51,7 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       `detect` (+`stationary`), `motion` (+`mask`), глобальные `objects`,
       `mqtt`, `birdseye`, `detectors`, `face_recognition`, `auth`, `live`,
       `go2rtc`; валидация и тесты.
-- [x] **M1.2** `nvr-core validate --config` + проверка реального
+- [x] **M1.2** `strazh validate --config` + проверка реального
       13-камерного конфига (4 full + 9 keyframe).
 
 ## M2. Capture / decode
@@ -94,22 +94,22 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 ## M4. Детекция
 
 - [x] **M4.1** Регионы: cluster candidates, `calculate_region`, startup grid
-      (`crates/nvr-detect`, 9 тестов, `docs/17`).
+      (`crates/strazh-detect`, 9 тестов, `docs/17`).
 - [x] **M4.2** Tensor prep: YUV→RGB, resize, NHWC/NCHW, u8/f32
-      (`crates/nvr-detect/src/tensor.rs`, 6 тестов, `docs/18`).
+      (`crates/strazh-detect/src/tensor.rs`, 6 тестов, `docs/18`).
 - [x] **M4.3** Trait `Detector`, `Detection`, `MockDetector`, батчинг
-      (`crates/nvr-detect/src/detector.rs`, `docs/19`).
+      (`crates/strazh-detect/src/detector.rs`, `docs/19`).
 - [x] **M4.4** ONNX-детектор на `tract-onnx` (pure Rust), YOLOv8/SSD6,
-      smoke test на yolov8n (`crates/nvr-detect/src/onnx.rs`, ADR-0008,
+      smoke test на yolov8n (`crates/strazh-detect/src/onnx.rs`, ADR-0008,
       `docs/21`). `ort` не линкуется на Debian 12 — отложен.
 - [~] **M4.5** TFLite detector (совместимость с текущей моделью).
       `tract-tflite` не грузит квантованную SSD-модель (ADD/pot),
       `libtensorflowlite_c.so` в контейнере нет. Отложено, основной путь —
       ONNX/tract (`docs/23`).
 - [x] **M4.6** NMS, консолидация, фильтры объектов, порог
-      (`crates/nvr-detect/src/nms.rs`, 7 тестов, `docs/20`).
+      (`crates/strazh-detect/src/nms.rs`, 7 тестов, `docs/20`).
 - [x] **M4.7** Sidecar-протокол для Coral/Hailo/DeepX
-      (`crates/nvr-detect/src/sidecar.rs`, ADR-0011, `docs/49`).
+      (`crates/strazh-detect/src/sidecar.rs`, ADR-0011, `docs/49`).
 - [x] **M4.8** Сравнение CPU/качества с CPU-детектором Frigate.
       OpenVINO SSD 300: 1 регион — **4.3 fps / 70.2% CPU / 4 person**;
       2 региона — 2.35 fps / 78.5%. Ort YOLOv8n 640 — 0.49 fps.
@@ -121,15 +121,15 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 ## M5. Tracking / events
 
 - [x] **M5.1** Трекер IOU + velocity prediction, stationary, id
-      (`crates/nvr-track`, 8 тестов, `docs/26`).
+      (`crates/strazh-track`, 8 тестов, `docs/26`).
 - [x] **M5.2** Зоны, фильтры зон, inertia, loitering
-      (`crates/nvr-track/src/zones.rs`, 8 тестов, `docs/27`).
+      (`crates/strazh-track/src/zones.rs`, 8 тестов, `docs/27`).
 - [x] **M5.3** Event lifecycle (start/update/end), `false_positive`
-      (`crates/nvr-events`, 8 тестов, `docs/28`).
+      (`crates/strazh-events`, 8 тестов, `docs/28`).
 - [x] **M5.4** Снапшоты JPEG, thumbnails
-      (`crates/nvr-events/src/snapshot.rs`, `--snapshot-dir`, `docs/29`).
+      (`crates/strazh-events/src/snapshot.rs`, `--snapshot-dir`, `docs/29`).
 - [x] **M5.5** MQTT: `frigate/events`, `frigate/<cam>/<label>`,
-      `frigate/available` (`crates/nvr-events/src/mqtt.rs`, `docs/30`).
+      `frigate/available` (`crates/strazh-events/src/mqtt.rs`, `docs/30`).
 - [x] **M5.6** End-to-end на реальном person-клипе: 8 детекций, 4 события,
       4 снапшота, CPU 85.8% (`docs/31`).
 - [x] **M5.7** Уменьшить дробление событий: center-distance fallback,
@@ -138,21 +138,21 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 ## M6. Record
 
 - [x] **M6.1** Раскладка сегментов: парсинг имени, перенос в
-      `recordings/YYYY-MM-DD/HH/<cam>/<ts>.mp4` (`crates/nvr-record`,
+      `recordings/YYYY-MM-DD/HH/<cam>/<ts>.mp4` (`crates/strazh-record`,
       6 тестов, `docs/33`).
 - [x] **M6.2** SQLite-индекс (`recordings`, `events`), WAL, вставка при
-      переносе, `summary` (`crates/nvr-record/src/db.rs`, `docs/34`).
+      переносе, `summary` (`crates/strazh-record/src/db.rs`, `docs/34`).
 - [x] **M6.3** Retention/cleanup, disk guard
-      (`crates/nvr-record/src/retention.rs`, `--retain-days`, `docs/35`).
+      (`crates/strazh-record/src/retention.rs`, `--retain-days`, `docs/35`).
 - [x] **M6.4** VOD/HLS, clip.mp4, export
-      (`crates/nvr-record/src/vod.rs`, `nvr-core clip`, `docs/36`).
+      (`crates/strazh-record/src/vod.rs`, `strazh clip`, `docs/36`).
 - [x] **M6.5** Preview frames (1–2 fps, WebP/JPEG)
-      (`crates/nvr-record/src/preview.rs`, `--preview-dir`, `docs/37`).
+      (`crates/strazh-record/src/preview.rs`, `--preview-dir`, `docs/37`).
 
 ## M7. API
 
 - [x] **M7.1** axum: `/api/version`, `/api/config`, `/api/stats`
-      (`crates/nvr-api`, `nvr-core serve`, `--api-addr`, `docs/38`).
+      (`crates/strazh-api`, `strazh serve`, `--api-addr`, `docs/38`).
 - [x] **M7.2** `/api/{cam}/recordings/summary` (`docs/39`).
 - [x] **M7.3** `/api/{cam}/recordings/{ts}/snapshot.jpg` (`docs/40`).
 - [x] **M7.4** `/api/preview/{cam}/start/{s}/end/{e}/frames` (`docs/41`).
@@ -163,12 +163,12 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 - [x] **M7.7** WebSocket `/ws`, MQTT-совместимость
       (`EventBus`, `docs/44`).
 - [x] **M7.8** Контрактные тесты на фикстурах Frigate
-      (`crates/nvr-api/tests/contract.rs`, `docs/45`).
+      (`crates/strazh-api/tests/contract.rs`, `docs/45`).
 
 ## M8. Лица
 
 - [x] **M8.1** Face detection + embedding (ONNX FaceNet/ArcFace)
-      (`crates/nvr-face`, YuNet + alignment, `docs/46`).
+      (`crates/strazh-face`, YuNet + alignment, `docs/46`).
 - [x] **M8.2** Face library, `sub_label`, API `/api/sub_labels`
       (SQLite-эмбеддинги, `/api/faces`, `docs/47`).
 - [x] **M8.3** Сравнение качества/CPU с FaceNet small Frigate
@@ -180,7 +180,7 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 Требует явного решения: продовый Frigate не меняем без согласования.
 Runbook — `docs/56-migration.md`.
 
-- [ ] **M9.1** Параллельный запуск nvr-core и Frigate на 1–2 камерах.
+- [ ] **M9.1** Параллельный запуск strazh и Frigate на 1–2 камерах.
 - [ ] **M9.2** Cutover 4 приоритетных камер.
 - [ ] **M9.3** Cutover 9 motion-only камер (keyframe-only).
 - [ ] **M9.4** Frigate остановлен; 2 недели стабильности.
@@ -195,7 +195,7 @@ Runbook — `docs/56-migration.md`.
 - Архитектурные решения — в `architecture/` (ADR: контекст, решение,
   последствия, альтернативы). Если пункт меняет структуру, зависимости,
   модель процессов, формат хранения или API — сначала ADR.
-- Замеры нагрузки — только на сервере `95.167.243.47` (там же Frigate).
+- Замеры нагрузки — только на тестовом сервере с Frigate (`STRAZH_HOST`).
 - Не коммитить секреты (`/opt/nvr/.env`, MQTT-пароли).
 - Не менять продовый Frigate без явного решения; сначала параллельный
   запуск.

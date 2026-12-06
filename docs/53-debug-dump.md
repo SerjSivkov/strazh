@@ -6,7 +6,7 @@
 ## Запуск
 
 ```bash
-nvr-core run --config … \
+strazh run --config … \
   --debug-dir /tmp/motion-debug \
   --debug-every 0 \
   --debug-max 200
@@ -70,5 +70,5 @@ convert 1764890000.123-00000.pgm frame.png
 
 ## Ссылки
 
-- `crates/nvr-motion/src/debug.rs`.
+- `crates/strazh-motion/src/debug.rs`.
 - `docs/14-motion-masks.md`, `docs/52-calibration.md`.

@@ -15,9 +15,9 @@ resized_frame[self.mask] = 0
 
 То есть маска — это «здесь движение игнорировать», а не «здесь искать».
 
-## Реализация в nvr-core
+## Реализация в strazh
 
-`nvr-motion::build_mask(entries, detect_width, detect_height, mw, mh)`:
+`strazh-motion::build_mask(entries, detect_width, detect_height, mw, mh)`:
 
 1. координаты каждого полигона масштабируются:
    `x_m = x * mw / detect_width`, `y_m = y * mh / detect_height`;
@@ -58,7 +58,7 @@ cameras:
 
 ## Проверка
 
-Юнит-тесты в `crates/nvr-motion/src/lib.rs`:
+Юнит-тесты в `crates/strazh-motion/src/lib.rs`:
 
 - `mask_scales_and_fills_left_half` — 1280×720 → 320×180, левая половина;
 - `full_frame_mask_covers_everything`;
@@ -69,7 +69,7 @@ cameras:
 Локально:
 
 ```bash
-cargo test -p nvr-motion
+cargo test -p strazh-motion
 ```
 
 ## Ограничения

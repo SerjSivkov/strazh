@@ -35,7 +35,7 @@
 стационарным после `stationary_threshold` кадров без смещения
 (`TrackedObject::is_stationary`), события продолжают жить, но новые
 боксы motion не появляются, потому что фон обновился. Тесты — в
-`crates/nvr-track` (M5.1).
+`crates/strazh-track` (M5.1).
 
 ## Тесты
 
@@ -55,5 +55,5 @@
 
 ## Ссылки
 
-- `crates/nvr-motion/src/lib.rs`.
-- `crates/nvr-core/src/config.rs`, `docs/26-tracker.md`.
+- `crates/strazh-motion/src/lib.rs`.
+- `crates/strazh-core/src/config.rs`, `docs/26-tracker.md`.

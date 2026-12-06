@@ -63,6 +63,6 @@ Prebuilt `libonnxruntime.a` собран с более новым libstdc++ (C++
 
 ## Ссылки
 
-- `crates/nvr-detect/src/onnx.rs`.
-- `crates/nvr-detect/tests/onnx_smoke.rs`.
+- `crates/strazh-detect/src/onnx.rs`.
+- `crates/strazh-detect/tests/onnx_smoke.rs`.
 - `docs/21-onnx-detector.md`.

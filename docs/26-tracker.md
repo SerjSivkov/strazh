@@ -1,6 +1,6 @@
 # 26. Трекер (M5.1)
 
-`nvr-track` — IOU-трекер с предсказанием скорости, coasting'ом и
+`strazh-track` — IOU-трекер с предсказанием скорости, coasting'ом и
 stationary-счётчиком.
 
 ## Алгоритм
@@ -67,7 +67,7 @@ stationary_total += tracks.iter()
 
 ## Тесты
 
-8 тестов в `crates/nvr-track`:
+8 тестов в `crates/strazh-track`:
 
 - перекрывающиеся детекции сохраняют id;
 - далёкая детекция → новый id;
@@ -89,6 +89,6 @@ stationary_total += tracks.iter()
 
 ## Ссылки
 
-- `crates/nvr-track/src/tracker.rs`.
+- `crates/strazh-track/src/tracker.rs`.
 - `docs/20-nms-filters.md` (детекции на входе).
 - Frigate: `frigate/track/norfair_tracker.py`.

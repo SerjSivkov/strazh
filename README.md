@@ -1,8 +1,8 @@
-# nvr-core
+# Strazh
 
-Переписывание ядра Frigate на Rust: захват → декодирование → motion → детекция →
-трекинг → запись → API. Репозиторий содержит исследование, план и рабочий
-каркас с бенчмарком.
+NVR-ядро на Rust: захват → декодирование → motion → детекция → трекинг →
+запись → API. Совместимо с конфигом и раскладкой записей Frigate, но не
+зависит от его кода и процессов.
 
 > **Статус:** рабочий прототип (M0–M8). Реализованы конфиг, захват,
 > motion, детекция (tract/ort/OpenVINO), трекинг, зоны, события,
@@ -40,17 +40,17 @@ cargo test
 cargo build --release
 
 # Синтетический тест motion-детектора (без камеры)
-./target/release/nvr-bench --self-test
+./target/release/strazh-bench --self-test
 
 # Бенчмарк на локальном файле (генерирует 20-секундный тест)
 ffmpeg -hide_banner -loglevel error -y \
   -f lavfi -i color=c=gray:s=1280x720:r=25:d=20 \
   -vf "drawbox=x='mod(t*120\,1200)':y=300:w=120:h=120:color=white:t=fill" \
-  -c:v libx264 -preset ultrafast -pix_fmt yuv420p /tmp/nvr-test.mp4
-./target/release/nvr-bench --input /tmp/nvr-test.mp4 --duration 10 --fps 5
+  -c:v libx264 -preset ultrafast -pix_fmt yuv420p /tmp/strazh-test.mp4
+./target/release/strazh-bench --input /tmp/strazh-test.mp4 --duration 10 --fps 5
 
 # Бенчмарк на реальном потоке
-./target/release/nvr-bench --input 'https://example/hls/34/index.m3u8' \
+./target/release/strazh-bench --input 'https://example/hls/34/index.m3u8' \
   --duration 30 --fps 5 --width 1280 --height 720
 ```
 
@@ -75,18 +75,18 @@ TODO.md          план по этапам и статус (один пункт
 architecture/    ADR: архитектурные решения (контекст, решение, последствия)
 docs/            реализация, замеры, API, baseline
 crates/
-  nvr-core/      типы: Frame, Rect, PixelFormat, конфиг, ошибки
-  nvr-capture/   FFmpeg → rawvideo yuv420p → Frame
-  nvr-motion/    motion detection: downscale → blur → diff → threshold →
+  strazh-core/      типы: Frame, Rect, PixelFormat, конфиг, ошибки
+  strazh-capture/   FFmpeg → rawvideo yuv420p → Frame
+  strazh-motion/    motion detection: downscale → diff → threshold →
                  dilate → connected components → boxes
-  nvr-record/    сегменты, SQLite-индекс, retention, VOD, preview
-  nvr-api/       axum: version/config/stats
-  nvr-face/      YuNet, выравнивание, эмбеддинги FaceNet/ArcFace
-  nvr-cli/       nvr-bench
+  strazh-record/    сегменты, SQLite-индекс, retention, VOD, preview
+  strazh-api/       axum: version/config/stats
+  strazh-face/      YuNet, выравнивание, эмбеддинги FaceNet/ArcFace
+  strazh-cli/       strazh, strazh-bench
 docs/
   01-frigate-analysis.md   как устроен Frigate и где проходит поток кадров  02-cpu-hotspots.md       куда уходит CPU в вашей инсталляции + быстрые победы
   03-language-choice.md    Go vs Rust vs Crystal, матрица и решение
-  04-architecture.md       целевая архитектура nvr-core
+  04-architecture.md       целевая архитектура Strazh
   05-roadmap.md            этапы, оценки, критерии выхода
   06-api-compat.md         API/БД/MQTT, нужные вашему приложению
   07-risks.md              риски и их снятие
@@ -175,4 +175,4 @@ docker/                    Dockerfile
 
 MIT. Frigate тоже MIT; идеи и алгоритмы можно переиспользовать с указанием
 источника. Название «Frigate» и логотипы — товарные знаки Frigate, Inc.,
-поэтому проект называется `nvr-core`.
+поэтому проект называется `strazh`.

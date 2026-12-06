@@ -7,15 +7,15 @@ Axum-сервер с первыми маршрутами, совместимым
 Только API:
 
 ```bash
-nvr-core serve --config /opt/nvr/config.yml --addr 0.0.0.0:5000
+strazh serve --config /opt/nvr/config.yml --addr 0.0.0.0:5000
 ```
 
 Вместе с захватом/детекцией:
 
 ```bash
-nvr-core run --config /opt/nvr/config.yml \
+strazh run --config /opt/nvr/config.yml \
   --api-addr 127.0.0.1:5000 \
-  --record-dir /tmp/nvr-cache \
+  --record-dir /tmp/strazh-cache \
   --recordings-dir /media/frigate/recordings
 ```
 
@@ -26,7 +26,7 @@ nvr-core run --config /opt/nvr/config.yml \
 
 | Маршрут | Ответ |
 | --- | --- |
-| `GET /api/version` | `{"service":"nvr-core","version":"0.1.0"}` |
+| `GET /api/version` | `{"service":"strazh","version":"0.1.0"}` |
 | `GET /api/config` | исходный YAML, `text/yaml; charset=utf-8` |
 | `GET /api/stats` | счётчики по камерам + uptime |
 
@@ -34,7 +34,7 @@ nvr-core run --config /opt/nvr/config.yml \
 
 ```json
 {
-  "service": "nvr-core",
+  "service": "strazh",
   "version": "0.1.0",
   "uptime_seconds": 123.4,
   "cameras": {
@@ -56,7 +56,7 @@ nvr-core run --config /opt/nvr/config.yml \
 
 ## Устройство
 
-`crates/nvr-api`:
+`crates/strazh-api`:
 
 ```rust
 ApiState {
@@ -90,5 +90,5 @@ M7.2–M7.6 добавляют маршруты без изменения CLI.
 
 ## Ссылки
 
-- `crates/nvr-api/src/lib.rs`.
+- `crates/strazh-api/src/lib.rs`.
 - `docs/06-api-compat.md`.

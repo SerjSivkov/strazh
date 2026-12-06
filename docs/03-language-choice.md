@@ -195,7 +195,7 @@ Elixir — отличный **control plane** и слабый **data plane**. С
 ## 9. Итоговая рекомендация
 
 ```
-Rust core (nvr-core)  +  go2rtc sidecar  +  FFmpeg/libav*  +  SQLite
+Rust core (strazh)  +  go2rtc sidecar  +  FFmpeg/libav*  +  SQLite
         │                      │
         ├─ capture/decode      └─ live HLS/WebRTC/RTSP
         ├─ motion

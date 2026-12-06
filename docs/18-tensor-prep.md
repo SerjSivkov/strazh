@@ -1,6 +1,6 @@
 # 18. Tensor prep (M4.2)
 
-`nvr-detect::prepare_tensor(frame, region, spec)` превращает регион
+`strazh-detect::prepare_tensor(frame, region, spec)` превращает регион
 YUV420p-кадра в тензор модели без OpenCV:
 
 1. кроп региона с прижатием к кадру;
@@ -60,7 +60,7 @@ BGR меняет местами R и B при упаковке.
 
 ## Тесты
 
-15 тестов в `crates/nvr-detect`:
+15 тестов в `crates/strazh-detect`:
 
 - серый кадр остаётся серым;
 - левая половина чёрная, правая белая;
@@ -81,5 +81,5 @@ BGR меняет местами R и B при упаковке.
 
 - Frigate: `frigate/util/object.py` (`create_tensor_input`),
   `frigate/util/image.py` (`yuv_region_2_rgb`).
-- `crates/nvr-detect/src/tensor.rs`.
+- `crates/strazh-detect/src/tensor.rs`.
 - ADR-0005: совместимость с Frigate.

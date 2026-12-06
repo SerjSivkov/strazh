@@ -49,5 +49,5 @@ WebP-энкодер.
 
 ## Ссылки
 
-- `crates/nvr-record/src/preview.rs`.
+- `crates/strazh-record/src/preview.rs`.
 - `docs/37-preview.md`, `docs/38-api.md`.

@@ -25,7 +25,7 @@ FrameBuffer возвращается в пул (Condvar::notify_one)
 - `Frame` неизменяем; потребители делят его через `Arc` без копий.
 - Для тестов остался `Frame::new(Vec<u8>)` — непуловый буфер.
 
-Файлы: `crates/nvr-core/src/frame.rs`, ADR-0006.
+Файлы: `crates/strazh-core/src/frame.rs`, ADR-0006.
 
 ### Замер (локальный, throughput)
 
@@ -83,11 +83,11 @@ frames: 5993, cpu (self): 8.779 s → 1.46 ms/кадр
 Проверка локально:
 
 ```bash
-nvr-bench --input /tmp/nvr-test.mp4 --duration 6 \
-  --record-dir /tmp/nvr-rec --camera test
-ls -lh /tmp/nvr-rec
+strazh-bench --input /tmp/strazh-test.mp4 --duration 6 \
+  --record-dir /tmp/strazh-rec --camera test
+ls -lh /tmp/strazh-rec
 ffprobe -v error -show_entries format=duration,size \
-  -of default=nw=1 /tmp/nvr-rec/test@*.mp4
+  -of default=nw=1 /tmp/strazh-rec/test@*.mp4
 ```
 
 На сервере сегменты пишутся в `/tmp/cache` (tmpfs) или в указанный каталог;
@@ -97,16 +97,16 @@ ffprobe -v error -show_entries format=duration,size \
 
 ```bash
 # full decode
-nvr-bench --input 'https://…/index.m3u8' --duration 30 --fps 5
+strazh-bench --input 'https://…/index.m3u8' --duration 30 --fps 5
 
 # keyframe-only
-nvr-bench --input 'https://…/index.m3u8' --duration 30 --fps 1 --mode keyframe
+strazh-bench --input 'https://…/index.m3u8' --duration 30 --fps 1 --mode keyframe
 
 # на сервере (кросс-сборка/сборка на сервере)
 MODE=keyframe DURATION=30 ./bench/remote.sh
 ```
 
-`nvr-bench` печатает:
+`strazh-bench` печатает:
 - `decode+read` — время блокирующего чтения кадра;
 - `motion` — время детектора;
 - `cpu (self)` — Rust-процесс;

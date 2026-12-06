@@ -7,7 +7,7 @@
 под Frigate, найдёт в наших ответах те же поля и типы.
 
 ```
-crates/nvr-api/tests/
+crates/strazh-api/tests/
   contract.rs
   fixtures/
     frigate_version.json
@@ -47,10 +47,10 @@ UI; при необходимости добавятся в `EventRow`.
 ## Запуск
 
 ```bash
-cargo test -p nvr-api --test contract
+cargo test -p strazh-api --test contract
 ```
 
 ## Ссылки
 
-- `crates/nvr-api/tests/contract.rs`.
+- `crates/strazh-api/tests/contract.rs`.
 - `docs/42-events-api.md`, `docs/38-api.md`.

@@ -14,7 +14,7 @@ thumbnail.
 ## CLI
 
 ```bash
-nvr-core run --config /config/config.yml \
+strazh run --config /config/config.yml \
   --camera gcom_00000040 \
   --duration 60 \
   --detector openvino \
@@ -67,6 +67,6 @@ event_manager.mark_snapshot(&event.id, path.display().to_string());
 
 ## Ссылки
 
-- `crates/nvr-events/src/snapshot.rs`.
-- `crates/nvr-detect/src/tensor.rs` (`crop_yuv_to_rgb`).
+- `crates/strazh-events/src/snapshot.rs`.
+- `crates/strazh-detect/src/tensor.rs` (`crop_yuv_to_rgb`).
 - `docs/28-events.md`.

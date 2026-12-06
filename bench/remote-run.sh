@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Сборка nvr-core на сервере и запуск одной камеры внутри контейнера Frigate.
+# Сборка strazh на сервере и запуск одной камеры внутри контейнера Frigate.
 #
 # Использование:
 #   ./bench/remote-run.sh gcom_00000080
-#   DURATION=60 RECORD_DIR=/tmp/nvr-cache ./bench/remote-run.sh gcom_00000080
+#   DURATION=60 RECORD_DIR=/tmp/strazh-cache ./bench/remote-run.sh gcom_00000080
 #
 # Сборка идёт на сервере (`nice -n 19`, 2 job), запуск — в контейнере
 # frigate, где есть ffmpeg 8.1 и смонтирован /config. Все проверки нагрузки —
@@ -12,8 +12,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOST="${NVR_HOST:-root@95.167.243.47}"
-KEY="${NVR_KEY:-$HOME/.ssh/nvr_vps}"
+HOST="${STRAZH_HOST:-root@nvr-host}"
+KEY="${STRAZH_KEY:-$HOME/.ssh/nvr_vps}"
 CAMERAS=("$@")
 if [[ ${#CAMERAS[@]} -eq 0 ]]; then
   CAMERAS=(gcom_00000080)
@@ -23,9 +23,9 @@ for camera in "${CAMERAS[@]}"; do
   CAM_ARGS+=(--camera "$camera")
 done
 DURATION="${DURATION:-30}"
-RECORD_DIR="${RECORD_DIR:-/tmp/nvr-cache}"
+RECORD_DIR="${RECORD_DIR:-/tmp/strazh-cache}"
 SNAPSHOT_DIR="${SNAPSHOT_DIR:-}"
-FFMPEG="${NVR_FFMPEG:-/usr/lib/ffmpeg/8.0/bin/ffmpeg}"
+FFMPEG="${STRAZH_FFMPEG:-/usr/lib/ffmpeg/8.0/bin/ffmpeg}"
 DETECTOR="${DETECTOR:-none}"
 CONFIDENCE="${CONFIDENCE:-0.25}"
 MAX_REGIONS="${MAX_REGIONS:-2}"
@@ -70,16 +70,16 @@ if [[ -n "$SNAPSHOT_DIR" ]]; then
   SNAP_ARGS+=(--snapshot-dir "$SNAPSHOT_DIR")
 fi
 
-echo "==> syncing source to $HOST:/tmp/nvr-core"
+echo "==> syncing source to $HOST:/tmp/strazh"
 rsync -a --delete \
   --exclude target \
   --exclude target-linux \
   --exclude .git \
-  "$ROOT/" "$HOST:/tmp/nvr-core/"
+  "$ROOT/" "$HOST:/tmp/strazh/"
 
-echo "==> building nvr-core on server (nice -n 19, 2 jobs, features='$FEATURES')"
+echo "==> building strazh on server (nice -n 19, 2 jobs, features='$FEATURES')"
 ssh "${SSH_OPTS[@]}" "$HOST" \
-  "cd /tmp/nvr-core && CARGO_BUILD_JOBS=2 nice -n 19 cargo build --release --bin nvr-core $BUILD_FEATURES"
+  "cd /tmp/strazh && CARGO_BUILD_JOBS=2 nice -n 19 cargo build --release --bin strazh $BUILD_FEATURES"
 
 echo "==> running ${CAMERAS[*]} for ${DURATION}s inside frigate container (detector=$DETECTOR)"
 if [[ "$DETECTOR" == "openvino" ]]; then
@@ -91,9 +91,9 @@ if [[ "$DETECTOR" == "openvino" ]]; then
       for f in $OPENVINO_LIBS/libopenvino.so.*; do ln -sf \"\$f\" /tmp/ovlibs/libopenvino.so; done'"
 fi
 ssh "${SSH_OPTS[@]}" "$HOST" \
-  "docker cp /tmp/nvr-core/target/release/nvr-core frigate:/tmp/nvr-core && \
-   if [ -f /tmp/nvr-core/models/yolov8n.onnx ]; then docker cp /tmp/nvr-core/models/yolov8n.onnx frigate:/tmp/yolov8n.onnx; fi && \
-   docker exec ${DOCKER_ENV[*]} frigate /tmp/nvr-core run \
+  "docker cp /tmp/strazh/target/release/strazh frigate:/tmp/strazh && \
+   if [ -f /tmp/strazh/models/yolov8n.onnx ]; then docker cp /tmp/strazh/models/yolov8n.onnx frigate:/tmp/yolov8n.onnx; fi && \
+   docker exec ${DOCKER_ENV[*]} frigate /tmp/strazh run \
      --config /config/config.yml \
      --ffmpeg $FFMPEG \
      ${CAM_ARGS[*]} \

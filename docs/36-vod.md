@@ -11,7 +11,7 @@
 
 ## Модуль
 
-`crates/nvr-record/src/vod.rs`:
+`crates/strazh-record/src/vod.rs`:
 
 ```rust
 load_segments(&db, camera, start, end, Some("main")) -> Vec<VodSegment>
@@ -62,7 +62,7 @@ ffmpeg ... -i list.txt -c copy -f hls \
 ## CLI
 
 ```bash
-nvr-core clip \
+strazh clip \
   --db /media/frigate/frigate.db \
   --camera gcom_00000040 \
   --start 1764890000 --end 1764890060 \
@@ -88,5 +88,5 @@ nvr-core clip \
 
 ## Ссылки
 
-- `crates/nvr-record/src/vod.rs`.
+- `crates/strazh-record/src/vod.rs`.
 - `docs/33-recordings.md`, `docs/34-index.md`.

@@ -61,5 +61,5 @@ WS и MQTT используют один и тот же `event_json`, поэто
 
 ## Ссылки
 
-- `crates/nvr-api/src/lib.rs`.
+- `crates/strazh-api/src/lib.rs`.
 - `docs/30-mqtt.md`.

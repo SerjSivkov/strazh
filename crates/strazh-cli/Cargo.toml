@@ -1,0 +1,36 @@
+[package]
+name = "strazh-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "strazh-bench"
+path = "src/main.rs"
+
+[[bin]]
+name = "strazh"
+path = "src/bin/strazh.rs"
+
+[features]
+default = []
+ort-dynamic = ["strazh-detect/ort-dynamic", "strazh-face/ort-dynamic"]
+openvino = ["strazh-detect/openvino"]
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+libc = { workspace = true }
+strazh-api = { path = "../strazh-api" }
+strazh-capture = { path = "../strazh-capture" }
+strazh-core = { path = "../strazh-core" }
+strazh-detect = { path = "../strazh-detect" }
+strazh-events = { path = "../strazh-events" }
+strazh-face = { path = "../strazh-face" }
+strazh-motion = { path = "../strazh-motion" }
+strazh-record = { path = "../strazh-record" }
+strazh-track = { path = "../strazh-track" }
+serde_json = "1"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

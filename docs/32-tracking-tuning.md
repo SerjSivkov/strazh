@@ -63,6 +63,6 @@ merge_window: 3.0, // секунды
 
 ## Ссылки
 
-- `crates/nvr-track/src/tracker.rs`.
-- `crates/nvr-events/src/event.rs`.
+- `crates/strazh-track/src/tracker.rs`.
+- `crates/strazh-events/src/event.rs`.
 - `docs/31-m5-validation.md`.

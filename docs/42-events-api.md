@@ -72,5 +72,5 @@ GET /api/events/{id}/thumbnail.jpg
 
 ## Ссылки
 
-- `crates/nvr-record/src/db.rs`.
+- `crates/strazh-record/src/db.rs`.
 - `docs/28-events.md`, `docs/30-mqtt.md`.

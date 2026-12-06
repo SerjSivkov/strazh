@@ -1,6 +1,6 @@
 # 34. SQLite-индекс записей (M6.2)
 
-`nvr-record::RecordDb` — совместимое подмножество схемы Frigate.
+`strazh-record::RecordDb` — совместимое подмножество схемы Frigate.
 
 ## Таблицы
 
@@ -59,8 +59,8 @@ M7 (после API-контракта).
 ## Интеграция в runner
 
 ```bash
-nvr-core run --config … \
-  --record-dir /tmp/nvr-cache \
+strazh run --config … \
+  --record-dir /tmp/strazh-cache \
   --recordings-dir /media/frigate/recordings \
   --db-path /media/frigate/frigate.db
 ```
@@ -71,7 +71,7 @@ nvr-core run --config … \
 
 ## Тесты
 
-10 тестов в `nvr-record`:
+10 тестов в `strazh-record`:
 
 - вставка/чтение записи;
 - summary по локальным дате/часу;
@@ -90,5 +90,5 @@ nvr-core run --config … \
 
 ## Ссылки
 
-- `crates/nvr-record/src/db.rs`, `manager.rs`.
+- `crates/strazh-record/src/db.rs`, `manager.rs`.
 - `docs/33-recordings.md`.

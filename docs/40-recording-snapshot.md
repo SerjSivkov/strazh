@@ -19,7 +19,7 @@ LIMIT 1
 
 ## Извлечение кадра
 
-`nvr-record::snapshot_from_recording`:
+`strazh-record::snapshot_from_recording`:
 
 ```bash
 ffmpeg -hide_banner -loglevel error \
@@ -60,5 +60,5 @@ tokio-runtime.
 
 ## Ссылки
 
-- `crates/nvr-record/src/extract.rs`.
+- `crates/strazh-record/src/extract.rs`.
 - `docs/39-recordings-api.md`.

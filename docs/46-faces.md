@@ -1,6 +1,6 @@
 # 46. Лица: детекция и эмбеддинги (M8.1)
 
-Новый crate `nvr-face` повторяет пайплайн Frigate 0.19: YuNet → 5 точек →
+Новый crate `strazh-face` повторяет пайплайн Frigate 0.19: YuNet → 5 точек →
 выравнивание по шаблону ArcFace → эмбеддинг → L2-нормализация.
 
 ## Модели
@@ -77,5 +77,5 @@ FaceNet/ArcFace, NCHW-плоскости, L2 и distance, фильтр мале�
 
 ## Ссылки
 
-- `crates/nvr-face/src/`.
+- `crates/strazh-face/src/`.
 - `docs/27-zones.md`, `architecture/adr-0009-ort-load-dynamic.md`.

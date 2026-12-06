@@ -1,6 +1,6 @@
 # 11. Конфиг: Frigate-совместимое подмножество
 
-`nvr-core` читает тот же YAML, что и Frigate, чтобы не переписывать
+`strazh` читает тот же YAML, что и Frigate, чтобы не переписывать
 `smarthome/nvr/scripts/render_config.py` и не ломать существующее
 развёртывание. Неизвестные ключи игнорируются, а не вызывают ошибку.
 
@@ -102,10 +102,10 @@ full, 9 motion-only — keyframe.
 
 ```bash
 # локально
-cargo run --bin nvr-core -- validate --config /tmp/nvr-config.yml
+cargo run --bin strazh -- validate --config /tmp/strazh-config.yml
 
 # или на сервере (после сборки)
-./target/release/nvr-core validate --config /opt/nvr/config/config.yml
+./target/release/strazh validate --config /opt/nvr/config/config.yml
 ```
 
 Вывод на реальном конфиге (2026-12-05):

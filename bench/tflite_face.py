@@ -6,7 +6,7 @@ Run inside the Frigate container (it has `tflite_runtime` and Pillow):
     python3 /tmp/face-bench/tflite_face.py /tmp/face-bench/aligned/lena.png ...
 
 Prints embedding size, average inference time over 20 runs, and pairwise
-L2 distances between normalized embeddings (same metric as nvr-face).
+L2 distances between normalized embeddings (same metric as strazh-face).
 """
 
 import sys

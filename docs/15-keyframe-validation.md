@@ -5,18 +5,18 @@
 
 ## Стенд
 
-- Сервер `95.167.243.47` (6 vCPU, load ~14), Frigate 0.18.3 работает.
+- Сервер `nvr-host` (6 vCPU, load ~14), Frigate 0.18.3 работает.
 - Камера `gcom_00000080` — motion-only: `detect.enabled: false`, `fps: 1`,
   запись `motion.days: 1`, GCOM HLS 1920×1080.
-- `nvr-core` собран на сервере (`nice -n 19`, 2 job) и запущен внутри
+- `strazh` собран на сервере (`nice -n 19`, 2 job) и запущен внутри
   контейнера `frigate`:
   ```bash
-  docker exec frigate /tmp/nvr-core run \
+  docker exec frigate /tmp/strazh run \
     --config /config/config.yml \
     --ffmpeg /usr/lib/ffmpeg/8.0/bin/ffmpeg \
     --camera gcom_00000080 \
     --duration 30 \
-    --record-dir /tmp/nvr-cache \
+    --record-dir /tmp/strazh-cache \
     --stats-interval 5
   ```
 - Режим выбран автоматически: `detect.enabled: false` → `Keyframe`
@@ -34,7 +34,7 @@
 Итого ~**32.8% одного ядра** (ffmpeg + capture + detect), без общего
 CPU-детектора (он на этой камере не работает, detection выключена).
 
-## nvr-core
+## strazh
 
 Лог:
 
@@ -49,7 +49,7 @@ cpu summary wall_s=30.787 cpu_self_s=0.225 cpu_children_s=1.636
             cpu_total_s=1.860 cpu_pct_one_core=6.04
 ```
 
-| Метрика | Frigate | nvr-core |
+| Метрика | Frigate | strazh |
 | --- | ---: | ---: |
 | CPU на камеру | **32.8%** | **6.04%** |
 | FPS обработки | 1.1 | 0.88 |
@@ -81,14 +81,14 @@ Frigate на тех же камерах (из `/api/stats`):
 | 84 | 33.0 | 0.5 | 0.4 | 33.9 |
 | **Сумма** | | | | **100.6%** |
 
-nvr-core:
+strazh:
 
 ```
 cpu summary wall_s=31.518 cpu_self_s=0.615 cpu_children_s=5.437
             cpu_total_s=6.052 cpu_pct_one_core=19.20
 ```
 
-| Метрика | Frigate | nvr-core |
+| Метрика | Frigate | strazh |
 | --- | ---: | ---: |
 | CPU на 3 камеры | **100.6%** | **19.2%** |
 | CPU на камеру | ~33.5% | ~6.4% |
@@ -102,7 +102,7 @@ cpu summary wall_s=31.518 cpu_self_s=0.615 cpu_children_s=5.437
 ### Экстраполяция на 9 motion-only камер
 
 - Frigate: ~9 × 33.5% ≈ **302%**.
-- nvr-core: ~9 × 6.4% ≈ **58%**.
+- strazh: ~9 × 6.4% ≈ **58%**.
 - Экономия ≈ **244%**.
 
 При baseline 438.5% это ~**195%** суммарно (плюс 4 приоритетные камеры на
@@ -127,7 +127,7 @@ full decode на камерах с высоким риском. Это нужн�
 
 ## Чего в сравнении нет
 
-nvr-core пока **не делает**:
+strazh пока **не делает**:
 - preview-сегменты (Frigate `output` ~9% на все камеры);
 - birdseye;
 - события/review/БД/MQTT;
@@ -139,7 +139,7 @@ nvr-core пока **не делает**:
 ## Экстраполяция на 9 motion-only камер
 
 - Frigate: 9 × ~32.8% ≈ **295%**.
-- nvr-core: 9 × ~6.0% ≈ **54%**.
+- strazh: 9 × ~6.0% ≈ **54%**.
 - Экономия ≈ **240%**.
 
 При baseline 438.5% это даёт ~**200%** суммарно (плюс 4 приоритетные камеры
@@ -151,7 +151,7 @@ nvr-core пока **не делает**:
 - `calibrating=true` на камере 80: уличная сцена с постоянным движением,
   motion-боксов много (218 за 23 кадра). Качество motion ещё не сравнивалось
   с Frigate (M3.5).
-- Сегменты пишутся в `/tmp/nvr-cache` и не индексируются/не переносятся
+- Сегменты пишутся в `/tmp/strazh-cache` и не индексируются/не переносятся
   (M6).
 - Нет масок для камеры 80 (в конфиге их нет).
 

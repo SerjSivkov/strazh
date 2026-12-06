@@ -17,7 +17,7 @@ version 1.24.4
 ## Сборка
 
 ```bash
-cargo build --release --bin nvr-core --features ort-dynamic
+cargo build --release --bin strazh --features ort-dynamic
 ```
 
 `ort` собирается с `default-features = false`,
@@ -27,7 +27,7 @@ cargo build --release --bin nvr-core --features ort-dynamic
 ## Запуск
 
 ```bash
-nvr-core run --config /config/config.yml \
+strazh run --config /config/config.yml \
   --camera gcom_00000034 \
   --duration 30 \
   --detector ort \

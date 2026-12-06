@@ -36,7 +36,7 @@ GET /api/vod/{camera}/start/{start}/end/{end}/seg_00001.m4s
 - `master.m3u8` — алиас `index.m3u8` (одна дорожка, без variant-плейлиста);
 - имена файлов ограничены белым списком (`master/index.m3u8`, `init.mp4`,
   `seg_<digits>.m4s`) — path traversal невозможен;
-- `vod_dir` по умолчанию `$TMPDIR/nvr-vod`, задаётся `--vod-dir`.
+- `vod_dir` по умолчанию `$TMPDIR/strazh-vod`, задаётся `--vod-dir`.
 
 ## Тесты
 
@@ -56,5 +56,5 @@ GET /api/vod/{camera}/start/{start}/end/{end}/seg_00001.m4s
 
 ## Ссылки
 
-- `crates/nvr-record/src/vod.rs`.
+- `crates/strazh-record/src/vod.rs`.
 - `docs/36-vod.md`, `docs/42-events-api.md`.

@@ -25,7 +25,7 @@
 2. Отдельная БД, чтобы не смешивать индексы до cutover:
 
    ```bash
-   --db-path /media/frigate/nvr-core.db
+   --db-path /media/frigate/strazh.db
    ```
 
    Frigate продолжает писать в свою `frigate.db`; наш индекс — свой.
@@ -34,31 +34,31 @@
 3. Каталоги:
 
    ```bash
-   /tmp/nvr-cache              # сегменты до переноса
+   /tmp/strazh-cache              # сегменты до переноса
    /media/frigate/recordings   # раскладка Frigate (общая)
-   /media/frigate/nvr-snapshots
+   /media/frigate/strazh-snapshots
    /media/frigate/preview
-   /media/frigate/nvr-vod
+   /media/frigate/strazh-vod
    /media/frigate/clips/faces  # обучающие фото (если лица)
    ```
 
 4. Проверить, что порт API свободен (`5001`) и MQTT client_id не
-   конфликтует с Frigate (`nvr-core`).
+   конфликтует с Frigate (`strazh`).
 
 ## M9.1 Параллельный запуск (1–2 камеры)
 
-Frigate не трогаем: nvr-core читает те же HLS-потоки, но **без записи**.
+Frigate не трогаем: strazh читает те же HLS-потоки, но **без записи**.
 
 ```bash
-nvr-core run --config /opt/nvr/config.yml \
+strazh run --config /opt/nvr/config.yml \
   --camera gcom_00000034 --camera gcom_00000040 \
   --duration 900 \
   --detector openvino \
   --model /openvino-model/ssdlite_mobilenet_v2.xml \
   --model-bin /openvino-model/ssdlite_mobilenet_v2.bin \
   --api-addr 127.0.0.1:5001 \
-  --db-path /media/frigate/nvr-core.db \
-  --snapshot-dir /media/frigate/nvr-snapshots \
+  --db-path /media/frigate/strazh.db \
+  --snapshot-dir /media/frigate/strazh-snapshots \
   --preview-dir /media/frigate/preview \
   --stats-interval 10
 ```
@@ -67,27 +67,27 @@ nvr-core run --config /opt/nvr/config.yml \
 
 - нет рестартов камер (watchdog), `read_ms` стабилен;
 - события/снапшоты появляются, `/api/stats` отдаёт счётчики;
-- CPU nvr-core на 2 камерах заметно ниже, чем вклад этих камер в Frigate;
+- CPU strazh на 2 камерах заметно ниже, чем вклад этих камер в Frigate;
 - ложные срабатывания не хуже Frigate (сравнить debug dump).
 
 ## M9.2 Cutover 4 detect-камер
 
 1. В конфиге Frigate отключить эти камеры (`enabled: false`), перезапустить
    Frigate — освобождается декод.
-2. Запустить nvr-core на них с записью:
+2. Запустить strazh на них с записью:
 
    ```bash
-   nvr-core run --config /opt/nvr/config.yml \
+   strazh run --config /opt/nvr/config.yml \
      --camera gcom_00000034 --camera gcom_00000040 \
      --camera gcom_00000092 --camera gcom_00000100 \
      --detector openvino --model … --model-bin … \
-     --record-dir /tmp/nvr-cache \
+     --record-dir /tmp/strazh-cache \
      --recordings-dir /media/frigate/recordings \
-     --db-path /media/frigate/nvr-core.db \
+     --db-path /media/frigate/strazh.db \
      --retain-days 3 \
-     --snapshot-dir /media/frigate/nvr-snapshots \
+     --snapshot-dir /media/frigate/strazh-snapshots \
      --preview-dir /media/frigate/preview \
-     --vod-dir /media/frigate/nvr-vod \
+     --vod-dir /media/frigate/strazh-vod \
      --api-addr 0.0.0.0:5001
    ```
 
@@ -115,19 +115,19 @@ docker stop frigate
 
 1. `docker start frigate`.
 2. Вернуть `enabled: true` для камер в конфиге Frigate.
-3. Остановить nvr-core.
-4. Frigate использует свою БД и записи — они не менялись (nvr-core писал
-   в отдельную `nvr-core.db`; сегменты в общей раскладке совместимы).
+3. Остановить strazh.
+4. Frigate использует свою БД и записи — они не менялись (strazh писал
+   в отдельную `strazh.db`; сегменты в общей раскладке совместимы).
 
 ## Риски
 
 - **Двойной декод** на этапе параллельного запуска: кратковременно растёт
   CPU; держать окно коротким и на 1–2 камерах.
-- **Общие каталоги записи**: nvr-core пишет в ту же раскладку, что
+- **Общие каталоги записи**: strazh пишет в ту же раскладку, что
   Frigate; при откате Frigate увидит чужие сегменты — они совместимы по
   имени/пути, но в его БД их не будет. При сомнениях использовать
   отдельный `--recordings-dir` до cutover.
-- **MQTT**: одинаковый `client_id` вызовет разрыв сессий; у нас `nvr-core`.
+- **MQTT**: одинаковый `client_id` вызовет разрыв сессий; у нас `strazh`.
 - **Лица**: ArcFace R50 тяжёл (docs/48); включать после cutover и лучше с
   лёгкой моделью.
 - **API**: клиенты должны знать про порт 5001 или проксировать 5000.

@@ -88,4 +88,4 @@ label не в `track`, площадь/ratio/score вне границ.
 - Frigate: `frigate/util/object.py` (`reduce_detections`,
   `is_object_filtered`), `frigate/const.py` (`LABEL_NMS_MAP`,
   `LABEL_CONSOLIDATION_MAP`).
-- `crates/nvr-detect/src/nms.rs`.
+- `crates/strazh-detect/src/nms.rs`.

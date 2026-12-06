@@ -53,5 +53,5 @@
 
 ## Ссылки
 
-- `crates/nvr-api/src/lib.rs`.
+- `crates/strazh-api/src/lib.rs`.
 - `docs/34-index.md`.

@@ -73,7 +73,7 @@ birdseye, UI.
    - reconnect/watchdog;
    - режимы `full`/`keyframe`/`passthrough`.
 3. **Motion** (1 нед):
-   - перенести `nvr-motion` в пайплайн, маски, метрики;
+   - перенести `strazh-motion` в пайплайн, маски, метрики;
    - сравнить боксы с Frigate на тех же записях.
 4. **Detect** (2 нед):
    - регионы, tensor prep, ONNX Runtime (CPU) или TFLite;
@@ -91,7 +91,7 @@ birdseye, UI.
      `/api/{cam}/recordings/{ts}/snapshot.jpg`;
    - preview frames, VOD/clip — минимум для приложения.
 8. **Параллельный запуск** (1 нед):
-   - nvr-core на 1–2 камерах рядом с Frigate;
+   - strazh на 1–2 камерах рядом с Frigate;
    - сравнение CPU, latency, качества.
 
 ### Критерии выхода

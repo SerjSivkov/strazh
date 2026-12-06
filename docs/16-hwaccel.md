@@ -49,10 +49,10 @@ motion, tensor prep, детектор и запись. На QSV это обыч�
 
 ## Что уже есть в коде
 
-- `nvr-capture::CaptureConfig.hwaccel: Option<String>` → добавляет
+- `strazh-capture::CaptureConfig.hwaccel: Option<String>` → добавляет
   `-hwaccel <name>` перед `-i`.
-- `nvr-bench --hwaccel vaapi` уже работает для проверки.
-- `nvr-core run` пока передаёт `None`: в конфиге Frigate `hwaccel_args` —
+- `strazh-bench --hwaccel vaapi` уже работает для проверки.
+- `strazh run` пока передаёт `None`: в конфиге Frigate `hwaccel_args` —
   это пресеты (`preset-vaapi` и т.п.), их нужно маппить в аргументы ffmpeg.
   Это M2.6b.
 - Автодетект (`/dev/dri`, `nvidia-smi`) — M2.6b.

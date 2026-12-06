@@ -1,14 +1,14 @@
-# Пример запуска nvr-core рядом с Frigate (Phase 1).
+# Пример запуска strazh рядом с Frigate (Phase 1).
 #
 # Пока это только бенчмарк: он не пишет записи и не поднимает API.
 # go2rtc оставлен как sidecar для live — его не переписываем.
 
 services:
-  nvr-bench:
+  strazh-bench:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: nvr-core/bench:dev
+    image: strazh/bench:dev
     command:
       - "--input"
       - "https://smart.10g-com.ru/hls/00000034/index.m3u8"
@@ -20,7 +20,7 @@ services:
       - "1280"
       - "--height"
       - "720"
-    # Для реального cutover здесь будет nvr-core с volume /media/frigate,
+    # Для реального cutover здесь будет strazh с volume /media/frigate,
     # конфигом и портами 5000/8971.
     restart: "no"
 

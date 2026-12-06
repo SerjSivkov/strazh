@@ -36,7 +36,7 @@ PreviewConfig {
 ## Runner
 
 ```bash
-nvr-core run --config … \
+strazh run --config … \
   --preview-dir /tmp/preview \
   --preview-fps 1
 ```
@@ -78,5 +78,5 @@ resize, список по диапазону, retention, санитизация 
 
 ## Ссылки
 
-- `crates/nvr-record/src/preview.rs`.
+- `crates/strazh-record/src/preview.rs`.
 - `docs/29-snapshots.md`.

@@ -1,7 +1,7 @@
 # 33. Запись: раскладка сегментов (M6.1)
 
 FFmpeg уже пишет сегменты в cache (`-f segment -segment_format mp4`,
-`-c:v copy`). `nvr-record` переносит завершённые сегменты в раскладку
+`-c:v copy`). `strazh-record` переносит завершённые сегменты в раскладку
 Frigate.
 
 ## Имена сегментов
@@ -67,6 +67,6 @@ let moved = manager.process()?; // только завершённые сегм�
 
 ## Ссылки
 
-- `crates/nvr-record/src/segment.rs`, `manager.rs`.
-- `crates/nvr-capture` (`RecordOutput`).
+- `crates/strazh-record/src/segment.rs`, `manager.rs`.
+- `crates/strazh-capture` (`RecordOutput`).
 - `docs/12-frame-pipeline.md`.

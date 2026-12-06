@@ -1,0 +1,11 @@
+[package]
+name = "strazh-motion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+strazh-core = { path = "../strazh-core" }
+serde_json = "1"
+wide = "0.7"

@@ -67,5 +67,5 @@ bytes=123456789 pool_available=7 pool_capacity=8 motion_ms=1.9 …
 
 ## Ссылки
 
-- `crates/nvr-capture/src/lib.rs`.
-- `crates/nvr-core/src/frame.rs`, `docs/38-api.md`.
+- `crates/strazh-capture/src/lib.rs`.
+- `crates/strazh-core/src/frame.rs`, `docs/38-api.md`.

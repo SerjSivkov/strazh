@@ -2,7 +2,7 @@
 """Measure OpenCV FaceDetectorYN (the detector Frigate uses) on test images.
 
 Run inside the Frigate container. Uses the same facedet.onnx and the same
-640×640 letterbox as nvr-face.
+640×640 letterbox as strazh-face.
 """
 
 import sys

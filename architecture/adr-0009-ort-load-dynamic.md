@@ -25,7 +25,7 @@ version: 1.24.4
 
 Добавить **опциональный** бэкенд `ort` в режиме `load-dynamic`:
 
-- feature `ort-dynamic` в `nvr-detect` и `nvr-cli`;
+- feature `ort-dynamic` в `strazh-detect` и `strazh-cli`;
 - `ort` с `default-features = false`, `features = ["std", "load-dynamic", "api-24"]`;
 - библиотека загружается в рантайме через `ort::init_from(path)`;
 - путь задаётся `--onnx-lib` (по умолчанию в скрипте — путь из контейнера);
@@ -60,6 +60,6 @@ version: 1.24.4
 
 ## Ссылки
 
-- `crates/nvr-detect/src/ort_detector.rs`.
+- `crates/strazh-detect/src/ort_detector.rs`.
 - `docs/24-ort.md`.
 - ADR-0008 (tract как переносимый fallback).

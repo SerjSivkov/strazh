@@ -30,8 +30,8 @@ RetentionConfig {
 ## Интеграция в runner
 
 ```bash
-nvr-core run --config … \
-  --record-dir /tmp/nvr-cache \
+strazh run --config … \
+  --record-dir /tmp/strazh-cache \
   --recordings-dir /media/frigate/recordings \
   --retain-days 3
 ```
@@ -59,5 +59,5 @@ nvr-core run --config … \
 
 ## Ссылки
 
-- `crates/nvr-record/src/retention.rs`.
+- `crates/strazh-record/src/retention.rs`.
 - `docs/34-index.md`.

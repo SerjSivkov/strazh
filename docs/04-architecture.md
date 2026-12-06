@@ -1,4 +1,4 @@
-# 04. Целевая архитектура nvr-core
+# 04. Целевая архитектура strazh
 
 ## 1. Принципы
 
@@ -19,7 +19,7 @@
 
 ```mermaid
 flowchart TD
-    subgraph nvr-core[Один Rust-процесс]
+    subgraph strazh[Один Rust-процесс]
         SUP[Supervisor: камеры, рестарты, health]
         API[axum API + WebSocket + MQTT]
         DB[(SQLite WAL)]
@@ -131,7 +131,7 @@ pub struct FrameBuffer {
 
 ## 5. Motion
 
-Алгоритм (уже реализован в `crates/nvr-motion`):
+Алгоритм (уже реализован в `crates/strazh-motion`):
 
 1. luma plane, целочисленный area-downscale до ~320×180;
 2. маска (полигоны → bitmap);
@@ -224,7 +224,7 @@ Sidecar-протокол: Unix socket + `bytes`/SHM; запрос `{id, tensor}`
   `/api/{cam}/recordings/{ts}/snapshot.jpg`.
 - **Birdseye**: опционально; композит в canvas, mpeg1/HLS. По умолчанию
   выключен (в отличие от Frigate), включается явно.
-- **Live**: go2rtc sidecar (HLS/WebRTC/RTSP); nvr-core отдаёт ему поток
+- **Live**: go2rtc sidecar (HLS/WebRTC/RTSP); strazh отдаёт ему поток
   или сам restream'ит через go2rtc API.
 
 ## 10. API / MQTT
@@ -285,7 +285,7 @@ Sidecar-протокол: Unix socket + `bytes`/SHM; запрос `{id, tensor}`
 
 ## 15. Деплой
 
-- Один бинарник `nvr-core` + системные libav* (или статическая сборка).
+- Один бинарник `strazh` + системные libav* (или статическая сборка).
 - Docker: `debian-slim` + ffmpeg libs; без Python.
 - go2rtc — отдельный контейнер/бинарь.
 - Конфиг и медиа — volume.
@@ -294,9 +294,9 @@ Sidecar-протокол: Unix socket + `bytes`/SHM; запрос `{id, tensor}`
 
 ## 16. Миграция (strangler)
 
-1. Запустить nvr-core на 1–2 камерах параллельно с Frigate (отдельные
+1. Запустить strazh на 1–2 камерах параллельно с Frigate (отдельные
    порты/каталоги), сравнить CPU, latency, записи.
-2. Переключить приложение на nvr-core для этих камер (или на тестовый
+2. Переключить приложение на strazh для этих камер (или на тестовый
    инстанс).
 3. Расширять на все приоритетные, затем на motion-only.
 4. Оставить Frigate как fallback на 1–2 недели.
@@ -306,15 +306,15 @@ Sidecar-протокол: Unix socket + `bytes`/SHM; запрос `{id, tensor}`
 
 ```
 crates/
-  nvr-core/       Frame, Rect, PixelFormat, конфиг, ошибки
-  nvr-capture/    libav* demux/decode/scale (сейчас — ffmpeg child)
-  nvr-motion/     motion detector
-  nvr-detect/     регионы, tensor prep, trait Detector, ONNX/TFLite
-  nvr-track/      трекер
-  nvr-record/     remux, сегменты, ретеншн, SQLite
-  nvr-output/     preview, snapshots, birdseye
-  nvr-api/        axum, MQTT, WebSocket, stats
-  nvr-cli/        nvr-core binary, nvr-bench
+  strazh/       Frame, Rect, PixelFormat, конфиг, ошибки
+  strazh-capture/    libav* demux/decode/scale (сейчас — ffmpeg child)
+  strazh-motion/     motion detector
+  strazh-detect/     регионы, tensor prep, trait Detector, ONNX/TFLite
+  strazh-track/      трекер
+  strazh-record/     remux, сегменты, ретеншн, SQLite
+  strazh-output/     preview, snapshots, birdseye
+  strazh-api/        axum, MQTT, WebSocket, stats
+  strazh-cli/        strazh binary, strazh-bench
 ```
 
 ## 18. Ключевые зависимости (план)

@@ -74,5 +74,5 @@ let detections = detector.detect(&tensor)?;
 ## Ссылки
 
 - Frigate: `frigate/video/detect.py` (`detect`), `frigate/object_detection/base.py`.
-- `crates/nvr-detect/src/detector.rs`.
+- `crates/strazh-detect/src/detector.rs`.
 - `docs/18-tensor-prep.md`, `docs/17-detection-regions.md`.

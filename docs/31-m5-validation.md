@@ -9,15 +9,15 @@
   `GET /api/events/1796493605.819078-gznw5a/clip.mp4` (29 МБ).
 - Локальный конфиг `testperson`, input `/tmp/person.mp4`, detect 1280×720
   5 fps, без записи.
-- `nvr-core run --detector openvino --max-regions 1 --duration 15
-  --snapshot-dir /tmp/nvr-snapshots` внутри контейнера Frigate.
+- `strazh run --detector openvino --max-regions 1 --duration 15
+  --snapshot-dir /tmp/strazh-snapshots` внутри контейнера Frigate.
 - MQTT в конфиге выключен, поэтому публикатор не создавался.
 
 ## Результат
 
 ```
 event started  event_id=1796494739.776324-testperson-1 label=person
-snapshot saved event_id=...-1 path=/tmp/nvr-snapshots/testperson-...-1.jpg
+snapshot saved event_id=...-1 path=/tmp/strazh-snapshots/testperson-...-1.jpg
 stats frames=12 fps=2.33 detections_total=1 tracks_total=7
       events_started_total=1 snapshots_total=1 active_events=1
 stats frames=34 fps=3.27 detections_total=8 tracks_total=24

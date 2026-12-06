@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Локальный бенчмарк nvr-core: синтетика + файл + (опционально) реальный поток.
+# Локальный бенчмарк strazh: синтетика + файл + (опционально) реальный поток.
 #
 # Использование:
 #   ./bench/run.sh                     # синтетика + файл
@@ -13,13 +13,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-BIN="$ROOT/target/release/nvr-bench"
-VIDEO="${TMPDIR:-/tmp}/nvr-test.mp4"
+BIN="$ROOT/target/release/strazh-bench"
+VIDEO="${TMPDIR:-/tmp}/strazh-test.mp4"
 STREAM="${1:-}"
 
 if [[ ! -x "$BIN" ]]; then
   echo "==> building release"
-  cargo build --release --bin nvr-bench
+  cargo build --release --bin strazh-bench
 fi
 
 if [[ ! -f "$VIDEO" ]]; then

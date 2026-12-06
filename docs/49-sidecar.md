@@ -6,8 +6,8 @@ Unix-сокет. См. [ADR-0011](../architecture/adr-0011-detector-sidecar.md).
 ## Использование
 
 ```bash
-nvr-core run --config … --detector sidecar \
-  --sidecar-socket /run/nvr/detector.sock \
+strazh run --config … --detector sidecar \
+  --sidecar-socket /run/strazh/detector.sock \
   --confidence 0.4
 ```
 
@@ -48,7 +48,7 @@ response: status u8 (0 ok, 1 error) | body_len u32 LE | body JSON
 import json, socket, struct
 from pathlib import Path
 
-path = Path("/run/nvr/detector.sock")
+path = Path("/run/strazh/detector.sock")
 path.unlink(missing_ok=True)
 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 server.bind(str(path))
@@ -72,12 +72,12 @@ while True:
 
 ## Клиент
 
-`nvr_detect::SidecarDetector`:
+`strazh_detect::SidecarDetector`:
 
 ```rust
 let spec = InputSpec { width: 640, height: 640, layout: Layout::Nhwc,
                        pixel_format: ModelPixelFormat::Rgb, dtype: DType::U8 };
-let detector = SidecarDetector::new("/run/nvr/detector.sock", spec, 0.4);
+let detector = SidecarDetector::new("/run/strazh/detector.sock", spec, 0.4);
 ```
 
 - проверяет shape тензора до отправки;
@@ -99,5 +99,5 @@ let detector = SidecarDetector::new("/run/nvr/detector.sock", spec, 0.4);
 
 ## Ссылки
 
-- `crates/nvr-detect/src/sidecar.rs`.
+- `crates/strazh-detect/src/sidecar.rs`.
 - `architecture/adr-0011-detector-sidecar.md`.

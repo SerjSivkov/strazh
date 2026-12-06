@@ -24,7 +24,7 @@ output: detection_out  [1,1,100,7] float32
 ## Сборка
 
 ```bash
-cargo build --release --bin nvr-core --features openvino
+cargo build --release --bin strazh --features openvino
 ```
 
 Крейт `openvino 0.11` собран с `runtime-linking`: на этапе сборки
@@ -33,7 +33,7 @@ OpenVINO не линкуется.
 ## Запуск
 
 ```bash
-nvr-core run --config /config/config.yml \
+strazh run --config /config/config.yml \
   --camera gcom_00000034 \
   --duration 30 \
   --detector openvino \
@@ -48,7 +48,7 @@ nvr-core run --config /config/config.yml \
 
 ```bash
 LD_LIBRARY_PATH=/usr/local/lib/python3.11/dist-packages/openvino/libs \
-  nvr-core run ...
+  strazh run ...
 ```
 
 Или через скрипт:
@@ -107,7 +107,7 @@ detections_total=4 (person)
 Оценка на 4 приоритетные камеры: ~4 × 70% ≈ **2.8 ядра**, плюс 9
 motion-only ~0.6 ядра — ~3.4 из 6. Влезает, но запас небольшой. Для
 сравнения, Frigate на 4 камерах тратит ~145% (ffmpeg+detector+motion), то
-есть nvr-core пока **не экономнее** на приоритетных камерах; основной
+есть strazh пока **не экономнее** на приоритетных камерах; основной
 выигрыш остаётся на 9 motion-only (keyframe, 5.24×).
 
 ### Камера 40 (person-rich)

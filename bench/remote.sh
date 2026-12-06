@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Сборка nvr-bench под Linux x86_64 и запуск на сервере с Frigate.
+# Сборка strazh-bench под Linux x86_64 и запуск на сервере с Frigate.
 #
 # Использование:
 #   ./bench/remote.sh                                  # full decode, 30 s
@@ -16,15 +16,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOST="${NVR_HOST:-root@95.167.243.47}"
-KEY="${NVR_KEY:-$HOME/.ssh/nvr_vps}"
+HOST="${STRAZH_HOST:-root@nvr-host}"
+KEY="${STRAZH_KEY:-$HOME/.ssh/nvr_vps}"
 STREAM="${1:-https://smart.10g-com.ru/hls/00000034/index.m3u8}"
 DURATION="${DURATION:-30}"
 FPS="${FPS:-5}"
 WIDTH="${WIDTH:-1280}"
 HEIGHT="${HEIGHT:-720}"
 MODE="${MODE:-full}"
-FFMPEG="${NVR_FFMPEG:-/usr/lib/ffmpeg/8.0/bin/ffmpeg}"
+FFMPEG="${STRAZH_FFMPEG:-/usr/lib/ffmpeg/8.0/bin/ffmpeg}"
 SSH_OPTS=(-i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new)
 
 EXTRA=()
@@ -51,33 +51,33 @@ if [[ "$BUILD" == "local" ]]; then
     -w /src \
     -e CARGO_TARGET_DIR=/src/target-linux \
     rust:1.96-bookworm \
-    cargo build --release --bin nvr-bench
+    cargo build --release --bin strazh-bench
 
-  BIN="$ROOT/target-linux/release/nvr-bench"
+  BIN="$ROOT/target-linux/release/strazh-bench"
   if [[ ! -x "$BIN" ]]; then
     echo "build failed: $BIN not found" >&2
     exit 1
   fi
 
-  echo "==> copying to $HOST:/tmp/nvr-bench"
-  scp -q "${SSH_OPTS[@]}" "$BIN" "$HOST:/tmp/nvr-bench"
-  REMOTE_BIN=/tmp/nvr-bench
+  echo "==> copying to $HOST:/tmp/strazh-bench"
+  scp -q "${SSH_OPTS[@]}" "$BIN" "$HOST:/tmp/strazh-bench"
+  REMOTE_BIN=/tmp/strazh-bench
 else
   echo "==> building on server with cargo (nice -n 19, 2 jobs)"
   rsync -a --delete \
     --exclude target \
     --exclude target-linux \
     --exclude .git \
-    "$ROOT/" "$HOST:/tmp/nvr-core/"
+    "$ROOT/" "$HOST:/tmp/strazh/"
 
   ssh "${SSH_OPTS[@]}" "$HOST" \
-    "cd /tmp/nvr-core && CARGO_BUILD_JOBS=2 nice -n 19 cargo build --release --bin nvr-bench"
+    "cd /tmp/strazh && CARGO_BUILD_JOBS=2 nice -n 19 cargo build --release --bin strazh-bench"
 
-  REMOTE_BIN=/tmp/nvr-core/target/release/nvr-bench
+  REMOTE_BIN=/tmp/strazh/target/release/strazh-bench
 fi
 
-REMOTE="docker cp $REMOTE_BIN frigate:/tmp/nvr-bench && \
-docker exec frigate /tmp/nvr-bench \
+REMOTE="docker cp $REMOTE_BIN frigate:/tmp/strazh-bench && \
+docker exec frigate /tmp/strazh-bench \
   --ffmpeg $FFMPEG \
   --input '$STREAM' \
   --duration $DURATION \

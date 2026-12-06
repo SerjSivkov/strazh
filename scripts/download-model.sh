@@ -8,7 +8,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST="${1:-$ROOT/models/yolov8n.onnx}"
-URL="${NVR_MODEL_URL:-https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.onnx}"
+URL="${STRAZH_MODEL_URL:-https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.onnx}"
 
 mkdir -p "$(dirname "$DEST")"
 

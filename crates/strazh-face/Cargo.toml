@@ -1,0 +1,24 @@
+[package]
+name = "strazh-face"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+ort-dynamic = ["dep:ort"]
+
+[[bin]]
+name = "strazh-face-bench"
+path = "src/bin/face_bench.rs"
+required-features = ["ort-dynamic"]
+
+[dependencies]
+libc = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+strazh-core = { path = "../strazh-core" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = ["std", "load-dynamic", "api-24"] }

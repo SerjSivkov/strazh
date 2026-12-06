@@ -1,16 +1,16 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/nvr-core",
-    "crates/nvr-capture",
-    "crates/nvr-motion",
-    "crates/nvr-detect",
-    "crates/nvr-track",
-    "crates/nvr-events",
-    "crates/nvr-record",
-    "crates/nvr-api",
-    "crates/nvr-face",
-    "crates/nvr-cli",
+    "crates/strazh-core",
+    "crates/strazh-capture",
+    "crates/strazh-motion",
+    "crates/strazh-detect",
+    "crates/strazh-track",
+    "crates/strazh-events",
+    "crates/strazh-record",
+    "crates/strazh-api",
+    "crates/strazh-face",
+    "crates/strazh-cli",
 ]
 
 [workspace.package]

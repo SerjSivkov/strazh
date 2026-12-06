@@ -31,7 +31,7 @@ output: detection_out  [1,1,100,7] float32
 
 Добавить **опциональный** OpenVINO-бэкенд:
 
-- feature `openvino` в `nvr-detect`/`nvr-cli`;
+- feature `openvino` в `strazh-detect`/`strazh-cli`;
 - крейт `openvino 0.11` с `runtime-linking` (C API через `libloading`,
   без линковки на этапе сборки);
 - `OpenVinoDetector` для SSD 300, парсер `parse_ssd7`;
@@ -69,6 +69,6 @@ output: detection_out  [1,1,100,7] float32
 
 ## Ссылки
 
-- `crates/nvr-detect/src/openvino_detector.rs`.
+- `crates/strazh-detect/src/openvino_detector.rs`.
 - `docs/25-openvino.md`.
 - ADR-0008 (tract), ADR-0009 (ort).

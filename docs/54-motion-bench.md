@@ -5,24 +5,24 @@
 
 ## Методика
 
-- Сервер `95.167.243.47`, контейнер `frigate`, load average ~25 (Frigate
+- Сервер `nvr-host`, контейнер `frigate`, load average ~25 (Frigate
   занимает ~600% CPU) — абсолютные числа пессимистичны, важны соотношения.
 - Клипы 1280×720, 25 fps, 10 с, H.264: `static`, `moving` (квадрат
   движется), `flash` (вспышка на 5–5.2 с).
 - Frigate: `bench/frigate_motion.py` — кадры декодируются OpenCV,
   конвертируются в YUV420p (формат камеры Frigate), замеряется только
   `detect()`.
-- nvr-core: `nvr-bench --input clip --fps 5` — декод FFmpeg, замер только
+- strazh: `strazh-bench --input clip --fps 5` — декод FFmpeg, замер только
   `MotionDetector::detect`; `--motion-height` и пороги те же.
 - Параметры: `threshold=25`, `contour_area=20`, `frame_alpha=0.05`,
   `improve_contrast=false`.
 
 ## Результаты (moving, 3 прогона)
 
-| motion height | nvr-core avg | Frigate avg | отношение |
+| motion height | strazh avg | Frigate avg | отношение |
 | --- | --- | --- | --- |
-| 180 (наш default) | 1.33–1.62 ms | 2.82–3.41 ms | **nvr ~2× быстрее** |
-| 100 (default Frigate) | 2.16–2.75 ms | 1.67–1.80 ms | nvr ~1.3–1.5× медленнее |
+| 180 (наш default) | 1.33–1.62 ms | 2.82–3.41 ms | **strazh ~2× быстрее** |
+| 100 (default Frigate) | 2.16–2.75 ms | 1.67–1.80 ms | strazh ~1.3–1.5× медленнее |
 
 p50 при 180: 0.70–0.80 ms против 1.31–1.60 ms; при 100: 1.17–1.78 против
 0.84–0.86. p95/max шумят из-за конкуренции с Frigate.
@@ -67,8 +67,8 @@ docker exec frigate sh /tmp/motion-bench/make_motion_clips.sh
 docker exec -e PYTHONPATH=/opt/frigate frigate \
   python3 /tmp/motion-bench/frigate_motion.py /tmp/motion-bench/moving.mp4 180
 
-# nvr-core
-docker exec frigate /tmp/nvr-bench --ffmpeg /usr/lib/ffmpeg/8.0/bin/ffmpeg \
+# strazh
+docker exec frigate /tmp/strazh-bench --ffmpeg /usr/lib/ffmpeg/8.0/bin/ffmpeg \
   --input /tmp/motion-bench/moving.mp4 --duration 10 --fps 5 \
   --motion-height 180 --threshold 25 --min-area 20
 ```

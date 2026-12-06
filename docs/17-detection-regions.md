@@ -49,7 +49,7 @@ y = аналогично
 ## Startup grid
 
 Frigate учит размеры регионов по ячейкам 8×8 и при старте прогоняет 8 самых
-популярных. В nvr-core `RegionGrid` уже есть, но **обучение из БД** появится
+популярных. В strazh `RegionGrid` уже есть, но **обучение из БД** появится
 вместе с SQLite (M6). Пока `RegionGrid::default()` пуст, и
 `get_startup_regions` возвращает пустой список — это корректное поведение
 первого запуска: регионы берутся только из motion.
@@ -67,5 +67,5 @@ Frigate учит размеры регионов по ячейкам 8×8 и п�
 
 - Frigate: `frigate/util/object.py`, `frigate/util/image.py`
   (`calculate_region`).
-- `crates/nvr-detect/src/region.rs`.
+- `crates/strazh-detect/src/region.rs`.
 - ADR-0005: совместимость с Frigate.

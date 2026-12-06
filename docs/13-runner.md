@@ -1,31 +1,31 @@
 # 13. Runner: capture + motion + record
 
-`nvr-core run` — первый end-to-end запуск: конфиг → capture → motion →
+`strazh run` — первый end-to-end запуск: конфиг → capture → motion →
 (опционально) запись сегментов. Детекции, трекинга и API пока нет.
 
 ## Команды
 
 ```bash
 # Проверить конфиг и увидеть план по камерам
-nvr-core validate --config /opt/nvr/config/config.yml
+strazh validate --config /opt/nvr/config/config.yml
 
 # Запустить все включённые камеры на 60 секунд
-nvr-core run --config /opt/nvr/config/config.yml --duration 60
+strazh run --config /opt/nvr/config/config.yml --duration 60
 
 # Одна камера, запись сегментов, статистика раз в 5 секунд
-nvr-core run --config /opt/nvr/config/config.yml \
+strazh run --config /opt/nvr/config/config.yml \
   --camera gcom_00000034 \
   --duration 60 \
-  --record-dir /tmp/nvr-cache \
+  --record-dir /tmp/strazh-cache \
   --stats-interval 5
 
 # На сервере внутри контейнера Frigate
-docker exec frigate /tmp/nvr-core run \
+docker exec frigate /tmp/strazh run \
   --config /config/config.yml \
   --ffmpeg /usr/lib/ffmpeg/8.0/bin/ffmpeg \
   --camera gcom_00000080 \
   --duration 60 \
-  --record-dir /tmp/nvr-cache
+  --record-dir /tmp/strazh-cache
 ```
 
 ## Опции
@@ -92,20 +92,20 @@ run_camera:
 ## Локальная проверка
 
 ```bash
-cat > /tmp/nvr-local.yml <<'YAML'
+cat > /tmp/strazh-local.yml <<'YAML'
 cameras:
   testcam:
-    input: /tmp/nvr-test.mp4
+    input: /tmp/strazh-test.mp4
     detect: {enabled: true, fps: 5, width: 1280, height: 720}
     record: {enabled: true, continuous: {days: 1}}
   motioncam:
-    input: /tmp/nvr-test.mp4
+    input: /tmp/strazh-test.mp4
     detect: {enabled: false, fps: 1, width: 1280, height: 720}
     record: {enabled: true, motion: {days: 1}}
 YAML
 
-nvr-core run --config /tmp/nvr-local.yml --duration 8 \
-  --record-dir /tmp/nvr-run-rec --stats-interval 3
+strazh run --config /tmp/strazh-local.yml --duration 8 \
+  --record-dir /tmp/strazh-run-rec --stats-interval 3
 ```
 
 Фактический вывод:
@@ -128,7 +128,7 @@ GCOM GOP короче, поэтому keyframe даёт ~1 fps (см. `docs/10`)
 - Нет масок motion (M3.1) — шумные сцены дают много боксов.
 - Нет SQLite/ретеншена/переноса сегментов (M6).
 - Нет API (M7).
-- Нет hwaccel-автодетекта (M2.6); можно передать `--hwaccel` в `nvr-bench`,
+- Нет hwaccel-автодетекта (M2.6); можно передать `--hwaccel` в `strazh-bench`,
   но в runner пока не подключено.
 - Нет in-process libav (M2.5).
 

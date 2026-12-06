@@ -1,0 +1,11 @@
+[package]
+name = "strazh-track"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+strazh-core = { path = "../strazh-core" }
+strazh-detect = { path = "../strazh-detect" }
+serde_yaml = { workspace = true }
