@@ -136,6 +136,7 @@ docs/
   51-motion-simd.md        SIMD в motion (M3.2)
   52-calibration.md        калибровка и lightning guard (M3.3)
   53-debug-dump.md         debug dump motion (M3.4)
+  54-motion-bench.md       motion vs Frigate на клипах (M3.5)
 config/config.example.yml  пример конфига (подмножество Frigate)
 docker/                    Dockerfile
 ```

@@ -5,24 +5,23 @@
 //! produce comparable boxes, but every step is allocation-free after
 //! construction:
 //!
-//! 1. area-average downscale of the luma plane to ~320x180,
-//! 2. optional 3x3 box blur,
-//! 3. absolute difference against a running background average,
-//! 4. threshold + 3x3 dilation,
+//! 1. area-average downscale of the luma plane to ~320x180 (the 4x4 average
+//!    also smooths noise, so the old 3x3 blur was removed),
+//! 2. optional mask,
+//! 3. absolute difference against a running background average (SIMD),
+//! 4. threshold + 3x3 dilation (SIMD),
 //! 5. 8-connected component labelling with an explicit stack,
 //! 6. component area filter and box scaling back to full resolution.
 //!
-//! The Python implementation spends most of its time in `scipy.ndimage`,
-//! `np.percentile`, `cv2.findContours` and Python-level loops. This version is
-//! a tight loop over ~57k pixels and is typically 5-15x faster for the same
-//! motion resolution.
+//! Motion runs at 1.3-2.8 ms per 720p frame on the NVR host (see
+//! `docs/54-motion-bench.md`), comparable to Frigate's OpenCV path.
 
 pub mod debug;
 
 pub use debug::DebugDump;
 
 use nvr_core::{Frame, MaskEntry, MotionConfig, Rect};
-use wide::{f32x8, CmpGt};
+use wide::{f32x8, u8x16, CmpGt};
 
 /// Result of one motion detection pass.
 #[derive(Debug, Clone)]
@@ -178,8 +177,9 @@ impl MotionDetector {
             }
         }
 
-        // 3. 3x3 box blur. Cheap and removes sensor noise before thresholding.
-        box_blur_3x3(&self.cur, &mut self.blurred, w, h);
+        // 3. The area-average downscale already smooths 4x4 blocks, so the
+        // old 3x3 box blur was redundant; keep the masked frame as-is.
+        std::mem::swap(&mut self.cur, &mut self.blurred);
 
         // 4. Absolute difference against the running background (SIMD).
         let changed = if self.simd {
@@ -417,54 +417,87 @@ fn downscale_luma(src: &[u8], src_w: usize, factor: usize, mw: usize, mh: usize,
             let sx = mx * factor;
             let mut sum = 0u32;
 
-            for y in 0..factor {
-                let start = (sy + y) * src_w + sx;
-                // Slice (instead of indexed loop) lets LLVM drop bounds
-                // checks and vectorize the sum.
-                let row = &src[start..start + factor];
-                sum += row.iter().map(|&value| value as u32).sum::<u32>();
+            if factor == 4 {
+                // Common case (1080p/720p -> 180p): unroll and divide by 16
+                // with a shift instead of float multiplication.
+                for y in 0..4 {
+                    let start = (sy + y) * src_w + sx;
+                    let row = &src[start..start + 4];
+                    sum += row[0] as u32 + row[1] as u32 + row[2] as u32 + row[3] as u32;
+                }
+                dst[dst_row + mx] = (sum >> 4) as u8;
+            } else {
+                for y in 0..factor {
+                    let start = (sy + y) * src_w + sx;
+                    let row = &src[start..start + factor];
+                    sum += row.iter().map(|&value| value as u32).sum::<u32>();
+                }
+                dst[dst_row + mx] = (sum as f32 * inv) as u8;
             }
-
-            dst[dst_row + mx] = (sum as f32 * inv) as u8;
-        }
-    }
-}
-
-/// 3x3 box blur with edge pixels copied through.
-fn box_blur_3x3(src: &[u8], dst: &mut [u8], w: usize, h: usize) {
-    if w < 3 || h < 3 {
-        dst.copy_from_slice(src);
-        return;
-    }
-
-    // Copy the first and last rows verbatim.
-    dst[..w].copy_from_slice(&src[..w]);
-    dst[(h - 1) * w..].copy_from_slice(&src[(h - 1) * w..]);
-
-    for y in 0..h {
-        dst[y * w] = src[y * w];
-        dst[y * w + w - 1] = src[y * w + w - 1];
-    }
-
-    for y in 1..h - 1 {
-        for x in 1..w - 1 {
-            let i = y * w + x;
-            let sum = src[i - w - 1] as u16
-                + src[i - w] as u16
-                + src[i - w + 1] as u16
-                + src[i - 1] as u16
-                + src[i] as u16
-                + src[i + 1] as u16
-                + src[i + w - 1] as u16
-                + src[i + w] as u16
-                + src[i + w + 1] as u16;
-            dst[i] = (sum / 9) as u8;
         }
     }
 }
 
 /// 3x3 dilation. Values are 0/1, so max is a bitwise OR.
 fn dilate_3x3(src: &[u8], dst: &mut [u8], w: usize, h: usize) {
+    if w == 0 || h == 0 {
+        return;
+    }
+
+    for y in 0..h {
+        let y0 = y.saturating_sub(1);
+        let y1 = (y + 1).min(h - 1);
+        let r0 = &src[y0 * w..y0 * w + w];
+        let r1 = &src[y * w..y * w + w];
+        let r2 = &src[y1 * w..y1 * w + w];
+        let out = &mut dst[y * w..y * w + w];
+
+        if w == 1 {
+            out[0] = r0[0] | r1[0] | r2[0];
+            continue;
+        }
+
+        out[0] = dilate_pixel(r0, r1, r2, 0, w);
+        out[w - 1] = dilate_pixel(r0, r1, r2, w - 1, w);
+
+        let mut x = 1;
+        while x + 16 < w {
+            let value = load16(&r0[x - 1..])
+                | load16(&r0[x..])
+                | load16(&r0[x + 1..])
+                | load16(&r1[x - 1..])
+                | load16(&r1[x..])
+                | load16(&r1[x + 1..])
+                | load16(&r2[x - 1..])
+                | load16(&r2[x..])
+                | load16(&r2[x + 1..]);
+            out[x..x + 16].copy_from_slice(&value.to_array());
+            x += 16;
+        }
+
+        while x < w - 1 {
+            out[x] = dilate_pixel(r0, r1, r2, x, w);
+            x += 1;
+        }
+    }
+}
+
+fn dilate_pixel(row0: &[u8], row1: &[u8], row2: &[u8], x: usize, w: usize) -> u8 {
+    let x0 = x.saturating_sub(1);
+    let x1 = (x + 1).min(w - 1);
+
+    row0[x0] | row0[x] | row0[x1] | row1[x0] | row1[x] | row1[x1] | row2[x0] | row2[x] | row2[x1]
+}
+
+fn load16(slice: &[u8]) -> u8x16 {
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&slice[..16]);
+    u8x16::new(bytes)
+}
+
+/// Scalar reference for [`dilate_3x3`] (tests / small frames).
+#[cfg(test)]
+fn dilate_3x3_scalar(src: &[u8], dst: &mut [u8], w: usize, h: usize) {
     for y in 0..h {
         let y0 = y.saturating_sub(1);
         let y1 = (y + 1).min(h - 1);
@@ -472,16 +505,15 @@ fn dilate_3x3(src: &[u8], dst: &mut [u8], w: usize, h: usize) {
         for x in 0..w {
             let x0 = x.saturating_sub(1);
             let x1 = (x + 1).min(w - 1);
-            let mut v = 0u8;
+            let mut value = 0u8;
 
             for yy in y0..=y1 {
-                let row = yy * w;
                 for xx in x0..=x1 {
-                    v |= src[row + xx];
+                    value |= src[yy * w + xx];
                 }
             }
 
-            dst[y * w + x] = v;
+            dst[y * w + x] = value;
         }
     }
 }
@@ -637,6 +669,25 @@ mod tests {
         assert!(result.calibrating);
         assert!(result.boxes.is_empty());
         assert!(result.motion_pct > 0.8);
+    }
+
+    #[test]
+    fn dilate_matches_scalar() {
+        let width = 21;
+        let height = 7;
+        let mut src = vec![0u8; width * height];
+        for (index, value) in src.iter_mut().enumerate() {
+            if index % 5 == 0 || index % 11 == 0 {
+                *value = 1;
+            }
+        }
+
+        let mut fast = vec![0u8; width * height];
+        let mut slow = vec![0u8; width * height];
+        dilate_3x3(&src, &mut fast, width, height);
+        dilate_3x3_scalar(&src, &mut slow, width, height);
+
+        assert_eq!(fast, slow);
     }
 
     #[test]

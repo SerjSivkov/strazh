@@ -80,7 +80,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
       (`calibration_frames`, тесты, `docs/52`).
 - [x] **M3.4** Debug dump (кадры/боксы) для сравнения с Frigate
       (`--debug-dir`, PGM+JSON, `docs/53`).
-- [ ] **M3.5** Бенчмарк motion vs Frigate на контрольных клипах.
+- [x] **M3.5** Бенчмарк motion vs Frigate на контрольных клипах
+      (180p: ~2× быстрее, 100p: ~1.4× медленнее, `docs/54`).
 - [x] **M3.6** Keyframe validation на сервере: камера 80 — 6.04% против
       32.8% у Frigate (**5.4×**), запись сегментов работает.
 - [x] **M3.6b** Три motion-only камеры параллельно: 19.2% против 100.6%
