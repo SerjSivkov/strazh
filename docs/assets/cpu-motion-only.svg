@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="250" viewBox="0 0 860 250" role="img" aria-label="CPU usage of three motion-only cameras: Frigate 100.6 percent, Strazh 19.2 percent">
+  <title>Three motion-only cameras: CPU usage (lower is better)</title>
+  <text x="24" y="34" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#444">3 motion-only cameras: CPU usage</text>
+  <text x="24" y="56" font-family="system-ui, sans-serif" font-size="12" fill="#777">Frigate 0.18.3 full decode vs Strazh keyframe-only (lower is better)</text>
+  <line x1="220" y1="78" x2="220" y2="200" stroke="#ccc"/>
+  <line x1="220" y1="200" x2="740" y2="200" stroke="#ccc"/>
+  <text x="24" y="107" font-family="system-ui, sans-serif" font-size="14" fill="#444">Frigate</text>
+  <rect x="220" y="88" width="453" height="28" rx="3" fill="#d9534f"/>
+  <text x="682" y="107" font-family="system-ui, sans-serif" font-size="13" fill="#444">100.6%</text>
+  <text x="24" y="167" font-family="system-ui, sans-serif" font-size="14" fill="#444">Strazh</text>
+  <rect x="220" y="148" width="86" height="28" rx="3" fill="#2f7de1"/>
+  <text x="315" y="167" font-family="system-ui, sans-serif" font-size="13" fill="#444">19.2%</text>
+  <text x="220" y="228" font-family="system-ui, sans-serif" font-size="15" font-weight="600" fill="#2f7de1">5.24× less CPU on the same host and cameras</text>
+</svg>
