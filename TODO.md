@@ -76,7 +76,8 @@ Frigate 0.18.3 в Docker, 13 камер GCOM (HLS H.264 1920×1080).
 - [x] **M3.1** Маски из конфига: полигоны → bitmap на motion-разрешении.
 - [x] **M3.2** SIMD downscale/diff/threshold (`wide::f32x8`, ~10% на
       self-test, `docs/51`).
-- [ ] **M3.3** Калибровка, lightning guard, stationary-логика.
+- [x] **M3.3** Калибровка, lightning guard, stationary-логика
+      (`calibration_frames`, тесты, `docs/52`).
 - [ ] **M3.4** Debug dump (кадры/боксы) для сравнения с Frigate.
 - [ ] **M3.5** Бенчмарк motion vs Frigate на контрольных клипах.
 - [x] **M3.6** Keyframe validation на сервере: камера 80 — 6.04% против

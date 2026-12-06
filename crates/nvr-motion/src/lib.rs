@@ -51,6 +51,7 @@ pub struct MotionDetector {
     motion_frames: u32,
     frames: u64,
     calibrating: bool,
+    calibration_frames_seen: u32,
     /// Set `NVR_MOTION_SCALAR=1` to A/B against the scalar diff loop.
     simd: bool,
 }
@@ -79,6 +80,7 @@ impl MotionDetector {
             motion_frames: 0,
             frames: 0,
             calibrating: true,
+            calibration_frames_seen: 0,
             simd: std::env::var("NVR_MOTION_SCALAR")
                 .map(|value| value != "1")
                 .unwrap_or(true),
@@ -198,6 +200,7 @@ impl MotionDetector {
         if motion_pct > self.cfg.lightning_threshold {
             self.calibrating = true;
             self.motion_frames = 0;
+            self.calibration_frames_seen = 0;
             update_average(&mut self.avg, &self.blurred, 0.2);
             return MotionResult {
                 boxes: Vec::new(),
@@ -206,7 +209,15 @@ impl MotionDetector {
             };
         }
 
-        if self.calibrating && motion_pct < 0.05 && boxes.len() <= 4 {
+        if self.calibrating {
+            self.calibration_frames_seen += 1;
+        }
+
+        if self.calibrating
+            && self.calibration_frames_seen >= self.cfg.calibration_frames
+            && motion_pct < 0.05
+            && boxes.len() <= 4
+        {
             self.calibrating = false;
         }
 
@@ -579,6 +590,44 @@ mod tests {
                 ..MotionConfig::default()
             },
         )
+    }
+
+    #[test]
+    fn calibration_needs_minimum_frames() {
+        let mut d = MotionDetector::new(
+            320,
+            240,
+            MotionConfig {
+                frame_height: 60,
+                calibration_frames: 3,
+                ..MotionConfig::default()
+            },
+        );
+
+        let black = || {
+            let pixels = (320 * 240) as usize;
+            Frame::new(320, 240, PixelFormat::Yuv420p, 0, vec![0u8; pixels * 3 / 2]).unwrap()
+        };
+
+        assert!(d.detect(&black()).calibrating);
+        assert!(d.detect(&black()).calibrating);
+        assert!(!d.detect(&black()).calibrating);
+    }
+
+    #[test]
+    fn lightning_guard_recalibrates_and_drops_boxes() {
+        let mut d = detector();
+        for pts in 0..20 {
+            d.detect(&frame_with_square(320, 240, None, pts));
+        }
+        assert!(!d.is_calibrating());
+
+        // 90% of the frame changes at once: lighting switch / IR cut.
+        let result = d.detect(&frame_with_square(320, 240, Some((0, 0, 320, 216)), 21));
+
+        assert!(result.calibrating);
+        assert!(result.boxes.is_empty());
+        assert!(result.motion_pct > 0.8);
     }
 
     #[test]

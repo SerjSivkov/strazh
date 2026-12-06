@@ -84,6 +84,10 @@ fn default_frame_alpha() -> f32 {
     0.05
 }
 
+fn default_calibration_frames() -> u32 {
+    10
+}
+
 fn default_lightning_threshold() -> f32 {
     0.8
 }
@@ -227,6 +231,9 @@ pub struct MotionConfig {
     pub improve_contrast: bool,
     #[serde(default = "default_lightning_threshold")]
     pub lightning_threshold: f32,
+    /// Quiet frames required before leaving the calibration phase.
+    #[serde(default = "default_calibration_frames")]
+    pub calibration_frames: u32,
     pub mask: Vec<MaskEntry>,
 }
 
@@ -240,6 +247,7 @@ impl Default for MotionConfig {
             frame_alpha: default_frame_alpha(),
             improve_contrast: false,
             lightning_threshold: default_lightning_threshold(),
+            calibration_frames: default_calibration_frames(),
             mask: Vec::new(),
         }
     }
