@@ -251,6 +251,46 @@ pub fn list_frames(
     Ok(frames)
 }
 
+/// Newest frame for `camera`, looking at today and yesterday.
+pub fn latest_frame(root: &Path, camera: &str, now: f64) -> Option<PreviewFrame> {
+    let camera_dir = root.join(sanitize_camera(camera));
+    let mut best: Option<PreviewFrame> = None;
+
+    for offset in 0..2 {
+        let Some(datetime) = Local
+            .timestamp_opt((now - offset as f64 * 86_400.0).floor() as i64, 0)
+            .single()
+        else {
+            continue;
+        };
+
+        let day_dir = camera_dir.join(datetime.format("%Y-%m-%d").to_string());
+        let Ok(entries) = std::fs::read_dir(&day_dir) else {
+            continue;
+        };
+
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("jpg") {
+                continue;
+            }
+
+            let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            let Ok(time) = stem.parse::<f64>() else {
+                continue;
+            };
+
+            if best.as_ref().map(|frame| time > frame.time).unwrap_or(true) {
+                best = Some(PreviewFrame { time, path });
+            }
+        }
+    }
+
+    best
+}
+
 /// Delete frames older than `retention_hours`; returns the number removed.
 pub fn cleanup(
     root: &Path,
@@ -433,6 +473,29 @@ mod tests {
         );
 
         assert!(list_frames(&root, "cam", 1500.0, 2500.0).unwrap().len() == 1);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn latest_frame_picks_newest() {
+        let root = temp_root();
+        let config = PreviewConfig {
+            fps: 1.0,
+            width: 0,
+            quality: 80,
+            retention_hours: 24,
+        };
+        let writer = PreviewWriter::new(&root, "cam", config);
+        let rgb = vec![64u8; 2 * 2 * 3];
+        let now = now();
+
+        writer.write_rgb(now - 10.0, &rgb, 2, 2).unwrap();
+        let newest = writer.write_rgb(now, &rgb, 2, 2).unwrap();
+
+        let frame = latest_frame(&root, "cam", now).unwrap();
+        assert_eq!(frame.path, newest);
+        assert!((frame.time - now).abs() < 0.01);
 
         let _ = std::fs::remove_dir_all(&root);
     }

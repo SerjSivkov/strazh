@@ -15,8 +15,8 @@ pub use db::{
 pub use extract::{snapshot_args, snapshot_from_recording, ExtractError};
 pub use manager::{MovedSegment, RecordError, RecordManager};
 pub use preview::{
-    cleanup as cleanup_previews, frame_path, list_frames, resize_rgb, sanitize_camera,
-    PreviewConfig, PreviewError, PreviewFrame, PreviewWriter,
+    cleanup as cleanup_previews, frame_path, latest_frame, list_frames, resize_rgb,
+    sanitize_camera, PreviewConfig, PreviewError, PreviewFrame, PreviewWriter,
 };
 pub use retention::{cleanup, cleanup_at, CleanupStats, RetentionConfig, RetentionError};
 pub use segment::{move_segment, parse_segment_name, scan_cache, target_path, Segment};

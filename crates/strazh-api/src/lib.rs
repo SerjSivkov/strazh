@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
@@ -19,12 +19,16 @@ use serde::{Deserialize, Serialize};
 use strazh_core::NvrConfig;
 use strazh_face::FaceLibrary;
 use strazh_record::{
-    export_hls, frame_path, list_frames, load_segments, remux_clip, sanitize_camera,
+    export_hls, frame_path, latest_frame, list_frames, load_segments, remux_clip, sanitize_camera,
     snapshot_from_recording, DaySummary, DbError, EventRow, EventsQuery, RecordDb,
 };
 use tokio::sync::broadcast;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const UI_INDEX: &str = include_str!("../../../ui/index.html");
+const UI_APP_JS: &str = include_str!("../../../ui/app.js");
+const UI_STYLE_CSS: &str = include_str!("../../../ui/style.css");
 
 /// JSON error in Frigate's `{"success": false, "message": ...}` shape.
 #[derive(Debug)]
@@ -271,7 +275,12 @@ impl ApiState {
 
 pub fn router(state: ApiState) -> Router {
     Router::new()
-        .route("/", get(index_handler))
+        .route("/", get(ui_index_handler))
+        .route("/assets/app.js", get(ui_js_handler))
+        .route("/assets/style.css", get(ui_css_handler))
+        .route("/status", get(index_handler))
+        .route("/api/cameras", get(cameras_handler))
+        .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
         .route("/api/config", get(config_handler))
         .route("/api/stats", get(stats_handler))
@@ -311,6 +320,105 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/ws", get(ws_handler))
         .with_state(state)
+}
+
+async fn ui_index_handler() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        UI_INDEX,
+    )
+        .into_response()
+}
+
+async fn ui_js_handler() -> Response {
+    (
+        [(
+            header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        UI_APP_JS,
+    )
+        .into_response()
+}
+
+async fn ui_css_handler() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        UI_STYLE_CSS,
+    )
+        .into_response()
+}
+
+#[derive(Debug, Serialize)]
+struct CameraInfo {
+    name: String,
+    friendly_name: String,
+    enabled: bool,
+    detect_enabled: bool,
+    width: u32,
+    height: u32,
+    fps: u32,
+    zones: Vec<String>,
+    record_enabled: bool,
+}
+
+async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>> {
+    let cameras = state
+        .config
+        .cameras
+        .values()
+        .map(|camera| CameraInfo {
+            name: camera.name.clone(),
+            friendly_name: camera.friendly_name.clone(),
+            enabled: camera.enabled,
+            detect_enabled: camera.detect.enabled,
+            width: camera.detect.width,
+            height: camera.detect.height,
+            fps: camera.detect.fps,
+            zones: camera.zones.keys().cloned().collect(),
+            record_enabled: camera.record_enabled(&state.config.record),
+        })
+        .collect();
+
+    Json(cameras)
+}
+
+async fn latest_frame_handler(
+    State(state): State<ApiState>,
+    AxumPath(camera): AxumPath<String>,
+) -> Result<Response, ApiError> {
+    ensure_camera(&state, &camera)?;
+
+    let root = state
+        .preview_dir
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("preview frames are not configured"))?;
+    let camera_for_task = camera.clone();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0);
+
+    let frame = tokio::task::spawn_blocking(move || latest_frame(&root, &camera_for_task, now))
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+
+    let Some(frame) = frame else {
+        return Err(ApiError::not_found("no preview frame yet"));
+    };
+
+    let bytes = tokio::fs::read(&frame.path)
+        .await
+        .map_err(|_| ApiError::not_found("preview frame not found"))?;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 async fn index_handler(State(state): State<ApiState>) -> Response {
@@ -910,23 +1018,6 @@ mod tests {
     async fn body_string(response: Response) -> String {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         String::from_utf8(bytes.to_vec()).unwrap()
-    }
-
-    #[tokio::test]
-    async fn index_page_lists_service() {
-        let response = router(test_state())
-            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            response.headers()[header::CONTENT_TYPE],
-            "text/html; charset=utf-8"
-        );
-        let body = body_string(response).await;
-        assert!(body.contains("Strazh"));
-        assert!(body.contains("/api/version"));
     }
 
     #[tokio::test]

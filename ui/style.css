@@ -1,0 +1,73 @@
+:root {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --panel: #171a21;
+  --panel-2: #1e222b;
+  --text: #e6e8ee;
+  --muted: #8b93a7;
+  --accent: #4f9cf9;
+  --ok: #3ecf8e;
+  --warn: #f5a524;
+  --err: #f2555a;
+  --border: #2a2f3a;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: .8rem 1.2rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.brand { font-weight: 700; font-size: 1.15rem; color: var(--text); }
+.topbar nav { display: flex; gap: 1rem; }
+.topbar nav a { color: var(--muted); }
+.topbar nav a.active { color: var(--text); }
+.pill {
+  margin-left: auto;
+  padding: .15rem .6rem;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: .8rem;
+}
+.app { max-width: 1400px; margin: 0 auto; padding: 1.2rem; }
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.card-head { display: flex; align-items: center; gap: .5rem; padding: .7rem .9rem; }
+.card-head h3 { margin: 0; font-size: .95rem; }
+.card-head .meta { margin-left: auto; color: var(--muted); font-size: .78rem; }
+.thumb { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #000; }
+.empty { color: var(--muted); padding: 2rem; text-align: center; }
+.row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+button, select, input {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .4rem .7rem;
+  font: inherit;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+.badge { padding: .1rem .45rem; border-radius: 6px; font-size: .72rem; background: var(--panel-2); color: var(--muted); }
+.badge.on { color: var(--ok); }
+.badge.off { color: var(--err); }
+.muted { color: var(--muted); }
