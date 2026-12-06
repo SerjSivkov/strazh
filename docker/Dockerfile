@@ -53,11 +53,12 @@ COPY --from=runtime-libs \
 # runtime-linking looks for unversioned sonames; wheels ship versioned files.
 RUN set -eux; \
     cd /opt/openvino/libs; \
-    for f in libopenvino_c.so.*; do ln -sf "$f" libopenvino_c.so; done; \
-    for f in libopenvino.so.*; do ln -sf "$f" libopenvino.so; done; \
-    for f in libopenvino_ir_frontend.so.*; do ln -sf "$f" libopenvino_ir_frontend.so; done; \
+    for f in libopenvino_c.so.*; do [ -e "$f" ] && ln -sf "$f" libopenvino_c.so; done; \
+    for f in libopenvino.so.*; do [ -e "$f" ] && ln -sf "$f" libopenvino.so; done; \
+    for f in libopenvino_ir_frontend.so.*; do [ -e "$f" ] && ln -sf "$f" libopenvino_ir_frontend.so; done; \
     cd /opt/onnxruntime; \
-    for f in libonnxruntime.so.*; do ln -sf "$f" libonnxruntime.so; done
+    for f in libonnxruntime.so.*; do [ -e "$f" ] && ln -sf "$f" libonnxruntime.so; done; \
+    true
 
 ENV LD_LIBRARY_PATH=/opt/openvino/libs:/opt/onnxruntime
 

@@ -180,7 +180,9 @@ Frigate 0.18.3 в Docker, 13 HLS-камер (H.264 1920×1080).
 Требует явного решения: продовый Frigate не меняем без согласования.
 Runbook — `docs/56-migration.md`.
 
-- [ ] **M9.1** Параллельный запуск strazh и Frigate на 1–2 камерах.
+- [x] **M9.1** Параллельный запуск Strazh и Frigate на 1–2 камерах
+      (Docker-образ, 2 камеры, healthy, `docs/57`; CPU детектора требует
+      тюнинга перед cutover).
 - [ ] **M9.2** Cutover 4 detect-камер.
 - [ ] **M9.3** Cutover 9 motion-only камер (keyframe-only).
 - [ ] **M9.4** Frigate остановлен; 2 недели стабильности.

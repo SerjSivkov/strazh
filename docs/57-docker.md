@@ -128,6 +128,29 @@ docker run --rm --name strazh-parallel \
 Frigate продолжает работать; Strazh читает те же HLS-потоки, ничего не
 пишет. Сравнить `/api/stats`, события и CPU (`docker stats`).
 
+## Проверка M9.1 (параллельный запуск)
+
+Образ `strazh/strazh:dev` (764 МБ) собран на тестовом хосте и запущен рядом
+с Frigate на двух камерах: `gcom_00000034` (detect, 5 fps) и
+`gcom_00000080` (motion-only, keyframe 1 fps), `STRAZH_RECORD=0`,
+OpenVINO, `max_regions=1`.
+
+Прогон ~7 минут (остановлен после проверки):
+
+- контейнер `healthy`, `restarts=0`, exit code 0;
+- `/api/version` → `{"service":"strazh","version":"0.1.0"}`;
+- камера 34: 2153 кадра, 282 детекции, 13 событий, 13 снапшотов;
+- камера 80: `capture_fps≈0.96`, keyframe-режим;
+- CPU контейнера **74–97%** (2 камеры), RSS 285–296 MiB;
+- Frigate для тех же камер: `ffmpeg_cpu` 12.1% + 31.0% (без детектора).
+
+Повторный прогон с `--duration 120` завершился сам: `exited 0`,
+`restarts=0` (дополнительные аргументы после образа передаются в `strazh`).
+
+Инфраструктура и API работают. Основная стоимость — OpenVINO-инференс на
+5 fps; перед cutover нужен тюнинг (частота детекции, регионы, модель) или
+сравнение с CPU-детектором Frigate. Cutover (M9.2) — только после этого.
+
 ## Ссылки
 
 - `docker/Dockerfile`, `docker/entrypoint.sh`, `docker-compose.yml`.
