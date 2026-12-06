@@ -71,3 +71,32 @@ button:hover { border-color: var(--accent); }
 .badge.on { color: var(--ok); }
 .badge.off { color: var(--err); }
 .muted { color: var(--muted); }
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: .8rem;
+  margin-bottom: 1rem;
+}
+.summary > div {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: .8rem 1rem;
+  display: flex;
+  flex-direction: column;
+}
+.summary strong { font-size: 1.4rem; }
+.summary span { color: var(--muted); font-size: .8rem; }
+.thumb-link { display: block; }
+.thumb-off {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: var(--panel-2);
+}
+.card-body { padding: 0 .9rem .9rem; }
+.badges { display: flex; gap: .35rem; margin-bottom: .45rem; }
+.metrics { display: flex; gap: .9rem; color: var(--muted); font-size: .82rem; margin-bottom: .35rem; }
+.small { font-size: .8rem; }
