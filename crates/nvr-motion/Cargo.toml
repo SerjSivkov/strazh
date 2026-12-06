@@ -7,3 +7,4 @@ license.workspace = true
 
 [dependencies]
 nvr-core = { path = "../nvr-core" }
+wide = "0.7"

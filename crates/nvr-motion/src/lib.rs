@@ -18,6 +18,7 @@
 //! motion resolution.
 
 use nvr_core::{Frame, MaskEntry, MotionConfig, Rect};
+use wide::{f32x8, CmpGt};
 
 /// Result of one motion detection pass.
 #[derive(Debug, Clone)]
@@ -50,6 +51,8 @@ pub struct MotionDetector {
     motion_frames: u32,
     frames: u64,
     calibrating: bool,
+    /// Set `NVR_MOTION_SCALAR=1` to A/B against the scalar diff loop.
+    simd: bool,
 }
 
 impl MotionDetector {
@@ -76,6 +79,9 @@ impl MotionDetector {
             motion_frames: 0,
             frames: 0,
             calibrating: true,
+            simd: std::env::var("NVR_MOTION_SCALAR")
+                .map(|value| value != "1")
+                .unwrap_or(true),
         }
     }
 
@@ -164,15 +170,22 @@ impl MotionDetector {
         // 3. 3x3 box blur. Cheap and removes sensor noise before thresholding.
         box_blur_3x3(&self.cur, &mut self.blurred, w, h);
 
-        // 4. Absolute difference against the running background.
-        let threshold = self.cfg.threshold as f32;
-        let mut changed = 0u32;
-        for i in 0..n {
-            let diff = (self.blurred[i] as f32 - self.avg[i]).abs();
-            let hit = (diff > threshold) as u8;
-            self.binary[i] = hit;
-            changed += hit as u32;
-        }
+        // 4. Absolute difference against the running background (SIMD).
+        let changed = if self.simd {
+            diff_threshold(
+                &self.blurred,
+                &self.avg,
+                &mut self.binary,
+                self.cfg.threshold as f32,
+            )
+        } else {
+            diff_threshold_scalar(
+                &self.blurred,
+                &self.avg,
+                &mut self.binary,
+                self.cfg.threshold as f32,
+            )
+        };
 
         // 5. Dilate to close small holes, then label 8-connected components.
         dilate_3x3(&self.binary, &mut self.dilated, w, h);
@@ -385,10 +398,11 @@ fn downscale_luma(src: &[u8], src_w: usize, factor: usize, mw: usize, mh: usize,
             let mut sum = 0u32;
 
             for y in 0..factor {
-                let row = (sy + y) * src_w + sx;
-                for x in 0..factor {
-                    sum += src[row + x] as u32;
-                }
+                let start = (sy + y) * src_w + sx;
+                // Slice (instead of indexed loop) lets LLVM drop bounds
+                // checks and vectorize the sum.
+                let row = &src[start..start + factor];
+                sum += row.iter().map(|&value| value as u32).sum::<u32>();
             }
 
             dst[dst_row + mx] = (sum as f32 * inv) as u8;
@@ -452,11 +466,78 @@ fn dilate_3x3(src: &[u8], dst: &mut [u8], w: usize, h: usize) {
     }
 }
 
-/// `avg = avg * (1 - alpha) + cur * alpha`.
+/// Absolute difference + threshold, eight pixels per iteration.
+fn diff_threshold(blurred: &[u8], avg: &[f32], binary: &mut [u8], threshold: f32) -> u32 {
+    let n = blurred.len().min(avg.len()).min(binary.len());
+    let threshold_value = threshold;
+    let threshold = f32x8::splat(threshold);
+    let mut changed = 0u32;
+    let mut i = 0;
+
+    while i + 8 <= n {
+        let mut pixels = [0.0f32; 8];
+        for (offset, value) in pixels.iter_mut().enumerate() {
+            *value = blurred[i + offset] as f32;
+        }
+
+        let current = f32x8::from(pixels);
+        let background = f32x8::from(<[f32; 8]>::try_from(&avg[i..i + 8]).expect("8 values"));
+        let hits = (current - background).abs().cmp_gt(threshold).move_mask();
+
+        for offset in 0..8 {
+            let hit = ((hits >> offset) & 1) as u8;
+            binary[i + offset] = hit;
+            changed += hit as u32;
+        }
+
+        i += 8;
+    }
+
+    while i < n {
+        let hit = ((blurred[i] as f32 - avg[i]).abs() > threshold_value) as u8;
+        binary[i] = hit;
+        changed += hit as u32;
+        i += 1;
+    }
+
+    changed
+}
+
+/// Scalar reference for [`diff_threshold`] (benchmark A/B).
+fn diff_threshold_scalar(blurred: &[u8], avg: &[f32], binary: &mut [u8], threshold: f32) -> u32 {
+    let mut changed = 0u32;
+
+    for i in 0..blurred.len().min(avg.len()).min(binary.len()) {
+        let hit = ((blurred[i] as f32 - avg[i]).abs() > threshold) as u8;
+        binary[i] = hit;
+        changed += hit as u32;
+    }
+
+    changed
+}
+
+/// `avg = avg * (1 - alpha) + cur * alpha` (SIMD).
 fn update_average(avg: &mut [f32], cur: &[u8], alpha: f32) {
-    let beta = 1.0 - alpha;
-    for i in 0..avg.len() {
-        avg[i] = avg[i] * beta + cur[i] as f32 * alpha;
+    let n = avg.len().min(cur.len());
+    let alpha_vector = f32x8::splat(alpha);
+    let beta_vector = f32x8::splat(1.0 - alpha);
+    let mut i = 0;
+
+    while i + 8 <= n {
+        let mut pixels = [0.0f32; 8];
+        for (offset, value) in pixels.iter_mut().enumerate() {
+            *value = cur[i + offset] as f32;
+        }
+
+        let background = f32x8::from(<[f32; 8]>::try_from(&avg[i..i + 8]).expect("8 values"));
+        let updated = background * beta_vector + f32x8::from(pixels) * alpha_vector;
+        avg[i..i + 8].copy_from_slice(&updated.to_array());
+        i += 8;
+    }
+
+    while i < n {
+        avg[i] = avg[i] * (1.0 - alpha) + cur[i] as f32 * alpha;
+        i += 1;
     }
 }
 
@@ -505,6 +586,67 @@ mod tests {
         let d = detector();
         assert_eq!(d.factor, 4);
         assert_eq!((d.mw, d.mh), (80, 60));
+    }
+
+    #[test]
+    fn downscale_matches_reference() {
+        let src: Vec<u8> = (0..8 * 8).map(|value| (value * 3) as u8).collect();
+        let mut dst = vec![0u8; 4 * 4];
+        downscale_luma(&src, 8, 2, 4, 4, &mut dst);
+
+        for my in 0..4 {
+            for mx in 0..4 {
+                let mut sum = 0u32;
+                for y in 0..2 {
+                    for x in 0..2 {
+                        sum += src[(my * 2 + y) * 8 + mx * 2 + x] as u32;
+                    }
+                }
+                assert_eq!(dst[my * 4 + mx], (sum / 4) as u8);
+            }
+        }
+    }
+
+    #[test]
+    fn diff_threshold_matches_scalar() {
+        let blurred: Vec<u8> = (0..19).map(|value| (value * 7) as u8).collect();
+        let avg: Vec<f32> = (0..19).map(|value| (value * 6) as f32).collect();
+        let mut binary = vec![0u8; 19];
+
+        let changed = diff_threshold(&blurred, &avg, &mut binary, 10.0);
+
+        let mut expected = vec![0u8; 19];
+        let mut expected_changed = 0u32;
+        for i in 0..19 {
+            let hit = ((blurred[i] as f32 - avg[i]).abs() > 10.0) as u8;
+            expected[i] = hit;
+            expected_changed += hit as u32;
+        }
+
+        assert_eq!(binary, expected);
+        assert_eq!(changed, expected_changed);
+
+        let mut scalar_binary = vec![0u8; 19];
+        let scalar_changed = diff_threshold_scalar(&blurred, &avg, &mut scalar_binary, 10.0);
+        assert_eq!(binary, scalar_binary);
+        assert_eq!(changed, scalar_changed);
+    }
+
+    #[test]
+    fn average_update_matches_scalar() {
+        let mut avg: Vec<f32> = (0..19).map(|value| value as f32).collect();
+        let current: Vec<u8> = (0..19).map(|value| (value * 5) as u8).collect();
+        let mut expected = avg.clone();
+
+        update_average(&mut avg, &current, 0.2);
+
+        for i in 0..19 {
+            expected[i] = expected[i] * 0.8 + current[i] as f32 * 0.2;
+        }
+
+        for (actual, want) in avg.iter().zip(&expected) {
+            assert!((actual - want).abs() < 1e-4, "{actual} != {want}");
+        }
     }
 
     #[test]
