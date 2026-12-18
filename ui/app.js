@@ -376,7 +376,18 @@ async function openEvent(id) {
       </div>
       <div class="modal-foot">
         <button id="toggle-false-positive">${event.false_positive ? 'Снять отметку «ложное»' : 'Отметить как ложное'}</button>
-        <input id="classification-input" placeholder="model:value" aria-label="Классификация">
+        <span class="field-wrap">
+          <input id="classification-input" placeholder="model:value" aria-label="Классификация">
+          <button type="button" class="field-help" id="classification-help" aria-label="Что такое model:value"
+                  data-tip="Формат: модель:значение.&#10;• модель — имя классификатора или категории (произвольное слово), например face, car_color, weather.&#10;• значение — распознанный класс; если опустить, сохраняется true.&#10;Примеры: face:Иван · car_color:red · alarm:true.&#10;Метка пишется в атрибуты события (data) и видна в API и MQTT.">?</button>
+          <span class="help-popover" id="classification-help-popover" hidden>
+            <b>Формат: модель:значение</b>
+            • <b>модель</b> — имя классификатора или категории (произвольное слово): face, car_color, weather.
+            • <b>значение</b> — распознанный класс; если опустить, сохраняется <code>true</code>.
+            Примеры: <code>face:Иван</code> · <code>car_color:red</code> · <code>alarm:true</code>.
+            Метка пишется в атрибуты события (<code>data</code>) и видна в API и MQTT.
+          </span>
+        </span>
         <button id="set-classification">Сохранить метку</button>
         <input id="plate-input" placeholder="Госномер" value="${escapeHtml(event.recognized_license_plate || '')}" aria-label="Госномер">
         <button id="set-plate">Сохранить номер</button>
@@ -396,6 +407,18 @@ async function openEvent(id) {
       loadEvents();
     } catch (error) {
       alert(`Не удалось удалить: ${error.message}`);
+    }
+  });
+
+  const helpButton = overlay.querySelector('#classification-help');
+  const helpPopover = overlay.querySelector('#classification-help-popover');
+  helpButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    helpPopover.hidden = !helpPopover.hidden;
+  });
+  overlay.addEventListener('click', (event) => {
+    if (!helpPopover.contains(event.target) && event.target !== helpButton) {
+      helpPopover.hidden = true;
     }
   });
 
