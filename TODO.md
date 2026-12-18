@@ -205,7 +205,9 @@ Runbook — `docs/56-migration.md`.
   `strazh-audio`, FFmpeg PCM, RMS/dBFS, `audio:` конфиг, события `sound` в
   Events/MQTT/UI); классы (bark/speech/yell) — через `audio.classifier_url`
   (HTTP-сайдкар). GenAI — `genai:` HTTP-сайдкар, описание в `data.genai`.
-- [x] **M11.7** Review status + timeline API/UI (semantic search — позже).
+- [x] **M11.7** Review status + timeline API/UI; семантический поиск
+  (`semantic_search:` HTTP-сайдкар, эмбеддинги в SQLite, `GET /api/events/search`,
+  строка поиска на странице «События»).
 
 ## M10. Интерфейс (ЛК)
 

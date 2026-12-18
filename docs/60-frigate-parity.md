@@ -52,7 +52,7 @@
 | SQLite events index | да | `strazh-record/src/db.rs` |
 | Delete event | да | `DELETE /api/events/{id}` (2026-12-18) |
 | Review status / timeline | да | `/api/timeline` + UI (2026-12-18) |
-| Semantic search | нет | — |
+| Semantic search | да | `semantic_search:` HTTP-сайдкар, `event_embeddings`, `GET /api/events/search` (M11.7) |
 | Object classification (custom) | да | `PATCH /api/events/{id}/attributes` |
 | LPR | да | этап 1+2: `recognized_license_plate`, `PATCH /api/events/{id}/plate`, инференс `strazh-lpr` (YOLOv9 + PaddleOCR), `known_plates` → sub_label, кластеризация по кадрам, `format:` regex (ADR-0015, docs/63) |
 | Audio detection / transcription | часть | `strazh-audio`, PCM/RMS/dBFS, события `sound`; классы (bark/speech/yell) через `audio.classifier_url` HTTP-сайдкар (ADR-0016); транскрипция — позже |
@@ -117,7 +117,7 @@
 | Region grid settings | нет | только YAML |
 | Config editor UI | нет | `/api/config` (YAML) |
 | Settings (auth/users/roles/profiles) | нет | — |
-| Search / Explore / Review | часть | review-кнопки и таймлайн; semantic search — позже |
+| Search / Explore / Review | да | review-кнопки, таймлайн, семантический поиск (M11.7) |
 | Classification training UI | нет | атрибуты через API, training UI — позже |
 | PWA / i18n / themes | часть | тёмная тема, адаптив; нет PWA/i18n |
 | Timeline / review workflow | да | раздел «Таймлайн», статусы review |

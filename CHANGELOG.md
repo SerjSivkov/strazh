@@ -13,6 +13,9 @@
   https://strazh.cloud-basis.ru/ 2026-12-19.
 
 ### Добавлено
+- M11.7: семантический поиск — `semantic_search:` HTTP-сайдкар для эмбеддингов,
+  таблица `event_embeddings` в SQLite, `GET /api/events/search?q=...` с косинусным
+  ранжированием, строка поиска и бейдж similarity на странице «События».
 - M11.6: кластеризация LPR по кадрам события (лучший/наиболее частый номер),
   фильтр `lpr.format` regex, аудио-классификация через `audio.classifier_url`
   (HTTP-сайдкар), GenAI-обогащение через `genai.url` (описание в `data.genai`).
