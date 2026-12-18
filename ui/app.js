@@ -228,12 +228,24 @@ async function openEvent(id) {
       </div>
       <div class="modal-foot">
         <button id="toggle-false-positive">${event.false_positive ? 'Снять отметку «ложное»' : 'Отметить как ложное'}</button>
+        <button id="delete-event" class="danger">Удалить событие</button>
       </div>
     </div>`;
 
   const close = () => overlay.remove();
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   overlay.querySelector('.modal-close').addEventListener('click', close);
+  overlay.querySelector('#delete-event').addEventListener('click', async () => {
+    if (!confirm('Удалить событие? Действие необратимо.')) return;
+    try {
+      await api(`/api/events/${encodeURIComponent(event.id)}`, { method: 'DELETE' });
+      close();
+      route();
+    } catch (error) {
+      alert(`Не удалось удалить: ${error.message}`);
+    }
+  });
+
   overlay.querySelector('#toggle-false-positive').addEventListener('click', async () => {
     try {
       await api(`/api/events/${encodeURIComponent(event.id)}/false_positive`, {

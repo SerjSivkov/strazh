@@ -367,6 +367,15 @@ impl RecordDb {
         }
     }
 
+    /// Delete an event row; returns `true` when it existed.
+    pub fn delete_event(&self, id: &str) -> Result<bool, DbError> {
+        let rows = self
+            .conn
+            .execute("DELETE FROM events WHERE id = ?1", params![id])?;
+
+        Ok(rows > 0)
+    }
+
     pub fn set_event_false_positive(&self, id: &str, value: bool) -> Result<(), DbError> {
         self.conn.execute(
             "UPDATE events SET false_positive = ?2 WHERE id = ?1",
@@ -641,6 +650,10 @@ mod tests {
 
         db.set_event_false_positive("a", true).unwrap();
         assert_eq!(db.event("a").unwrap().unwrap().false_positive, Some(true));
+
+        assert!(db.delete_event("c").unwrap());
+        assert!(db.event("c").unwrap().is_none());
+        assert!(!db.delete_event("missing").unwrap());
 
         db.set_event_snapshot("b", "/snap/b.jpg").unwrap();
         let b = db.event("b").unwrap().unwrap();

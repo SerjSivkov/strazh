@@ -177,3 +177,6 @@ button:hover { border-color: var(--accent); }
 @media (max-width: 820px) {
   .camera-layout { grid-template-columns: 1fr; }
 }
+
+button.danger { color: var(--err); border-color: var(--err); }
+button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .12); }

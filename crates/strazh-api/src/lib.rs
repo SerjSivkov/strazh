@@ -300,7 +300,10 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/preview/:camera/:file", get(preview_frame_handler))
         .route("/api/events", get(events_handler))
-        .route("/api/events/:event_id", get(event_handler))
+        .route(
+            "/api/events/:event_id",
+            get(event_handler).delete(event_delete_handler),
+        )
         .route(
             "/api/events/:event_id/false_positive",
             patch(event_false_positive_handler),
@@ -778,6 +781,48 @@ async fn event_false_positive_handler(
     Ok(Json(EventResponse::from_row(event)))
 }
 
+async fn event_delete_handler(
+    State(state): State<ApiState>,
+    AxumPath(event_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db_path = events_db(&state)?;
+    let id_for_task = event_id.clone();
+
+    let deleted = tokio::task::spawn_blocking(move || -> Result<bool, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let event = db.event(&id_for_task)?;
+        let deleted = db.delete_event(&id_for_task)?;
+
+        if deleted {
+            if let Some(path) = event.and_then(|row| row.snapshot_path) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+
+        Ok(deleted)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    if !deleted {
+        return Err(ApiError::not_found("event not found"));
+    }
+
+    state.events.publish(
+        serde_json::json!({
+            "type": "event",
+            "kind": "delete",
+            "id": event_id,
+        })
+        .to_string(),
+    );
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "deleted": event_id,
+    })))
+}
+
 async fn event_snapshot_handler(
     State(state): State<ApiState>,
     AxumPath(event_id): AxumPath<String>,
@@ -1177,6 +1222,71 @@ mod tests {
             local_date: "2026-12-05".into(),
             local_hour: hour.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn event_can_be_deleted() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        let db = RecordDb::open(&db_path).unwrap();
+        db.upsert_event(&EventRow {
+            id: "evt".into(),
+            camera: "cam".into(),
+            label: "person".into(),
+            sub_label: None,
+            start_time: 1000.0,
+            end_time: Some(1010.0),
+            false_positive: None,
+            zones: Vec::new(),
+            entered_zones: Vec::new(),
+            has_clip: false,
+            has_snapshot: false,
+            snapshot_path: None,
+            data: serde_json::json!({}),
+        })
+        .unwrap();
+
+        let mut state = test_state();
+        state.db_path = Some(db_path);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/events/evt")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["success"], true);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events/evt")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json.as_array().unwrap().len(), 0);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
