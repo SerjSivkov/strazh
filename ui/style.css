@@ -72,6 +72,7 @@ button:hover { border-color: var(--accent); }
 .badge.off { color: var(--err); }
 .badge.plate { color: var(--accent); font-weight: 600; letter-spacing: .03em; }
 .badge.audio { color: var(--ok); font-weight: 600; }
+.badge.score { color: var(--warn); font-weight: 600; }
 .muted { color: var(--muted); }
 
 .summary {

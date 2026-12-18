@@ -115,6 +115,7 @@ function eventCard(event, variant = 'grid') {
     : `<div class="event-thumb thumb-off">${isAudio ? '🔊 аудио' : 'нет фото'}</div>`;
   const flags = [
     isAudio ? '<span class="badge audio">аудио</span>' : '',
+    event.score != null ? `<span class="badge score">${Number(event.score).toFixed(2)}</span>` : '',
     event.sub_label ? `<span class="badge">${escapeHtml(event.sub_label)}</span>` : '',
     event.recognized_license_plate ? `<span class="badge plate">${escapeHtml(event.recognized_license_plate)}</span>` : '',
     event.false_positive ? '<span class="badge off">ложное</span>' : '',
@@ -189,6 +190,11 @@ async function renderEvents() {
       <button id="filter-summary">Сводка</button>
       <span id="events-count" class="muted"></span>
     </section>
+    <section class="row" style="margin-bottom:.6rem">
+      <input id="semantic-query" placeholder="Семантический поиск: опишите событие…" aria-label="Семантический поиск" style="flex:1">
+      <button id="semantic-search">Найти</button>
+      <button id="semantic-clear">Сбросить поиск</button>
+    </section>
     <section id="events-summary" class="summary" style="display:none"></section>
     <section id="events-list" class="events-grid"><div class="empty">Загрузка…</div></section>
     <section class="row" style="margin-top:1rem">
@@ -224,6 +230,16 @@ async function renderEvents() {
   });
   document.getElementById('filter-apply').addEventListener('click', () => { eventsPage = 0; loadEvents(); });
   document.getElementById('filter-summary').addEventListener('click', loadEventSummary);
+  document.getElementById('semantic-search').addEventListener('click', runSemanticSearch);
+  document.getElementById('semantic-query').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') runSemanticSearch();
+  });
+  document.getElementById('semantic-clear').addEventListener('click', () => {
+    const input = document.getElementById('semantic-query');
+    if (input) input.value = '';
+    eventsPage = 0;
+    loadEvents();
+  });
   document.getElementById('events-prev').addEventListener('click', () => { if (eventsPage > 0) { eventsPage -= 1; loadEvents(); } });
   document.getElementById('events-next').addEventListener('click', () => { eventsPage += 1; loadEvents(); });
   document.getElementById('bulk-false').addEventListener('click', () => bulkAction('false_positive'));
@@ -286,6 +302,34 @@ async function bulkAction(kind) {
     else route();
   } catch (error) {
     alert(`Не удалось выполнить: ${error.message}`);
+  }
+}
+
+async function runSemanticSearch() {
+  const input = document.getElementById('semantic-query');
+  const list = document.getElementById('events-list');
+  const count = document.getElementById('events-count');
+  if (!input || !list) return;
+  const query = input.value.trim();
+  if (!query) return;
+  list.innerHTML = '<div class="empty">Поиск…</div>';
+  try {
+    const hits = await api(`/api/events/search?q=${encodeURIComponent(query)}&limit=30`);
+    if (!hits.length) {
+      list.innerHTML = '<div class="empty">Ничего не найдено</div>';
+      if (count) count.textContent = '0 совпадений';
+      return;
+    }
+    list.innerHTML = hits.map((hit) => eventCard(hit)).join('');
+    if (count) count.textContent = `${hits.length} совпадений`;
+    for (const card of list.querySelectorAll('[data-event]')) {
+      card.addEventListener('click', (event) => {
+        if (event.target.closest('[data-select]')) return;
+        openEvent(card.dataset.event);
+      });
+    }
+  } catch (error) {
+    list.innerHTML = `<div class="empty">Поиск недоступен: ${escapeHtml(error.message)}</div>`;
   }
 }
 
