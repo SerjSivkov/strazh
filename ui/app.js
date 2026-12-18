@@ -108,7 +108,7 @@ function updatePreviews() {
   }
 }
 
-function eventCard(event) {
+function eventCard(event, variant = 'grid') {
   const thumbnail = event.has_snapshot
     ? `<img class="event-thumb" src="/api/events/${encodeURIComponent(event.id)}/thumbnail.jpg" alt="">`
     : '<div class="event-thumb thumb-off">нет фото</div>';
@@ -118,7 +118,7 @@ function eventCard(event) {
   ].join('');
 
   return `
-    <article class="event-card" data-event="${escapeHtml(event.id)}">
+    <article class="event-card ${variant === 'tall' ? 'event-card-tall' : ''}" data-event="${escapeHtml(event.id)}">
       <label class="event-select" onclick="event.stopPropagation()">
         <input type="checkbox" data-select="${escapeHtml(event.id)}" ${selectedEvents.has(event.id) ? 'checked' : ''}>
       </label>
@@ -239,7 +239,8 @@ async function bulkAction(kind) {
       });
     }
     selectedEvents.clear();
-    loadEvents();
+    if (document.getElementById('events-list')) loadEvents();
+    else route();
   } catch (error) {
     alert(`Не удалось выполнить: ${error.message}`);
   }
@@ -476,7 +477,7 @@ async function renderCamera(name) {
     const [cameras, stats, recent] = await Promise.all([
       api('/api/cameras'),
       api('/api/stats'),
-      api(`/api/events?camera=${encodeURIComponent(name)}&limit=12`),
+      api(`/api/events?camera=${encodeURIComponent(name)}&limit=${EVENTS_PER_PAGE}&offset=${eventsPage * EVENTS_PER_PAGE}`),
     ]);
     camera = cameras.find((item) => item.name === name);
     counters = stats.cameras?.[name] || {};
@@ -533,14 +534,46 @@ async function renderCamera(name) {
       </aside>
     </section>
     <h3 class="section-title">Последние события</h3>
-    <section class="events-grid">
-      ${events.length ? events.map(eventCard).join('') : '<div class="empty">Событий нет</div>'}
+    <section id="camera-events" class="events-grid events-grid-tall">
+      ${events.length ? events.map((event) => eventCard(event, 'tall')).join('') : '<div class="empty">Событий нет</div>'}
     </section>
+    <section class="row" style="margin-top:1rem">
+      <button id="camera-events-prev">← Назад</button>
+      <span id="camera-events-page" class="muted"></span>
+      <button id="camera-events-next">Вперёд →</button>
+    </section>
+    <div id="bulk-bar" class="bulk-bar" style="display:none">
+      <span id="bulk-count"></span>
+      <button id="bulk-false">Отметить ложными</button>
+      <button id="bulk-delete" class="danger">Удалить выбранные</button>
+      <button id="bulk-clear">Сбросить</button>
+    </div>
   `;
 
   for (const card of app.querySelectorAll('[data-event]')) {
     card.addEventListener('click', () => openEvent(card.dataset.event));
   }
+  for (const checkbox of app.querySelectorAll('[data-select]')) {
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) selectedEvents.add(checkbox.dataset.select);
+      else selectedEvents.delete(checkbox.dataset.select);
+      updateBulkBar();
+    });
+  }
+  updateBulkBar();
+
+  document.getElementById('camera-events-prev').disabled = eventsPage === 0;
+  document.getElementById('camera-events-next').disabled = events.length < EVENTS_PER_PAGE;
+  document.getElementById('camera-events-page').textContent = `Страница ${eventsPage + 1}`;
+  document.getElementById('camera-events-prev').addEventListener('click', () => {
+    if (eventsPage > 0) { eventsPage -= 1; renderCamera(name); }
+  });
+  document.getElementById('camera-events-next').addEventListener('click', () => {
+    eventsPage += 1; renderCamera(name);
+  });
+  document.getElementById('bulk-false').addEventListener('click', () => bulkAction('false_positive'));
+  document.getElementById('bulk-delete').addEventListener('click', () => bulkAction('delete'));
+  document.getElementById('bulk-clear').addEventListener('click', () => { selectedEvents.clear(); renderCamera(name); });
 
   updateCameraPreview();
   refreshTimer = setInterval(updateCameraPreview, 2000);
@@ -660,6 +693,7 @@ function route() {
   const hash = location.hash.replace(/^#\/?/, '');
   const parts = hash.split('/');
   const page = parts[0] || 'dashboard';
+  if (page !== 'events' && page !== 'camera') eventsPage = 0;
   for (const link of document.querySelectorAll('[data-page]')) {
     link.classList.toggle('active', link.dataset.page === page);
   }

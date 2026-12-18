@@ -198,3 +198,14 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   border: 1px solid var(--border);
   border-radius: 10px;
 }
+
+.events-grid-tall { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.event-card-tall .event-thumb {
+  aspect-ratio: auto;
+  height: 100%;
+  min-height: 220px;
+  object-fit: cover;
+  object-position: center;
+}
+.event-card-tall { display: flex; flex-direction: column; }
+.event-card-tall .event-body { margin-top: auto; }
