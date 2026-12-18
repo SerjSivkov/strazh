@@ -598,6 +598,7 @@ async function renderCamera(name) {
         <div class="row" style="margin-top:1rem">
           <a class="button" href="#/events">Все события</a>
           <a class="button" href="#/recordings">Записи</a>
+          <button class="camera-log" data-camera="${escapeHtml(camera.name)}">Лог камеры</button>
         </div>
       </aside>
     </section>
@@ -617,6 +618,10 @@ async function renderCamera(name) {
       <button id="bulk-clear">Сбросить</button>
     </div>
   `;
+
+  app.querySelector('.camera-log')?.addEventListener('click', () => {
+    renderLog(camera.name);
+  });
 
   for (const card of app.querySelectorAll('[data-event]')) {
     card.addEventListener('click', () => openEvent(card.dataset.event));
@@ -741,6 +746,58 @@ async function renderSystem() {
   `;
 }
 
+function escapeAttr(value) {
+  return escapeHtml(value).replace(/`/g, '&#96;');
+}
+
+async function renderLog(camera = null, personId = null, personName = null) {
+  const params = new URLSearchParams({ limit: '500' });
+  if (camera) params.set('camera', camera);
+  if (personId) params.set('person_id', personId);
+
+  app.innerHTML = `
+    <section class="row">
+      <h3 class="section-title" style="margin:0">${personName ? `Персона: ${escapeHtml(personName)}` : camera ? `Камера: ${escapeHtml(camera)}` : 'Лог обнаружений'}</h3>
+      ${camera || personId ? '<button id="log-all">Все события</button>' : ''}
+    </section>
+    <pre id="log-output" class="log-output">Загрузка…</pre>
+  `;
+
+  if (camera || personId) {
+    document.getElementById('log-all').addEventListener('click', () => renderLog());
+  }
+
+  try {
+    const entries = await api(`/api/log?${params}`);
+    const lines = entries.map((entry) => {
+      const time = new Date(entry.time * 1000).toLocaleString('ru-RU', { hour12: false });
+      const whoText = entry.person || 'unknown';
+      const camText = entry.camera;
+      const who = entry.person
+        ? `<a class="log-person" data-person-id="${escapeAttr(entry.person_id)}">${escapeHtml(whoText)}</a>`
+        : `<span class="muted">${escapeHtml(whoText)}</span>`;
+      const cam = `<a class="log-camera" data-camera="${escapeAttr(camText)}">${escapeHtml(camText)}</a>`;
+      return `${time}  ${who.padEnd(18 + Math.max(0, who.length - whoText.length))}  ${cam.padEnd(20 + Math.max(0, cam.length - camText.length))}  ${escapeHtml(entry.label)}  #${escapeHtml(entry.event_id)}`;
+    });
+
+    const output = document.getElementById('log-output');
+    output.innerHTML = lines.length
+      ? lines.join('\n')
+      : 'Нет событий';
+
+    for (const element of output.querySelectorAll('[data-person-id]')) {
+      element.addEventListener('click', () => {
+        renderLog(null, element.dataset.personId, element.textContent);
+      });
+    }
+    for (const element of output.querySelectorAll('[data-camera]')) {
+      element.addEventListener('click', () => renderLog(element.dataset.camera));
+    }
+  } catch (error) {
+    document.getElementById('log-output').textContent = `Ошибка: ${error.message}`;
+  }
+}
+
 async function renderTimeline() {
   app.innerHTML = '<div class="empty">Загрузка таймлайна…</div>';
 
@@ -803,7 +860,7 @@ async function renderPersons() {
         <div class="badges">
           ${person.known ? '<span class="badge on">known</span>' : '<span class="badge off">unknown</span>'}
         </div>
-        <div class="muted small">ID: ${escapeHtml(person.id)}</div>
+        <div class="muted small">ID: ${escapeHtml(person.id)} · <a class="person-log" data-person-id="${escapeHtml(person.id)}">лог</a></div>
         <div class="person-events">
           ${person.events.length
             ? person.events.map((eventId) => `<span class="badge person-event" data-event-id="${escapeHtml(eventId)}">${escapeHtml(eventId)} ✕</span>`).join('')
@@ -837,6 +894,10 @@ async function renderPersons() {
   for (const element of app.querySelectorAll('[data-person]')) {
     const id = element.dataset.person;
     const person = persons.find((item) => item.id === id);
+
+    element.querySelector('.person-log')?.addEventListener('click', () => {
+      renderLog(null, person.id, person.name);
+    });
 
     element.querySelector('.person-delete').addEventListener('click', async () => {
       if (!confirm(`Удалить персону ${person.name}?`)) return;
@@ -899,6 +960,7 @@ const pages = {
   recordings: renderRecordings,
   persons: renderPersons,
   timeline: renderTimeline,
+  log: () => renderLog(),
   system: renderSystem,
 };
 

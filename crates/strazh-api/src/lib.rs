@@ -311,6 +311,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/events", get(events_handler))
         .route("/api/events/summary", get(events_summary_handler))
         .route("/api/timeline", get(timeline_handler))
+        .route("/api/log", get(log_handler))
         .route("/api/events/:event_id/review", patch(event_review_handler))
         .route(
             "/api/events/bulk/false_positive",
@@ -744,6 +745,113 @@ struct TimelineParams {
     status: Option<String>,
     after: Option<f64>,
     limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+struct LogEntry {
+    time: f64,
+    camera: String,
+    label: String,
+    person: Option<String>,
+    person_id: Option<String>,
+    event_id: String,
+    snapshot: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LogParams {
+    camera: Option<String>,
+    person_id: Option<String>,
+    after: Option<f64>,
+    limit: Option<usize>,
+}
+
+async fn log_handler(
+    State(state): State<ApiState>,
+    Query(params): Query<LogParams>,
+) -> Result<Json<Vec<LogEntry>>, ApiError> {
+    if let Some(camera) = &params.camera {
+        ensure_camera(&state, camera)?;
+    }
+
+    let db_path = events_db(&state)?;
+    let persons_path = persons_db(&state)?;
+    let camera = params.camera;
+    let person_id = params.person_id;
+    let after = params.after;
+    let limit = params.limit.unwrap_or(500).clamp(1, 5000);
+
+    let entries = tokio::task::spawn_blocking(move || -> Result<Vec<LogEntry>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let persons = PersonStore::open(&persons_path)
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+
+        let mut ids: Option<std::collections::HashSet<String>> = None;
+        if let Some(id) = &person_id {
+            if persons
+                .person(id)
+                .map_err(|error| ApiError::internal(error.to_string()))?
+                .is_none()
+            {
+                return Err(ApiError::not_found("person not found"));
+            }
+            ids = Some(
+                persons
+                    .event_ids(id)
+                    .map_err(|error| ApiError::internal(error.to_string()))?
+                    .into_iter()
+                    .collect(),
+            );
+        }
+
+        let mut events = db
+            .timeline(camera.as_deref(), None, after, limit)?
+            .into_iter()
+            .map(|(event, _)| event)
+            .collect::<Vec<_>>();
+
+        if let Some(ids) = ids {
+            events.retain(|event| ids.contains(&event.id));
+        }
+
+        events.sort_by(|left, right| {
+            left.start_time
+                .partial_cmp(&right.start_time)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        Ok(events
+            .into_iter()
+            .map(|event| {
+                let matched = persons.persons().ok().and_then(|all| {
+                    all.into_iter().find(|person| {
+                        persons
+                            .event_ids(&person.id)
+                            .map(|ids| ids.contains(&event.id))
+                            .unwrap_or(false)
+                    })
+                });
+
+                LogEntry {
+                    time: event.start_time,
+                    camera: event.camera,
+                    label: event.label,
+                    person: matched.as_ref().map(|person| person.name.clone()),
+                    person_id: matched.as_ref().map(|person| person.id.clone()),
+                    event_id: event.id.clone(),
+                    snapshot: if event.has_snapshot {
+                        Some(format!("/api/events/{}/snapshot.jpg", event.id))
+                    } else {
+                        None
+                    },
+                }
+            })
+            .collect())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(entries))
 }
 
 #[derive(Debug, Serialize)]

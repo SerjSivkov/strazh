@@ -8,6 +8,8 @@
 
 ### Добавлено
 - Custom classification: атрибуты событий через `PATCH /api/events/{id}/attributes`.
+- Текстовый лог обнаружений (`/api/log`, `/#/log`): кто/камера/время,
+  фильтры по персоне и камере кликом по строке.
 - Review status (`PATCH /api/events/{id}/review`) и таймлайн (`GET /api/timeline`).
 - Per-camera detector selection (`camera.detect.detector`, ADR-0013).
 - Person identity: автосоздание персон для неизвестных лиц, слияние

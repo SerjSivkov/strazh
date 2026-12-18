@@ -235,3 +235,17 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
 
 .event-review { gap: .25rem; }
 .event-review button { padding: .15rem .45rem; font-size: .75rem; }
+
+.log-output {
+  background: #0b0d11;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+  color: #c7d1e0;
+  font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-height: 300px;
+}
+.log-output a { color: var(--accent); text-decoration: none; border-bottom: 1px dotted var(--accent); }
+.log-output a:hover { color: #8fc0ff; }
