@@ -36,7 +36,7 @@
 | TFLite detector | часть | `tract-tflite` не грузит квант; основной путь ONNX |
 | Coral / Hailo / DeepX | часть | sidecar-протокол, но без реального железа (docs/49) |
 | TensorRT / CUDA blocking sync (новое 12-18) | нет | CUDA-бэкенд не реализован;smoke-тест нет GPU |
-| Multiple detectors / detector selection | нет | один детектор на процесс |
+| Multiple detectors / detector selection | да | `detectors:` + `camera.detect.detector` (ADR-0013, docs/62) |
 |Stationary objects | да | `track.rs`, `is_stationary` (docs/26) |
 
 ## Трекинг / события
@@ -91,7 +91,7 @@
 | --- | --- | --- |
 | `/api/version`, `/api/config`, `/api/stats` | да | `docs/38` |
 | `/api/events` + filters + delete | да | `docs/42` |
-| `/api/events/summary` | нет | есть `recordings/summary` |
+| `/api/events/summary` | да | дни + лейблы (M11.4) |
 | `/api/{cam}/recordings/summary` | да | `docs/39` |
 | `/api/{cam}/recordings/{ts}/snapshot.jpg` | да | `docs/40` |
 | `/api/preview/.../frames` | да | `docs/41` |
@@ -106,7 +106,7 @@
 
 | Frigate UI | Статус | Strazh UI | 
 | --- | --- | --- |
-| Live view (go2rtc/WebRTC) | нет | M10.7 в плане |
+| Live view (go2rtc/HLS) | да | `--live-url`, вкладка «Live» (HLS, не WebRTC) |
 | Events gallery + filters | да | `#/events` |
 | Event detail + snapshot + clip | да | модальное окно |
 | False positive / delete event | да | кнопки в карточке |
@@ -117,10 +117,10 @@
 | Region grid settings | нет | только YAML |
 | Config editor UI | нет | `/api/config` (YAML) |
 | Settings (auth/users/roles/profiles) | нет | — |
-| Search / Explore / Review | нет | — |
-| Classification training UI | нет | — |
+| Search / Explore / Review | часть | review-кнопки и таймлайн; semantic search — позже |
+| Classification training UI | нет | атрибуты через API, training UI — позже |
 | PWA / i18n / themes | часть | тёмная тема, адаптив; нет PWA/i18n |
-| Timeline / review workflow | нет | — |
+| Timeline / review workflow | да | раздел «Таймлайн», статусы review |
 
 ## Инфраструктура
 
