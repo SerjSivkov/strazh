@@ -1692,6 +1692,14 @@ fn run_camera_once(
         Arc::clone(&last_frame_ms),
     );
 
+    let detect_interval = if camera.detect.detect_fps > 0 {
+        Duration::from_secs_f64(1.0 / camera.detect.detect_fps as f64)
+    } else if camera.detect.fps > 0 {
+        Duration::from_secs_f64(1.0 / camera.detect.fps as f64)
+    } else {
+        Duration::ZERO
+    };
+    let mut last_detect = Instant::now() - detect_interval;
     let mut last_report = Instant::now();
     let mut frames = 0u64;
     let mut interval_frames = 0u64;
@@ -1838,7 +1846,14 @@ fn run_camera_once(
 
         if camera.detect.enabled {
             if let Some(detector) = detector {
-                let detections = detect_frame(&frame, &result.boxes, detector, &filters);
+                let due = detect_interval.is_zero() || last_detect.elapsed() >= detect_interval;
+
+                let detections = if due {
+                    last_detect = Instant::now();
+                    detect_frame(&frame, &result.boxes, detector, &filters)
+                } else {
+                    Vec::new()
+                };
                 detections_total += detections.len() as u64;
                 options.stats.add_detections(&camera.name, detections.len());
 
@@ -1982,6 +1997,7 @@ fn run_camera_once(
                 camera = %camera.name,
                 frames,
                 fps,
+                detect_fps = camera.detect.fps,
                 read_ms = capture.avg_read_ms(),
                 read_max_ms = capture.read_max_ms,
                 bytes = capture.bytes,

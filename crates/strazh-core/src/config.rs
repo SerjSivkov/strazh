@@ -170,6 +170,10 @@ pub struct DetectConfig {
     pub enabled: bool,
     #[serde(default = "default_fps")]
     pub fps: u32,
+    /// Inference rate. `0` or equal to `fps` means every frame; lower values
+    /// skip detection on intermediate frames while tracking keeps running.
+    #[serde(default)]
+    pub detect_fps: u32,
     #[serde(default = "default_detect_width")]
     pub width: u32,
     #[serde(default = "default_detect_height")]
@@ -183,6 +187,7 @@ impl Default for DetectConfig {
         Self {
             enabled: true,
             fps: default_fps(),
+            detect_fps: 0,
             width: default_detect_width(),
             height: default_detect_height(),
             min_initialized: 0,

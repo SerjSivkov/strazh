@@ -190,6 +190,16 @@ Runbook — `docs/56-migration.md`.
 - [ ] **M9.4** Frigate остановлен; 2 недели стабильности.
 - [ ] **M9.5** Откат проверен (каталог/БД Frigate сохранены).
 
+## M11. Догоняем Frigate (по docs/60-frigate-parity.md)
+
+- [x] **M11.1** Отдельная частота детекции `detect.detect_fps` (`docs/61`).
+- [ ] **M11.2** Detector selection / multiple detectors.
+- [ ] **M11.3** Live view через go2rtc/HLS (M10.7).
+- [ ] **M11.4** Events summary API.
+- [ ] **M11.5** Motion tuner / masks editor UI.
+- [ ] **M11.6** LPR / audio / custom classification / GenAI.
+- [ ] **M11.7** Т reviewing / timeline / semantic search.
+
 ## M10. Интерфейс (ЛК)
 
 Лёгкий SPA без сборщика: HTML/CSS/JS встраиваются в бинарь, API — тот же

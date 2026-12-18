@@ -47,6 +47,8 @@ cameras:
     detect:
       enabled: true
       fps: 5
+      # Inference rate; 0 = every frame.
+      detect_fps: 2
       width: 1280
       height: 720
     motion:
