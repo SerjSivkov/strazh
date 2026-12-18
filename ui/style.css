@@ -209,3 +209,17 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
 }
 .event-card-tall { display: flex; flex-direction: column; }
 .event-card-tall .event-body { margin-top: auto; }
+
+.brand { display: inline-flex; align-items: center; gap: .45rem; }
+.brand-icon { width: 24px; height: 24px; }
+
+/* Compact event cards: image keeps full height, checkbox is easy to tap. */
+.events-grid, .events-grid-tall { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .6rem; }
+.event-card { border-radius: 8px; }
+.event-card .event-thumb { height: 132px; min-height: 132px; object-fit: cover; }
+.event-card-tall { min-height: 0; }
+.event-card-tall .event-thumb { height: 176px; min-height: 176px; }
+.event-card .event-body { padding: .4rem .6rem .55rem; }
+.event-card .event-title { font-size: .86rem; }
+.event-select { top: .5rem; left: .5rem; }
+.event-select input { width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; }

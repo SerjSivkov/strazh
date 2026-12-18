@@ -1,0 +1,72 @@
+# Changelog
+
+Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
+Проект следует [Semantic Versioning](https://semver.org/lang/ru/):
+`0.1.x` — прототип, API и БД могут меняться без миграции.
+
+## [Unreleased]
+
+### Добавлено
+- Массовые операции над событиями: `PATCH /api/events/bulk/false_positive`,
+  `POST /api/events/bulk/delete`; чекбоксы и панель действий в UI.
+- Пагинация событий (`limit`/`offset`) на страницах «События» и камеры.
+- `/api/events/summary` — сводка по дням и лейблам.
+- Иконка Strazh (favicon) во вкладке браузера и в шапке.
+- Защита от пустых сегментов записи (копирование только завершённых).
+
+## [0.1.0] — 2026-12-18
+
+Первая публичная версия: ядро NVR на Rust, совместимое с конфигом и
+раскладкой записей Frigate.
+
+### Добавлено
+
+**Захват и детекция**
+- FFmpeg-захват: режимы `full` / `keyframe` (`-skip_frame nokey`),
+  supervisor с backoff и watchdog, hwaccel (VAAPI/QSV/NVDEC/VideoToolbox).
+- Motion: downscale, SIMD diff/threshold/dilation, маски, калибровка,
+  lightning guard, debug dump (PGM+JSON).
+- Детекция: регионы Frigate с 8×8 grid (фикс удвоения размера из 0.19),
+  tensor prep YUV→RGB, NMS/фильтры, бэкенды tract, ONNX Runtime
+  (load-dynamic), OpenVINO, sidecar для Coral/Hailo/DeepX.
+- Отдельная частота инференса `detect.detect_fps` (capture остаётся 5 fps).
+
+**Трекинг и события**
+- IOU-трекер + velocity prediction, стационарные объекты, зоны,
+  inertia/loitering.
+- Жизненный цикл событий, merge window, JPEG-снапшоты, MQTT
+  (`strazh/...`, настраиваемый `topic_prefix`).
+- SQLite-индекс событий, удаление одного и нескольких событий.
+
+**Запись и воспроизведение**
+- Сегменты в раскладке Frigate, SQLite-индекс, retention/disk guard.
+- clip.mp4, VOD/HLS (hls.js), preview-кадры 1 fps.
+- Массовая отметка «ложное» и массовое удаление.
+
+**API и интерфейс**
+- axum: version/config/stats, cameras, recordings summary/snapshot,
+  preview, events, VOD, WebSocket `/ws`.
+- SPA без сборщика: камеры, события, записи, система; тёмная тема,
+  live через go2rtc/HLS.
+
+**Инфраструктура**
+- Docker-образ (Rust + OpenVINO + ONNX Runtime + ffmpeg), compose.
+- HTTPS через k3s Traefik + Let's Encrypt, basic auth.
+- CI: fmt/clippy/test; ADR в `architecture/`, документация в `docs/`.
+- Двуязычный README: `README.md` (RU, по умолчанию), `README.en.md` (EN).
+
+### Изменено
+- MQTT-префикс по умолчанию — `strazh` (для совместимости с Frigate
+  достаточно `topic_prefix: frigate`).
+- Проект переименован из `nvr-core` в **Strazh**; каталог —
+  `/Users/serjsivkov/rustway/strazh`.
+
+### Производительность (тестовый хост, 6 vCPU)
+- 3 motion-only камеры: 100.6% → 19.2% CPU (**5.24× меньше**).
+- Motion 180p: 3.1 → 1.5 мс/кадр (**~2× быстрее**).
+- 4 detect-камеры: 187% → 80% CPU с `detect_fps: 2` (**2.3× меньше**).
+- Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
+  зафиксированное в `docs/48-face-bench.md`.
+
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.1.0

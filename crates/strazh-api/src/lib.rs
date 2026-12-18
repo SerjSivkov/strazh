@@ -31,6 +31,7 @@ const UI_INDEX: &str = include_str!("../../../ui/index.html");
 const UI_APP_JS: &str = include_str!("../../../ui/app.js");
 const UI_STYLE_CSS: &str = include_str!("../../../ui/style.css");
 const UI_HLS_JS: &str = include_str!("../../../ui/hls.min.js");
+const UI_FAVICON: &str = include_str!("../../../ui/assets/favicon.svg");
 
 /// JSON error in Frigate's `{"success": false, "message": ...}` shape.
 #[derive(Debug)]
@@ -284,6 +285,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/assets/app.js", get(ui_js_handler))
         .route("/assets/style.css", get(ui_css_handler))
         .route("/assets/hls.min.js", get(ui_hls_handler))
+        .route("/assets/favicon.svg", get(ui_favicon_handler))
         .route("/status", get(index_handler))
         .route("/api/cameras", get(cameras_handler))
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
@@ -358,6 +360,10 @@ async fn ui_js_handler() -> Response {
         UI_APP_JS,
     )
         .into_response()
+}
+
+async fn ui_favicon_handler() -> Response {
+    ([(header::CONTENT_TYPE, "image/svg+xml")], UI_FAVICON).into_response()
 }
 
 async fn ui_hls_handler() -> Response {

@@ -2,6 +2,8 @@
 
 **English** | [Русский](README.md)
 
+[Changelog](CHANGELOG.md)
+
 A Rust NVR core: capture → decode → motion → detection → tracking →
 recording → API → web UI. It reads Frigate-compatible configs and writes
 recordings in Frigate's layout, but does not depend on Frigate's code or
