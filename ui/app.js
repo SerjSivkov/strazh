@@ -713,10 +713,31 @@ async function renderCamera(name) {
           <dt>Детекции</dt><dd>${counters.detections || 0}</dd>
           <dt>События</dt><dd>${counters.events || 0}</dd>
           <dt>Зоны</dt><dd>${escapeHtml((camera.zones || []).join(', ') || '—')}</dd>
-          <dt>Motion threshold</dt><dd>${escapeHtml(camera.motion_threshold)}</dd>
-          <dt>Motion height</dt><dd>${escapeHtml(camera.motion_frame_height)} px</dd>
-          <dt>Маски</dt><dd>${escapeHtml(camera.motion_mask_count)}</dd>
         </dl>
+        <div class="motion-tuner">
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <b>Motion tuner</b>
+            <span id="motion-status" class="muted small"></span>
+          </div>
+          <label class="tuner-row">Threshold <input type="range" id="motion-threshold" min="1" max="255" value="30"><span id="motion-threshold-val">—</span></label>
+          <label class="tuner-row">Contour area <input type="range" id="motion-area" min="1" max="500" value="10"><span id="motion-area-val">—</span></label>
+          <label class="tuner-row">Frame height <input type="range" id="motion-height" min="90" max="720" step="30" value="180"><span id="motion-height-val">—</span></label>
+          <label class="tuner-row">Frame alpha <input type="range" id="motion-alpha" min="0.01" max="1" step="0.01" value="0.05"><span id="motion-alpha-val">—</span></label>
+          <div class="row" style="margin-top:.4rem">
+            <button id="motion-save">Сохранить</button>
+            <button id="motion-reset">Сбросить на YAML</button>
+          </div>
+          <div class="muted small" style="margin-top:.5rem">Маски (клик по превью добавляет точку полигона):</div>
+          <div class="mask-editor">
+            <img id="mask-preview" src="/api/${encodeURIComponent(camera.name)}/latest.jpg" alt="">
+            <svg id="mask-overlay" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+          </div>
+          <div class="row" style="margin-top:.3rem">
+            <button id="mask-add">Добавить маску</button>
+            <button id="mask-undo">Отменить точку</button>
+            <button id="mask-clear" class="danger">Удалить все маски</button>
+          </div>
+        </div>
         <div class="row" style="margin-top:1rem">
           <a class="button" href="#/events">Все события</a>
           <a class="button" href="#/recordings">Записи</a>
@@ -770,6 +791,7 @@ async function renderCamera(name) {
   document.getElementById('bulk-delete').addEventListener('click', () => bulkAction('delete'));
   document.getElementById('bulk-clear').addEventListener('click', () => { selectedEvents.clear(); renderCamera(name); });
 
+  setupMotionTuner(name);
   updateCameraPreview();
   refreshTimer = setInterval(updateCameraPreview, 2000);
 
@@ -809,6 +831,117 @@ async function renderCamera(name) {
       }
     });
   }
+}
+
+/** Interactive motion tuner: scalar sliders + polygon mask editor. */
+async function setupMotionTuner(name) {
+  const ids = ['motion-threshold', 'motion-area', 'motion-height', 'motion-alpha'];
+  const controls = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
+  if (!controls['motion-threshold']) return;
+
+  let masks = [];
+  const overlay = document.getElementById('mask-overlay');
+
+  function renderMasks() {
+    overlay.innerHTML = masks.map((points) => {
+      const pts = points.map(([x, y]) => `${x},${y}`).join(' ');
+      return `<polygon points="${pts}" fill="rgba(242,85,90,.25)" stroke="#f2555a" stroke-width="0.5"/>`;
+    }).join('');
+  }
+
+  function syncLabels(cfg) {
+    document.getElementById('motion-threshold-val').textContent = cfg.threshold;
+    document.getElementById('motion-area-val').textContent = cfg.contour_area;
+    document.getElementById('motion-height-val').textContent = cfg.frame_height;
+    document.getElementById('motion-alpha-val').textContent = Number(cfg.frame_alpha).toFixed(2);
+  }
+
+  try {
+    const cfg = await api(`/api/cameras/${encodeURIComponent(name)}/motion`);
+    controls['motion-threshold'].value = cfg.threshold;
+    controls['motion-area'].value = cfg.contour_area;
+    controls['motion-height'].value = cfg.frame_height;
+    controls['motion-alpha'].value = cfg.frame_alpha;
+    syncLabels(cfg);
+    masks = (cfg.mask || []).map((entry) => {
+      if (Array.isArray(entry)) return entry;
+      if (typeof entry === 'string') {
+        const nums = entry.split(',').map(Number).filter((n) => Number.isFinite(n));
+        const pairs = [];
+        for (let i = 0; i + 1 < nums.length; i += 2) pairs.push([nums[i], nums[i + 1]]);
+        return pairs;
+      }
+      return Array.isArray(entry.coords) ? entry.coords : [];
+    });
+    renderMasks();
+    document.getElementById('motion-status').textContent =
+      cfg.overridden ? 'свои настройки' : 'из YAML';
+  } catch (error) {
+    document.getElementById('motion-status').textContent = 'недоступно';
+  }
+
+  for (const id of ids) {
+    controls[id].addEventListener('input', () => {
+      syncLabels({
+        threshold: Number(controls['motion-threshold'].value),
+        contour_area: Number(controls['motion-area'].value),
+        frame_height: Number(controls['motion-height'].value),
+        frame_alpha: Number(controls['motion-alpha'].value),
+      });
+    });
+  }
+
+  document.getElementById('motion-save').addEventListener('click', async () => {
+    const patch = {
+      threshold: Number(controls['motion-threshold'].value),
+      contour_area: Number(controls['motion-area'].value),
+      frame_height: Number(controls['motion-height'].value),
+      frame_alpha: Number(controls['motion-alpha'].value),
+      mask: masks.map((points) => points.flat()),
+    };
+    try {
+      await api(`/api/cameras/${encodeURIComponent(name)}/motion`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      document.getElementById('motion-status').textContent = 'сохранено (нужен перезапуск камеры)';
+    } catch (error) {
+      alert(`Не удалось сохранить: ${error.message}`);
+    }
+  });
+
+  document.getElementById('motion-reset').addEventListener('click', async () => {
+    try {
+      await api(`/api/cameras/${encodeURIComponent(name)}/motion`, { method: 'DELETE' });
+      setupMotionTuner(name);
+    } catch (error) {
+      alert(`Не удалось сбросить: ${error.message}`);
+    }
+  });
+
+  document.getElementById('mask-add').addEventListener('click', () => {
+    masks.push([]);
+    renderMasks();
+  });
+  document.getElementById('mask-undo').addEventListener('click', () => {
+    const last = masks[masks.length - 1];
+    if (last && last.length) last.pop();
+    else masks.pop();
+    renderMasks();
+  });
+  document.getElementById('mask-clear').addEventListener('click', () => {
+    masks = [];
+    renderMasks();
+  });
+  overlay.addEventListener('click', (event) => {
+    const rect = overlay.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * 100;
+    const y = ((event.clientY - rect.top) / rect.height) * 100;
+    if (!masks.length) masks.push([]);
+    masks[masks.length - 1].push([Math.round(x), Math.round(y)]);
+    renderMasks();
+  });
 }
 
 function updateCameraPreview() {

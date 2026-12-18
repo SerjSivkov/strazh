@@ -207,6 +207,14 @@ button:hover { border-color: var(--accent); }
 button.danger { color: var(--err); border-color: var(--err); }
 button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .12); }
 
+.motion-tuner { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--border); }
+.tuner-row { display: grid; grid-template-columns: 110px 1fr 48px; align-items: center; gap: .5rem; margin: .4rem 0; font-size: .85rem; }
+.tuner-row input[type="range"] { width: 100%; }
+.tuner-row span { text-align: right; color: var(--accent); font-variant-numeric: tabular-nums; }
+.mask-editor { position: relative; width: 100%; aspect-ratio: 16/9; margin-top: .4rem; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #000; }
+.mask-editor img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: .55; }
+.mask-editor svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+
 .camera-live { width: 100%; aspect-ratio: 16/9; border-radius: 10px; border: 1px solid var(--border); background: #000; }
 .live-tabs { display: flex; gap: .4rem; margin-bottom: .5rem; }
 .live-tabs button.active { border-color: var(--accent); color: var(--text); }
