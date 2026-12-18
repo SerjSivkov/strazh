@@ -37,6 +37,8 @@ use strazh_face::{
     RecognizedFace, YuNetDetector,
 };
 use strazh_motion::{DebugDump, MotionDetector};
+#[cfg(feature = "ort-dynamic")]
+use strazh_record::PersonStore;
 use strazh_record::{
     export_clip, load_segments, PreviewConfig, PreviewWriter, RecordDb, RecordManager,
     RetentionConfig,
