@@ -50,7 +50,7 @@ downscale with factor 7 loses to `cv2.resize(INTER_AREA)`.
 | 3 motion-only cameras, CPU | 100.6% | 19.2% | **5.24× less** |
 | Motion, 180p | 3.1 ms | 1.5 ms | **~2× faster** |
 | Motion, 100p | 1.7 ms | 2.4 ms | ~1.4× slower |
-| 4 detect cameras (cutover) | 550% → 376% (13 → 9 cameras) | +187% (4 cameras) | parity |
+| 4 detect cameras (cutover) | 550% → 376% (13 → 9 cameras) | +187% → **80%** (`detect_fps: 2`) | **2.3× better** |
 | Face embedding | 0.65 s | 4.1 s | ~6× slower |
 
 Methodology: [docs/54-motion-bench.md](docs/54-motion-bench.md),
