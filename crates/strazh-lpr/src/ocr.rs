@@ -57,12 +57,12 @@ impl OcrRecognizer {
             .map(|output| output.name().to_string())
             .ok_or_else(|| OcrError::Model("OCR model has no outputs".into()))?;
 
-        // Frigate: chars = ["blank"] + lines + [" "].
+        // Frigate's load_labels keeps every line (including empty ones) as a
+        // class; an empty line is a valid label. Do not skip them or the class
+        // count diverges from the model output (6625 classes).
         let mut characters = vec!["blank".to_string()];
         for line in std::fs::read_to_string(labels_path)?.lines() {
-            if !line.trim().is_empty() {
-                characters.push(line.trim().to_string());
-            }
+            characters.push(line.trim_end().to_string());
         }
         characters.push(" ".to_string());
 
