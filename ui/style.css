@@ -223,3 +223,6 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
 .event-card .event-title { font-size: .86rem; }
 .event-select { top: .5rem; left: .5rem; }
 .event-select input { width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; }
+
+#custom-period { display: none; align-items: center; gap: .35rem; }
+#custom-period input { font-size: .8rem; padding: .3rem .5rem; }

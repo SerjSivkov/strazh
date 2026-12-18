@@ -131,6 +131,28 @@ function eventCard(event, variant = 'grid') {
     </article>`;
 }
 
+function periodParams() {
+  const params = new URLSearchParams();
+  const camera = document.getElementById('filter-camera')?.value;
+  const label = document.getElementById('filter-label')?.value.trim();
+  const range = document.getElementById('filter-range')?.value;
+
+  if (camera) params.set('camera', camera);
+  if (label) params.set('label', label);
+
+  if (range === 'custom') {
+    const from = document.getElementById('filter-from')?.value;
+    const to = document.getElementById('filter-to')?.value;
+    if (from) params.set('after', String(new Date(from).getTime() / 1000));
+    if (to) params.set('before', String(new Date(to).getTime() / 1000));
+  } else if (range && range !== 'all') {
+    const seconds = { '24h': 86_400, '7d': 7 * 86_400, '30d': 30 * 86_400 }[range] || 86_400;
+    params.set('after', String(Date.now() / 1000 - seconds));
+  }
+
+  return params;
+}
+
 async function renderEvents() {
   app.innerHTML = `
     <section class="row">
@@ -143,8 +165,15 @@ async function renderEvents() {
       <select id="filter-range">
         <option value="24h">24 часа</option>
         <option value="7d">7 дней</option>
+        <option value="30d">30 дней</option>
+        <option value="custom">Свой период…</option>
         <option value="all">Всё время</option>
       </select>
+      <span id="custom-period" style="display:none">
+        <input type="datetime-local" id="filter-from" title="С">
+        <span class="muted">—</span>
+        <input type="datetime-local" id="filter-to" title="По">
+      </span>
       <button id="filter-apply">Показать</button>
       <button id="filter-summary">Сводка</button>
       <span id="events-count" class="muted"></span>
@@ -177,6 +206,11 @@ async function renderEvents() {
     /* фильтр по камерам не критичен */
   }
 
+  const rangeSelect = document.getElementById('filter-range');
+  rangeSelect.addEventListener('change', () => {
+    document.getElementById('custom-period').style.display =
+      rangeSelect.value === 'custom' ? 'inline-flex' : 'none';
+  });
   document.getElementById('filter-apply').addEventListener('click', () => { eventsPage = 0; loadEvents(); });
   document.getElementById('filter-summary').addEventListener('click', loadEventSummary);
   document.getElementById('events-prev').addEventListener('click', () => { if (eventsPage > 0) { eventsPage -= 1; loadEvents(); } });
@@ -195,9 +229,7 @@ async function loadEventSummary() {
   section.style.display = 'block';
   section.innerHTML = '<div class="empty">Загрузка сводки…</div>';
 
-  const camera = document.getElementById('filter-camera').value;
-  const params = new URLSearchParams();
-  if (camera) params.set('camera', camera);
+  const params = periodParams();
 
   try {
     const data = await api(`/api/events/summary?${params}`);
@@ -251,16 +283,9 @@ async function loadEvents() {
   const count = document.getElementById('events-count');
   list.innerHTML = '<div class="empty">Загрузка…</div>';
 
-  const params = new URLSearchParams({ limit: String(EVENTS_PER_PAGE), offset: String(eventsPage * EVENTS_PER_PAGE) });
-  const camera = document.getElementById('filter-camera').value;
-  const label = document.getElementById('filter-label').value.trim();
-  const range = document.getElementById('filter-range').value;
-  if (camera) params.set('camera', camera);
-  if (label) params.set('label', label);
-  if (range !== 'all') {
-    const seconds = range === '24h' ? 86_400 : 7 * 86_400;
-    params.set('after', String(Date.now() / 1000 - seconds));
-  }
+  const params = periodParams();
+  params.set('limit', String(EVENTS_PER_PAGE));
+  params.set('offset', String(eventsPage * EVENTS_PER_PAGE));
 
   try {
     const events = await api(`/api/events?${params}`);
