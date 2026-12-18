@@ -13,6 +13,10 @@
   https://strazh.cloud-basis.ru/ 2026-12-19.
 
 ### Добавлено
+- M11.5: motion tuner — ползунки threshold/contour_area/frame_height/frame_alpha
+  и редактор масок (полигоны) на странице камеры; оверрайды хранятся в SQLite
+  (`motion_config`), API `GET/PATCH/DELETE /api/cameras/{cam}/motion`, применяются
+  при старте камеры.
 - M11.7: семантический поиск — `semantic_search:` HTTP-сайдкар для эмбеддингов,
   таблица `event_embeddings` в SQLite, `GET /api/events/search?q=...` с косинусным
   ранжированием, строка поиска и бейдж similarity на странице «События».

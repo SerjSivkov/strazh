@@ -27,7 +27,7 @@
 | --- | --- | --- |
 | Motion detection (improved) | да | SIMD diff/threshold, калибровка, lightning guard (docs/51, 52) |
 | Motion masks | да | полигоны → bitmap (`docs/14-motion-masks.md`) |
-| Motion tuning UI | нет | реализовано в конфиге, UI только M10.6 |
+| Motion tuning UI | да | ползунки + маски на странице камеры (M11.5) |
 | Regions + 8×8 learned grid | да | порт `get_region_from_grid` с фиксом 0.19 (`docs/17`) |
 | Tensor prep YUV→RGB/resize | да | `strazh-detect/src/tensor.rs` |
 | NMS/consolidation/object filters | да | `nms.rs` |
@@ -113,7 +113,7 @@
 | Recordings calendar + player | да | `#/recordings`, HLS |
 | Camera detail page | да | `#/camera/<name>` |
 | System metrics page | да | `#/system` |
-| Motion tuner / masks editor | часть | текущие параметры видны на странице камеры; правка только в YAML |
+| Motion tuner / masks editor | да | ползунки и редактор полигонов, оверрайды в SQLite (M11.5) |
 | Region grid settings | нет | только YAML |
 | Config editor UI | нет | `/api/config` (YAML) |
 | Settings (auth/users/roles/profiles) | нет | — |

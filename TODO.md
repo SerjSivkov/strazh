@@ -196,7 +196,10 @@ Runbook — `docs/56-migration.md`.
 - [x] **M11.2** Per-camera detector selection (`camera.detect.detector`, `docs/62`).
 - [x] **M11.3** Live view через go2rtc/HLS (`--live-url`, UI-вкладка).
 - [x] **M11.4** Events summary API (`/api/events/summary`, days+labels).
-- [~] **M11.5** Motion tuner / masks editor UI (read-only параметры в UI).
+- [x] **M11.5** Motion tuner / masks editor UI: ползунки threshold/contour_area/
+  frame_height/frame_alpha, редактор полигонов масок на странице камеры,
+  оверрайды в SQLite (`motion_config`) и API `GET/PATCH/DELETE
+  /api/cameras/{cam}/motion`, применение при старте камеры.
 - [x] **M11.6** Custom classification attributes (API/UI); LPR — этапы 1–2 готово
   (ADR-0015: конфиг `lpr:`, колонка `recognized_license_plate`, поле в
   Events/MQTT/UI, `PATCH /api/events/{id}/plate`, фильтр `?plate=`; инференс
