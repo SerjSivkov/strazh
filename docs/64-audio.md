@@ -15,7 +15,23 @@ audio:
   #   bark: 0.9
   # model: /models/cpu_audio_model.onnx  # этап 2
   # labels: /models/audio-labelmap.txt
+  # classifier_url: http://127.0.0.1:8090/classify  # HTTP-сайдкар классов
 ```
+
+### Классификация звуков (bark/speech/yell)
+
+TFLite-модель Frigate (`cpu_audio_model.tflite`) содержит оператор `GATHER`,
+который не грузится ни tract 0.23, ни tflite2onnx. Поэтому классы звуков
+выносятся в **HTTP-сайдкар** (`audio.classifier_url`):
+
+- `POST JSON` с телом `{"waveform":[f32...], "sample_rate":16000}`;
+- ответ — массив `[{"label":"bark","score":0.93}, ...]`;
+- метки фильтруются по `listen` и `filters` как у Frigate;
+- при недоступности сайдкара классы молча отключаются, остаётся `sound`.
+
+Это позволяет подключить любую модель (YAMNet, PaddleAudio, кастомную), не
+встраивая тяжёлый runtime в бинарь Strazh. Без `classifier_url` работает
+базовая детекция активности по громкости (`sound`).
 
 Можно переопределить на камере:
 
