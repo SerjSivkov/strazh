@@ -4,6 +4,7 @@ members = [
     "crates/strazh-core",
     "crates/strazh-capture",
     "crates/strazh-audio",
+    "crates/strazh-lpr",
     "crates/strazh-motion",
     "crates/strazh-detect",
     "crates/strazh-track",

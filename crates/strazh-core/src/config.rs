@@ -472,11 +472,14 @@ impl Default for FaceRecognitionConfig {
 }
 
 /// License plate recognition settings (M11.6).
+///
+/// Defaults follow Frigate 0.19. `model`/`labels` are kept for compatibility
+/// with the stage-1 config; the real pipeline uses the four model paths below.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LprConfig {
     pub enabled: bool,
-    /// Detector model (ONNX) for license plate boxes.
+    /// Deprecated single model field (kept for config compatibility).
     pub model: Option<String>,
     /// OCR labels file (one label per line).
     pub labels: Option<String>,
@@ -486,6 +489,31 @@ pub struct LprConfig {
     pub min_length: usize,
     /// Known plates mapped to sub-labels.
     pub known: BTreeMap<String, String>,
+
+    /// YOLOv9 license-plate detector ONNX (default path in the image).
+    pub detector_model: Option<String>,
+    /// PaddleOCR text-detection ONNX.
+    pub ocr_detection_model: Option<String>,
+    /// PaddleOCR text-recognition ONNX.
+    pub ocr_recognition_model: Option<String>,
+    /// PaddleOCR character labels (`ppocr_keys_v1.txt`).
+    pub ocr_labels: Option<String>,
+    /// PaddleOCR classification ONNX (orientation).
+    pub ocr_classification_model: Option<String>,
+    /// Plate-box detection confidence (Frigate: 0.7).
+    pub detection_threshold: f32,
+    /// Minimum plate area in pixels (Frigate: 1000).
+    pub min_area: u32,
+    /// Recognition confidence (Frigate: 0.9).
+    pub recognition_threshold: f32,
+    /// Optional regex the plate must match.
+    pub format: Option<String>,
+    /// Known plates grouped by sub-label (Frigate `known_plates`).
+    pub known_plates: BTreeMap<String, Vec<String>>,
+    /// Allowed edit distance when matching a known plate.
+    pub match_distance: usize,
+    /// Image enhancement level 0..10.
+    pub enhancement: u8,
 }
 
 impl Default for LprConfig {
@@ -497,6 +525,18 @@ impl Default for LprConfig {
             min_score: 0.7,
             min_length: 5,
             known: BTreeMap::new(),
+            detector_model: None,
+            ocr_detection_model: None,
+            ocr_recognition_model: None,
+            ocr_labels: None,
+            ocr_classification_model: None,
+            detection_threshold: 0.7,
+            min_area: 1000,
+            recognition_threshold: 0.9,
+            format: None,
+            known_plates: BTreeMap::new(),
+            match_distance: 0,
+            enhancement: 0,
         }
     }
 }

@@ -2155,6 +2155,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "strazh-lpr"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ort",
+ "strazh-core",
+ "strazh-detect",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "strazh-motion"
 version = "0.1.0"
 dependencies = [
