@@ -198,7 +198,7 @@ Runbook — `docs/56-migration.md`.
 - [x] **M11.4** Events summary API (`/api/events/summary`, days+labels).
 - [~] **M11.5** Motion tuner / masks editor UI (read-only параметры в UI).
 - [ ] **M11.6** LPR / audio / custom classification / GenAI.
-- [ ] **M11.7** Т reviewing / timeline / semantic search.
+- [x] **M11.7** Review status + timeline API/UI (semantic search — позже).
 
 ## M10. Интерфейс (ЛК)
 

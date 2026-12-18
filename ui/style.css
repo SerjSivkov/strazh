@@ -232,3 +232,6 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
 .person-event { cursor: pointer; }
 .person-event:hover { color: var(--err); border-color: var(--err); }
 .person-card input { max-width: 100%; min-width: 0; flex: 1; }
+
+.event-review { gap: .25rem; }
+.event-review button { padding: .15rem .45rem; font-size: .75rem; }

@@ -127,6 +127,11 @@ function eventCard(event, variant = 'grid') {
         <div class="event-title">${escapeHtml(event.label)} <span class="muted">· ${escapeHtml(event.camera)}</span></div>
         <div class="muted small">${escapeHtml(formatTime(event.start_time))}</div>
         <div class="badges">${flags}</div>
+        <div class="row event-review" style="margin-top:.4rem">
+          <button class="review-alert" title="Alert">!</button>
+          <button class="review-detection" title="Detection">?</button>
+          <button class="review-dismissed" title="Dismissed">×</button>
+        </div>
       </div>
     </article>`;
 }
@@ -299,6 +304,22 @@ async function loadEvents() {
       : '<div class="empty">Событий нет</div>';
     for (const card of list.querySelectorAll('[data-event]')) {
       card.addEventListener('click', () => openEvent(card.dataset.event));
+    }
+    for (const card of list.querySelectorAll('[data-event]')) {
+      for (const [selector, status] of [['.review-alert', 'alert'], ['.review-detection', 'detection'], ['.review-dismissed', 'dismissed']]) {
+        const button = card.querySelector(selector);
+        if (!button) continue;
+        button.addEventListener('click', async (clickEvent) => {
+          clickEvent.stopPropagation();
+          try {
+            await api(`/api/events/${encodeURIComponent(card.dataset.event)}/review`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status }),
+            });
+          } catch (error) { alert(`Не удалось отметить: ${error.message}`); }
+        });
+      }
     }
     for (const checkbox of list.querySelectorAll('[data-select]')) {
       checkbox.addEventListener('change', () => {
@@ -698,6 +719,44 @@ async function renderSystem() {
   `;
 }
 
+async function renderTimeline() {
+  app.innerHTML = '<div class="empty">Загрузка таймлайна…</div>';
+
+  let entries;
+  try {
+    entries = await api('/api/timeline?limit=200');
+  } catch (error) {
+    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    return;
+  }
+
+  app.innerHTML = `
+    <h3 class="section-title">Таймлайн событий</h3>
+    <section class="events-grid">
+      ${entries.length ? entries.map((entry) => eventCard(entry)).join('') : '<div class="empty">Событий нет</div>'}
+    </section>
+  `;
+
+  for (const card of app.querySelectorAll('[data-event]')) {
+    card.addEventListener('click', () => openEvent(card.dataset.event));
+    for (const [selector, status] of [['.review-alert', 'alert'], ['.review-detection', 'detection'], ['.review-dismissed', 'dismissed']]) {
+      const button = card.querySelector(selector);
+      if (!button) continue;
+      button.addEventListener('click', async (clickEvent) => {
+        clickEvent.stopPropagation();
+        try {
+          await api(`/api/events/${encodeURIComponent(card.dataset.event)}/review`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status }),
+          });
+          renderTimeline();
+        } catch (error) { alert(`Не удалось отметить: ${error.message}`); }
+      });
+    }
+  }
+}
+
 async function renderPersons() {
   app.innerHTML = '<div class="empty">Загрузка персон…</div>';
 
@@ -817,6 +876,7 @@ const pages = {
   events: renderEvents,
   recordings: renderRecordings,
   persons: renderPersons,
+  timeline: renderTimeline,
   system: renderSystem,
 };
 

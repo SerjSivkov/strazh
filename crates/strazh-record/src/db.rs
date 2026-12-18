@@ -172,6 +172,13 @@ impl RecordDb {
             );
             CREATE INDEX IF NOT EXISTS idx_events_camera_time
                 ON events(camera, start_time);
+
+            CREATE TABLE IF NOT EXISTS review (
+                event_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL DEFAULT 'unreviewed',
+                reviewed_at REAL,
+                note TEXT
+            );
             ",
         )?;
 
@@ -364,6 +371,91 @@ impl RecordDb {
         }
 
         Ok(labels)
+    }
+
+    pub fn review_status(&self, event_id: &str) -> Result<Option<String>, DbError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT status FROM review WHERE event_id = ?1")?;
+        let mut rows = statement.query_map(params![event_id], |row| row.get::<_, String>(0))?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn set_review(
+        &self,
+        event_id: &str,
+        status: &str,
+        note: Option<&str>,
+    ) -> Result<(), DbError> {
+        self.conn.execute(
+            "INSERT INTO review (event_id, status, reviewed_at, note)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(event_id) DO UPDATE SET
+                status = excluded.status,
+                reviewed_at = excluded.reviewed_at,
+                note = excluded.note",
+            params![
+                event_id,
+                status,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs_f64())
+                    .unwrap_or(0.0),
+                note
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Events with review status, newest first.
+    pub fn timeline(
+        &self,
+        camera: Option<&str>,
+        status: Option<&str>,
+        after: Option<f64>,
+        limit: usize,
+    ) -> Result<Vec<(EventRow, Option<String>)>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT e.id, e.camera, e.label, e.sub_label, e.start_time, e.end_time,
+                    e.false_positive, e.zones, e.entered_zones, e.has_clip,
+                    e.has_snapshot, e.snapshot_path, e.data, r.status
+             FROM events e
+             LEFT JOIN review r ON r.event_id = e.id
+             WHERE (?1 IS NULL OR e.camera = ?1)
+               AND (?2 IS NULL OR r.status = ?2)
+               AND (?3 IS NULL OR e.start_time >= ?3)
+             ORDER BY e.start_time DESC
+             LIMIT ?4",
+        )?;
+
+        let rows = statement.query_map(params![camera, status, after, limit as i64], |row| {
+            let event = EventRow {
+                id: row.get(0)?,
+                camera: row.get(1)?,
+                label: row.get(2)?,
+                sub_label: row.get(3)?,
+                start_time: row.get(4)?,
+                end_time: row.get(5)?,
+                false_positive: row.get::<_, Option<i64>>(6)?.map(|value| value != 0),
+                zones: serde_json::from_str(&row.get::<_, String>(7)?).unwrap_or_default(),
+                entered_zones: serde_json::from_str(&row.get::<_, String>(8)?).unwrap_or_default(),
+                has_clip: row.get::<_, i64>(9)? != 0,
+                has_snapshot: row.get::<_, i64>(10)? != 0,
+                snapshot_path: row.get(11)?,
+                data: serde_json::from_str(&row.get::<_, String>(12)?).unwrap_or_default(),
+            };
+            let status: Option<String> = row.get(13)?;
+            Ok((event, status))
+        })?;
+
+        let mut result = Vec::new();
+        for row in rows {
+            result.push(row?);
+        }
+        Ok(result)
     }
 
     /// Daily counts, optionally filtered by camera.
