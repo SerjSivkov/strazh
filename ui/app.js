@@ -340,6 +340,36 @@ async function loadEvents() {
   }
 }
 
+/** Open a single photo in a closable modal (no new tab). */
+function openPhotoModal(url, caption = 'Фото персоны') {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-backdrop photo-modal-backdrop';
+  overlay.innerHTML = `
+    <div class="modal photo-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(caption)}">
+      <div class="modal-head">
+        <h3>${escapeHtml(caption)}</h3>
+        <button class="modal-close" aria-label="Закрыть">×</button>
+      </div>
+      <div class="photo-modal-body">
+        <img src="${escapeAttr(url)}" alt="${escapeHtml(caption)}">
+      </div>
+      <div class="modal-foot">
+        <a class="photo-open-link" href="${escapeAttr(url)}" target="_blank" rel="noopener">Открыть в новой вкладке</a>
+      </div>
+    </div>`;
+
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (event) => { if (event.key === 'Escape') close(); };
+
+  overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });
+  overlay.querySelector('.modal-close').addEventListener('click', close);
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(overlay);
+}
+
 async function openEvent(id) {
   let event;
   try {
@@ -914,7 +944,7 @@ async function renderPersons() {
         </div>
         <div class="person-photos">
           ${person.snapshots.length
-            ? person.snapshots.map((url, index) => `<a href="${escapeAttr(url)}" target="_blank" title="Открыть фото события"><img src="${escapeAttr(url)}" alt="Фото персоны ${index + 1}" data-person-photo="${escapeAttr(url)}"></a>`).join('')
+            ? person.snapshots.map((url, index) => `<img src="${escapeAttr(url)}" alt="Фото персоны ${index + 1}" data-person-photo="${escapeAttr(url)}" title="Открыть фото">`).join('')
             : '<div class="empty">фото пока нет — событие без снапшота</div>'}
         </div>
         <div class="person-events">
@@ -954,7 +984,7 @@ async function renderPersons() {
     for (const photo of element.querySelectorAll('[data-person-photo]')) {
       photo.addEventListener('click', (clickEvent) => {
         clickEvent.preventDefault();
-        window.open(photo.dataset.personPhoto, '_blank');
+        openPhotoModal(photo.dataset.personPhoto, `Фото персоны: ${person.name}`);
       });
     }
 
