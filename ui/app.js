@@ -114,6 +114,7 @@ function eventCard(event, variant = 'grid') {
     : '<div class="event-thumb thumb-off">нет фото</div>';
   const flags = [
     event.sub_label ? `<span class="badge">${escapeHtml(event.sub_label)}</span>` : '',
+    event.recognized_license_plate ? `<span class="badge plate">${escapeHtml(event.recognized_license_plate)}</span>` : '',
     event.false_positive ? '<span class="badge off">ложное</span>' : '',
   ].join('');
 
@@ -140,10 +141,12 @@ function periodParams() {
   const params = new URLSearchParams();
   const camera = document.getElementById('filter-camera')?.value;
   const label = document.getElementById('filter-label')?.value.trim();
+  const plate = document.getElementById('filter-plate')?.value.trim();
   const range = document.getElementById('filter-range')?.value;
 
   if (camera) params.set('camera', camera);
   if (label) params.set('label', label);
+  if (plate) params.set('plate', plate);
 
   if (range === 'custom') {
     const from = document.getElementById('filter-from')?.value;
@@ -163,6 +166,7 @@ async function renderEvents() {
     <section class="row">
       <select id="filter-camera"><option value="">Все камеры</option></select>
       <input id="filter-label" placeholder="label (person, car…)" list="label-list">
+      <input id="filter-plate" placeholder="Госномер" aria-label="Фильтр по госномеру">
       <datalist id="label-list">
         <option value="person"></option><option value="car"></option>
         <option value="dog"></option><option value="cat"></option>
@@ -360,6 +364,7 @@ async function openEvent(id) {
           <dt>Начало</dt><dd>${escapeHtml(formatTime(event.start_time))}</dd>
           <dt>Конец</dt><dd>${escapeHtml(formatTime(event.end_time))}</dd>
           <dt>sub_label</dt><dd>${escapeHtml(event.sub_label || '—')}</dd>
+          <dt>Госномер</dt><dd>${escapeHtml(event.recognized_license_plate || '—')}</dd>
           <dt>Зоны</dt><dd>${escapeHtml((event.zones || []).join(', ') || '—')}</dd>
           <dt>Score</dt><dd>${escapeHtml(event.data?.score ?? '—')}</dd>
           <dt>False positive</dt><dd>${event.false_positive ? 'да' : 'нет'}</dd>
@@ -370,6 +375,8 @@ async function openEvent(id) {
         <button id="toggle-false-positive">${event.false_positive ? 'Снять отметку «ложное»' : 'Отметить как ложное'}</button>
         <input id="classification-input" placeholder="model:value" aria-label="Классификация">
         <button id="set-classification">Сохранить метку</button>
+        <input id="plate-input" placeholder="Госномер" value="${escapeHtml(event.recognized_license_plate || '')}" aria-label="Госномер">
+        <button id="set-plate">Сохранить номер</button>
         <button id="delete-event" class="danger">Удалить событие</button>
       </div>
     </div>`;
@@ -406,6 +413,21 @@ async function openEvent(id) {
       else route();
       return updated;
     } catch (error) { alert(`Не удалось сохранить метку: ${error.message}`); }
+  });
+
+  overlay.querySelector('#set-plate').addEventListener('click', async () => {
+    const plate = overlay.querySelector('#plate-input').value.trim();
+    try {
+      await api(`/api/events/${encodeURIComponent(event.id)}/plate`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plate: plate || null }),
+      });
+      close();
+      if (document.getElementById('events-list')) loadEvents();
+      else if (window.location.hash.startsWith('#/timeline')) renderTimeline();
+      else route();
+    } catch (error) { alert(`Не удалось сохранить номер: ${error.message}`); }
   });
 
   overlay.querySelector('#toggle-false-positive').addEventListener('click', async () => {

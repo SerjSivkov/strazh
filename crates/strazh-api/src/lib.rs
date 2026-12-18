@@ -330,6 +330,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/events/:event_id/attributes",
             patch(event_attributes_handler),
         )
+        .route("/api/events/:event_id/plate", patch(event_plate_handler))
         .route("/api/faces", get(faces_handler))
         .route("/api/sub_labels", get(sub_labels_handler))
         .route("/api/persons", get(persons_handler))
@@ -720,6 +721,7 @@ struct EventsParams {
     camera: Option<String>,
     label: Option<String>,
     sub_label: Option<String>,
+    plate: Option<String>,
     after: Option<f64>,
     before: Option<f64>,
     limit: Option<u32>,
@@ -1219,6 +1221,7 @@ async fn events_handler(
             camera: params.camera,
             label: params.label,
             sub_label: params.sub_label,
+            plate: params.plate,
             after: params.after,
             before: params.before,
             limit: params.limit,
@@ -1320,6 +1323,36 @@ async fn event_attributes_handler(
         let db = RecordDb::open(&db_path)?;
         if !db.set_event_attributes(&event_id, &attributes)? {
             return Ok(None);
+        }
+        Ok(db.event(&event_id)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??
+    .ok_or_else(|| ApiError::not_found("event not found"))?;
+
+    Ok(Json(EventResponse::from_row(event)))
+}
+
+#[derive(Debug, Deserialize)]
+struct PlateBody {
+    plate: Option<String>,
+}
+
+async fn event_plate_handler(
+    State(state): State<ApiState>,
+    AxumPath(event_id): AxumPath<String>,
+    Json(body): Json<PlateBody>,
+) -> Result<Json<EventResponse>, ApiError> {
+    let db_path = events_db(&state)?;
+
+    let event = tokio::task::spawn_blocking(move || -> Result<Option<EventRow>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        if db.event(&event_id)?.is_none() {
+            return Ok(None);
+        }
+        match body.plate {
+            Some(plate) => db.set_license_plate(&event_id, &plate)?,
+            None => db.clear_license_plate(&event_id)?,
         }
         Ok(db.event(&event_id)?)
     })
@@ -1791,6 +1824,7 @@ mod tests {
             has_clip: false,
             has_snapshot: false,
             snapshot_path: None,
+            recognized_license_plate: None,
             data: serde_json::json!({}),
         })
         .unwrap();
@@ -1924,6 +1958,7 @@ mod tests {
                 has_clip: false,
                 has_snapshot: false,
                 snapshot_path: None,
+                recognized_license_plate: None,
                 data: serde_json::json!({}),
             })
             .unwrap();
@@ -1995,6 +2030,7 @@ mod tests {
             has_clip: false,
             has_snapshot: false,
             snapshot_path: None,
+            recognized_license_plate: None,
             data: serde_json::json!({}),
         })
         .unwrap();
@@ -2039,6 +2075,7 @@ mod tests {
             has_clip: false,
             has_snapshot: false,
             snapshot_path: None,
+            recognized_license_plate: None,
             data: serde_json::json!({}),
         })
         .unwrap();
@@ -2104,6 +2141,7 @@ mod tests {
             has_clip: false,
             has_snapshot: false,
             snapshot_path: None,
+            recognized_license_plate: None,
             data: serde_json::json!({}),
         })
         .unwrap();
@@ -2126,6 +2164,79 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(json["false_positive"], true);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn event_plate_can_be_set_and_filtered() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        let db = RecordDb::open(&db_path).unwrap();
+        db.upsert_event(&EventRow {
+            id: "evt".into(),
+            camera: "cam".into(),
+            label: "car".into(),
+            sub_label: None,
+            start_time: 1000.0,
+            end_time: Some(1010.0),
+            false_positive: None,
+            zones: Vec::new(),
+            entered_zones: Vec::new(),
+            has_clip: false,
+            has_snapshot: false,
+            snapshot_path: None,
+            recognized_license_plate: None,
+            data: serde_json::json!({}),
+        })
+        .unwrap();
+
+        let mut state = test_state();
+        state.db_path = Some(db_path.clone());
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/api/events/evt/plate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"plate":"A123BC777"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["recognized_license_plate"], "A123BC777");
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events?plate=A123BC777")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json.as_array().unwrap().len(), 1);
+        assert_eq!(json[0]["recognized_license_plate"], "A123BC777");
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/api/events/evt/plate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"plate":null}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert!(json["recognized_license_plate"].is_null());
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2259,6 +2370,7 @@ mod tests {
             has_clip: false,
             has_snapshot: true,
             snapshot_path: Some(snapshot_path.display().to_string()),
+            recognized_license_plate: None,
             data: serde_json::json!({"score": 0.9}),
         })
         .unwrap();
@@ -2433,6 +2545,7 @@ mod tests {
             has_clip: false,
             has_snapshot: false,
             snapshot_path: None,
+            recognized_license_plate: None,
             data: serde_json::json!({}),
         })
         .unwrap();

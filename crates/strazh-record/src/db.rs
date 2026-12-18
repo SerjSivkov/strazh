@@ -80,6 +80,7 @@ pub struct EventRow {
     pub has_clip: bool,
     pub has_snapshot: bool,
     pub snapshot_path: Option<String>,
+    pub recognized_license_plate: Option<String>,
     pub data: serde_json::Value,
 }
 
@@ -103,6 +104,7 @@ pub struct EventsQuery {
     pub camera: Option<String>,
     pub label: Option<String>,
     pub sub_label: Option<String>,
+    pub plate: Option<String>,
     pub after: Option<f64>,
     pub before: Option<f64>,
     pub limit: Option<u32>,
@@ -168,6 +170,7 @@ impl RecordDb {
                 has_clip INTEGER NOT NULL DEFAULT 0,
                 has_snapshot INTEGER NOT NULL DEFAULT 0,
                 snapshot_path TEXT,
+                recognized_license_plate TEXT,
                 data TEXT NOT NULL DEFAULT '{}'
             );
             CREATE INDEX IF NOT EXISTS idx_events_camera_time
@@ -181,6 +184,21 @@ impl RecordDb {
             );
             ",
         )?;
+
+        // Migration: older databases do not have the LPR column.
+        let has_plate: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('events')
+                 WHERE name = 'recognized_license_plate'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        if has_plate == 0 {
+            self.conn
+                .execute_batch("ALTER TABLE events ADD COLUMN recognized_license_plate TEXT;")?;
+        }
 
         Ok(())
     }
@@ -322,15 +340,17 @@ impl RecordDb {
 
         let mut statement = self.conn.prepare(
             "SELECT id, camera, label, sub_label, start_time, end_time, false_positive,
-                    zones, entered_zones, has_clip, has_snapshot, snapshot_path, data
+                    zones, entered_zones, has_clip, has_snapshot, snapshot_path,
+                    recognized_license_plate, data
              FROM events
              WHERE (?1 IS NULL OR camera = ?1)
                AND (?2 IS NULL OR label = ?2)
                AND (?3 IS NULL OR sub_label = ?3)
                AND (?4 IS NULL OR start_time >= ?4)
                AND (?5 IS NULL OR start_time <= ?5)
+               AND (?6 IS NULL OR recognized_license_plate = ?6)
              ORDER BY start_time DESC
-             LIMIT ?6 OFFSET ?7",
+             LIMIT ?7 OFFSET ?8",
         )?;
 
         let rows = statement.query_map(
@@ -340,8 +360,9 @@ impl RecordDb {
                 query.sub_label.as_deref(),
                 query.after,
                 query.before,
+                query.plate.as_deref(),
                 limit,
-                query.offset.unwrap_or(0) as i64
+                query.offset.unwrap_or(0) as i64,
             ],
             map_event,
         )?;
@@ -421,7 +442,7 @@ impl RecordDb {
         let mut statement = self.conn.prepare(
             "SELECT e.id, e.camera, e.label, e.sub_label, e.start_time, e.end_time,
                     e.false_positive, e.zones, e.entered_zones, e.has_clip,
-                    e.has_snapshot, e.snapshot_path, e.data, r.status
+                    e.has_snapshot, e.snapshot_path, e.recognized_license_plate, e.data, r.status
              FROM events e
              LEFT JOIN review r ON r.event_id = e.id
              WHERE (?1 IS NULL OR e.camera = ?1)
@@ -445,9 +466,10 @@ impl RecordDb {
                 has_clip: row.get::<_, i64>(9)? != 0,
                 has_snapshot: row.get::<_, i64>(10)? != 0,
                 snapshot_path: row.get(11)?,
-                data: serde_json::from_str(&row.get::<_, String>(12)?).unwrap_or_default(),
+                recognized_license_plate: row.get(12)?,
+                data: serde_json::from_str(&row.get::<_, String>(13)?).unwrap_or_default(),
             };
-            let status: Option<String> = row.get(13)?;
+            let status: Option<String> = row.get(14)?;
             Ok((event, status))
         })?;
 
@@ -523,7 +545,8 @@ impl RecordDb {
     pub fn event(&self, id: &str) -> Result<Option<EventRow>, DbError> {
         let mut statement = self.conn.prepare(
             "SELECT id, camera, label, sub_label, start_time, end_time, false_positive,
-                    zones, entered_zones, has_clip, has_snapshot, snapshot_path, data
+                    zones, entered_zones, has_clip, has_snapshot, snapshot_path,
+                    recognized_license_plate, data
              FROM events
              WHERE id = ?1
              LIMIT 1",
@@ -625,6 +648,22 @@ impl RecordDb {
         )? > 0)
     }
 
+    pub fn set_license_plate(&self, id: &str, plate: &str) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE events SET recognized_license_plate = ?2 WHERE id = ?1",
+            params![id, plate],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_license_plate(&self, id: &str) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE events SET recognized_license_plate = NULL WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(())
+    }
+
     pub fn set_event_snapshot(&self, id: &str, path: &str) -> Result<(), DbError> {
         self.conn.execute(
             "UPDATE events SET has_snapshot = 1, snapshot_path = ?2 WHERE id = ?1",
@@ -717,7 +756,8 @@ fn map_recording(row: &rusqlite::Row<'_>) -> rusqlite::Result<RecordingRow> {
 fn map_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<EventRow> {
     let zones: String = row.get(7)?;
     let entered_zones: String = row.get(8)?;
-    let data: String = row.get(12)?;
+    let plate: Option<String> = row.get(12)?;
+    let data: String = row.get(13)?;
 
     Ok(EventRow {
         id: row.get(0)?,
@@ -732,6 +772,7 @@ fn map_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<EventRow> {
         has_clip: row.get::<_, i64>(9)? != 0,
         has_snapshot: row.get::<_, i64>(10)? != 0,
         snapshot_path: row.get(11)?,
+        recognized_license_plate: plate,
         data: serde_json::from_str(&data).unwrap_or(serde_json::Value::Null),
     })
 }
@@ -838,6 +879,7 @@ mod tests {
                 has_clip: false,
                 has_snapshot: false,
                 snapshot_path: None,
+                recognized_license_plate: None,
                 data: serde_json::json!({"score": 0.9}),
             }
         }

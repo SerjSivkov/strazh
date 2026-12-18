@@ -40,6 +40,8 @@ pub struct EventData {
     pub rect: Rect,
     /// Pixel region for snapshots.
     pub region: Rect,
+    /// License plate recognized by LPR (M11.6).
+    pub recognized_license_plate: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -336,6 +338,7 @@ fn event_data(track: &TrackedObject, frame_width: u32, frame_height: u32) -> Eve
         top_score: track.score,
         rect: track.rect,
         region: track.region,
+        recognized_license_plate: None,
     }
 }
 

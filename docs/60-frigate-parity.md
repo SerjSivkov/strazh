@@ -51,9 +51,10 @@
 | MQTT events/availability | да | `strazh/...`, `docs/30` |
 | SQLite events index | да | `strazh-record/src/db.rs` |
 | Delete event | да | `DELETE /api/events/{id}` (2026-12-18) |
-| Review / timeline / semantic search | нет | — |
-| Object classification (custom) | нет | — |
-| LPR | нет | — |
+| Review status / timeline | да | `/api/timeline` + UI (2026-12-18) |
+| Semantic search | нет | — |
+| Object classification (custom) | да | `PATCH /api/events/{id}/attributes` |
+| LPR | часть | этап 1: `recognized_license_plate`, `PATCH /api/events/{id}/plate`, фильтр `?plate=` (ADR-0015); инференс-детектор+OCR — после появления моделей |
 | Audio detection / transcription | нет | — |
 
 ## Лица и энричменты
@@ -81,7 +82,7 @@
 | nginx-vod manifest / bootstrap ladder | нет | упрощённый HLS |
 | HTTP Range / audio cut-short fix (новое 12-17) | нет | нет аудио-анализа |
 | Object clipping/export UI | часть | event clip через API/UI |
-| Timeline/review UI | нет | — |
+| Timeline/review UI | да | разделы «Таймлайн» и кнопки review в «Событиях» |
 | Cloud storage / SMB shares | нет | — |
 
 ## API / интеграции

@@ -145,6 +145,7 @@ pub fn event_json(event: &Event) -> Value {
         "entered_zones": event.entered_zones,
         "has_clip": event.has_clip,
         "has_snapshot": event.has_snapshot,
+        "recognized_license_plate": event.data.recognized_license_plate,
         "data": {
             "box": event.data.box_norm,
             "region": event.data.region_norm,
@@ -198,6 +199,7 @@ mod tests {
                 top_score: 0.9,
                 rect: Rect::new(10, 10, 20, 20),
                 region: Rect::new(0, 0, 100, 100),
+                recognized_license_plate: None,
             },
         }
     }

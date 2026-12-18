@@ -93,6 +93,7 @@ async fn events_match_frigate_shape() {
         has_clip: true,
         has_snapshot: true,
         snapshot_path: None,
+        recognized_license_plate: None,
         data: serde_json::json!({
             "box": [0.1, 0.2, 0.3, 0.4],
             "region": [0.0, 0.1, 0.5, 0.6],

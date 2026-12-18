@@ -22,6 +22,17 @@ telegram:
   # Topic prefix: strazh by default; use "frigate" for Frigate-compatible consumers.
   topic_prefix: strazh
 
+# Распознавание номеров (LPR, M11.6). Модели пока не нужны: номер можно
+# выставить вручную через PATCH /api/events/{id}/plate. Инференс — этап 2.
+lpr:
+  enabled: false
+  # model: /models/license_plate_detector.onnx
+  # labels: /models/plate_chars.txt
+  min_score: 0.7
+  min_length: 5
+  # known:
+  #   "A123BC777": "Семья"
+
 birdseye:
   enabled: false # в Frigate default true; для экономии CPU выключаем
 

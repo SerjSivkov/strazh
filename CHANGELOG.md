@@ -7,6 +7,9 @@
 ## [Unreleased]
 
 ### Добавлено
+- LPR, этап 1 (ADR-0015): конфиг `lpr:`, колонка `recognized_license_plate`
+  в events, поле в Events API/MQTT/UI, `PATCH /api/events/{id}/plate` и фильтр
+  `GET /api/events?plate=...`. Инференс (детектор+OCR) — после появления моделей.
 - Custom classification: атрибуты событий через `PATCH /api/events/{id}/attributes`.
 - Галерея фото персон и пояснение группировки по силуэту.
 - Telegram-уведомления по выбранным персонам (ADR-0014, `telegram:` + `STRAZH_TELEGRAM_TOKEN`).

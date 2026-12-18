@@ -426,6 +426,36 @@ impl Default for FaceRecognitionConfig {
     }
 }
 
+/// License plate recognition settings (M11.6).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LprConfig {
+    pub enabled: bool,
+    /// Detector model (ONNX) for license plate boxes.
+    pub model: Option<String>,
+    /// OCR labels file (one label per line).
+    pub labels: Option<String>,
+    /// Minimum recognition confidence to store a plate.
+    pub min_score: f32,
+    /// Minimum plate length to accept.
+    pub min_length: usize,
+    /// Known plates mapped to sub-labels.
+    pub known: BTreeMap<String, String>,
+}
+
+impl Default for LprConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            model: None,
+            labels: None,
+            min_score: 0.7,
+            min_length: 5,
+            known: BTreeMap::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TelegramConfig {
@@ -574,6 +604,7 @@ pub struct NvrConfig {
     pub snapshots: SnapshotsConfig,
     pub birdseye: BirdseyeConfig,
     pub face_recognition: FaceRecognitionConfig,
+    pub lpr: LprConfig,
     pub live: LiveConfig,
     pub go2rtc: serde_yaml::Value,
     pub cameras: BTreeMap<String, CameraConfig>,

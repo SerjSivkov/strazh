@@ -70,6 +70,7 @@ button:hover { border-color: var(--accent); }
 .badge { padding: .1rem .45rem; border-radius: 6px; font-size: .72rem; background: var(--panel-2); color: var(--muted); }
 .badge.on { color: var(--ok); }
 .badge.off { color: var(--err); }
+.badge.plate { color: var(--accent); font-weight: 600; letter-spacing: .03em; }
 .muted { color: var(--muted); }
 
 .summary {

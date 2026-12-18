@@ -1131,6 +1131,7 @@ fn event_row(event: &strazh_events::Event) -> strazh_record::EventRow {
         has_clip: event.has_clip,
         has_snapshot: event.has_snapshot,
         snapshot_path: event.snapshot_path.clone(),
+        recognized_license_plate: event.data.recognized_license_plate.clone(),
         data: serde_json::json!({
             "box": event.data.box_norm,
             "region": event.data.region_norm,
