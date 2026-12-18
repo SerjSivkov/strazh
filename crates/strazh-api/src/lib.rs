@@ -13,7 +13,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use strazh_core::NvrConfig;
@@ -21,7 +21,7 @@ use strazh_face::FaceLibrary;
 use strazh_record::{
     export_hls, frame_path, latest_frame, list_frames, load_segments, remux_clip, sanitize_camera,
     snapshot_from_recording, DaySummary, DbError, EventRow, EventSummaryDay, EventSummaryLabel,
-    EventsQuery, RecordDb,
+    EventsQuery, PersonStore, RecordDb,
 };
 use tokio::sync::broadcast;
 
@@ -255,6 +255,8 @@ pub struct ApiState {
     pub vod_dir: Option<PathBuf>,
     /// SQLite database with face embeddings.
     pub face_db_path: Option<PathBuf>,
+    /// SQLite database with persons and event links.
+    pub persons_db_path: Option<PathBuf>,
     /// Base URL of go2rtc HLS (e.g. https://nvr.cloud-basis.ru:1984).
     pub live_url: Option<String>,
     /// FFmpeg binary for frame extraction and remuxing.
@@ -273,6 +275,7 @@ impl ApiState {
             snapshot_dir: None,
             vod_dir: None,
             face_db_path: None,
+            persons_db_path: None,
             live_url: None,
             ffmpeg: PathBuf::from("ffmpeg"),
         }
@@ -322,6 +325,21 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/faces", get(faces_handler))
         .route("/api/sub_labels", get(sub_labels_handler))
+        .route("/api/persons", get(persons_handler))
+        .route(
+            "/api/persons/:person_id",
+            get(person_handler)
+                .patch(person_update_handler)
+                .delete(person_delete_handler),
+        )
+        .route(
+            "/api/persons/:person_id/events",
+            post(person_add_event_handler),
+        )
+        .route(
+            "/api/persons/:person_id/events/:event_id",
+            delete(person_remove_event_handler),
+        )
         .route(
             "/api/events/:event_id/snapshot.jpg",
             get(event_snapshot_handler),
@@ -801,6 +819,177 @@ async fn bulk_delete_handler(
     Ok(Json(
         serde_json::json!({"success": true, "deleted": deleted}),
     ))
+}
+
+fn persons_db(state: &ApiState) -> Result<PathBuf, ApiError> {
+    state
+        .persons_db_path
+        .clone()
+        .or_else(|| state.db_path.clone())
+        .ok_or_else(|| ApiError::unavailable("persons database is not configured"))
+}
+
+#[derive(Debug, Serialize)]
+struct PersonResponse {
+    #[serde(flatten)]
+    person: strazh_record::Person,
+    events: Vec<String>,
+}
+
+async fn persons_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<Vec<PersonResponse>>, ApiError> {
+    let path = persons_db(&state)?;
+
+    let persons = tokio::task::spawn_blocking(move || -> Result<Vec<PersonResponse>, ApiError> {
+        let store =
+            PersonStore::open(&path).map_err(|error| ApiError::internal(error.to_string()))?;
+
+        store
+            .persons()
+            .map_err(|error| ApiError::internal(error.to_string()))?
+            .into_iter()
+            .map(|person| {
+                let events = store.event_ids(&person.id).unwrap_or_default();
+                Ok(PersonResponse { person, events })
+            })
+            .collect()
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(persons))
+}
+
+async fn person_handler(
+    State(state): State<ApiState>,
+    AxumPath(person_id): AxumPath<String>,
+) -> Result<Json<PersonResponse>, ApiError> {
+    let path = persons_db(&state)?;
+
+    let response =
+        tokio::task::spawn_blocking(move || -> Result<Option<PersonResponse>, ApiError> {
+            let store =
+                PersonStore::open(&path).map_err(|error| ApiError::internal(error.to_string()))?;
+            let person = store
+                .person(&person_id)
+                .map_err(|error| ApiError::internal(error.to_string()))?;
+
+            Ok(person.map(|person| {
+                let events = store.event_ids(&person.id).unwrap_or_default();
+                PersonResponse { person, events }
+            }))
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))??
+        .ok_or_else(|| ApiError::not_found("person not found"))?;
+
+    Ok(Json(response))
+}
+
+#[derive(Debug, Deserialize)]
+struct PersonUpdateBody {
+    name: Option<String>,
+    known: Option<bool>,
+}
+
+async fn person_update_handler(
+    State(state): State<ApiState>,
+    AxumPath(person_id): AxumPath<String>,
+    Json(body): Json<PersonUpdateBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let path = persons_db(&state)?;
+
+    let updated = tokio::task::spawn_blocking(move || -> Result<bool, ApiError> {
+        let store =
+            PersonStore::open(&path).map_err(|error| ApiError::internal(error.to_string()))?;
+        store
+            .update(&person_id, body.name.as_deref(), body.known)
+            .map_err(|error| ApiError::internal(error.to_string()))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    if !updated {
+        return Err(ApiError::not_found("person not found"));
+    }
+
+    Ok(Json(serde_json::json!({"success": true})))
+}
+
+#[derive(Debug, Deserialize)]
+struct PersonEventBody {
+    event_id: String,
+}
+
+async fn person_delete_handler(
+    State(state): State<ApiState>,
+    AxumPath(person_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let path = persons_db(&state)?;
+
+    let deleted = tokio::task::spawn_blocking(move || -> Result<bool, ApiError> {
+        let store =
+            PersonStore::open(&path).map_err(|error| ApiError::internal(error.to_string()))?;
+        store
+            .delete(&person_id)
+            .map_err(|error| ApiError::internal(error.to_string()))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    if !deleted {
+        return Err(ApiError::not_found("person not found"));
+    }
+
+    Ok(Json(serde_json::json!({"success": true})))
+}
+
+async fn person_add_event_handler(
+    State(state): State<ApiState>,
+    AxumPath(person_id): AxumPath<String>,
+    Json(body): Json<PersonEventBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let path = persons_db(&state)?;
+
+    let added = tokio::task::spawn_blocking(move || -> Result<bool, ApiError> {
+        let store =
+            PersonStore::open(&path).map_err(|error| ApiError::internal(error.to_string()))?;
+        store
+            .add_event(&person_id, &body.event_id)
+            .map_err(|error| ApiError::internal(error.to_string()))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    if !added {
+        return Err(ApiError::not_found("person not found"));
+    }
+
+    Ok(Json(serde_json::json!({"success": true})))
+}
+
+async fn person_remove_event_handler(
+    State(state): State<ApiState>,
+    AxumPath((person_id, event_id)): AxumPath<(String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let path = persons_db(&state)?;
+
+    let removed = tokio::task::spawn_blocking(move || -> Result<bool, ApiError> {
+        let store =
+            PersonStore::open(&path).map_err(|error| ApiError::internal(error.to_string()))?;
+        store
+            .remove_event(&person_id, &event_id)
+            .map_err(|error| ApiError::internal(error.to_string()))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    if !removed {
+        return Err(ApiError::not_found("link not found"));
+    }
+
+    Ok(Json(serde_json::json!({"success": true})))
 }
 
 async fn events_handler(
@@ -1350,6 +1539,83 @@ mod tests {
             local_date: "2026-12-05".into(),
             local_hour: hour.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn persons_api_lists_and_corrects() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        let store = PersonStore::open(&db_path).unwrap();
+        let (id, _) = store.link_event("e1", &[1.0, 0.0, 0.0], 0.2).unwrap();
+
+        let mut state = test_state();
+        state.persons_db_path = Some(db_path);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/persons")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json.as_array().unwrap().len(), 1);
+        assert_eq!(json[0]["name"], "Unknown 1");
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/api/persons/{id}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"name":"Иван","known":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/persons/{id}/events"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"event_id":"e2"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/persons/{id}/events/e1"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/persons/{id}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

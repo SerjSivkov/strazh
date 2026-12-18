@@ -82,6 +82,7 @@ struct FaceShared {
     detector: Mutex<Box<dyn FaceDetector>>,
     embedder: Mutex<Box<dyn FaceEmbedder>>,
     library: Mutex<FaceLibrary>,
+    persons: Mutex<PersonStore>,
     config: FaceConfig,
 }
 
@@ -89,6 +90,7 @@ struct FaceShared {
 fn build_face_runtime(
     options: &FaceOptions,
     config: &NvrConfig,
+    db_path: &std::path::Path,
 ) -> Result<Option<Arc<FaceShared>>> {
     if !config.face_recognition.enabled {
         return Ok(None);
@@ -142,10 +144,13 @@ fn build_face_runtime(
         "face library synced"
     );
 
+    let persons = PersonStore::open(db_path)?;
+
     Ok(Some(Arc::new(FaceShared {
         detector: Mutex::new(Box::new(detector)),
         embedder: Mutex::new(Box::new(embedder)),
         library: Mutex::new(library),
+        persons: Mutex::new(persons),
         config: face_config,
     })))
 }
@@ -216,21 +221,40 @@ fn recognize_job(face: &FaceShared, job: &FaceJob) -> Option<String> {
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
 
-    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let trained = library
+        .classify(&faces[0].embedding, face.config.recognition_threshold)
+        .ok()
+        .flatten();
+
+    let persons = face
+        .persons
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+
+    let mut person_ids: Vec<String> = Vec::new();
     for detected in &faces {
-        if let Ok(Some(matched)) =
-            library.classify(&detected.embedding, face.config.recognition_threshold)
-        {
-            *counts.entry(matched.name).or_default() += 1;
+        if let Ok((person_id, _)) = persons.link_event(
+            &job.event_id,
+            &detected.embedding,
+            face.config.recognition_threshold,
+        ) {
+            person_ids.push(person_id);
         }
     }
 
-    let (name, count) = counts.into_iter().max_by_key(|(_, count)| *count)?;
-    if count < face.config.min_faces {
+    if person_ids.is_empty() {
         return None;
     }
 
-    Some(name)
+    if let Some(matched) = trained {
+        if let Some(person) = persons.person(&person_ids[0]).ok().flatten() {
+            if person.name != matched.name {
+                let _ = persons.update(&person.id, Some(&matched.name), Some(true));
+            }
+        }
+    }
+
+    Some(person_ids[0].clone())
 }
 
 #[cfg(feature = "ort-dynamic")]
@@ -1152,13 +1176,32 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
 
     #[cfg(feature = "ort-dynamic")]
     {
-        options.face_runtime = build_face_runtime(&options.face, config.as_ref())?;
+        options.face_runtime = build_face_runtime(
+            &options.face,
+            config.as_ref(),
+            &options
+                .db_path
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("/media/frigate/strazh/strazh.db")),
+        )?;
     }
 
     #[cfg(not(feature = "ort-dynamic"))]
     {
         if options.face.requested() {
             anyhow::bail!("face recognition requires a build with --features ort-dynamic");
+        }
+    }
+
+    // One index for both recording segments and events.
+    if options.db_path.is_none() {
+        if let Some(recordings_dir) = &options.recordings_dir {
+            options.db_path = Some(
+                recordings_dir
+                    .parent()
+                    .unwrap_or(recordings_dir)
+                    .join("frigate.db"),
+            );
         }
     }
 
@@ -1176,6 +1219,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
             .faces_dir
             .as_ref()
             .map(|dir| dir.join("faces.db"));
+        state.persons_db_path = options.db_path.clone();
         state.live_url = options.live_url.clone();
         state.ffmpeg = PathBuf::from(&options.ffmpeg);
 
@@ -1188,18 +1232,6 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                 tracing::error!(error = %error, "api server stopped");
             }
         });
-    }
-
-    // One index for both recording segments and events.
-    if options.db_path.is_none() {
-        if let Some(recordings_dir) = &options.recordings_dir {
-            options.db_path = Some(
-                recordings_dir
-                    .parent()
-                    .unwrap_or(recordings_dir)
-                    .join("frigate.db"),
-            );
-        }
     }
 
     let detector = match &options.detector {

@@ -698,10 +698,125 @@ async function renderSystem() {
   `;
 }
 
+async function renderPersons() {
+  app.innerHTML = '<div class="empty">Загрузка персон…</div>';
+
+  let persons;
+  try {
+    persons = await api('/api/persons');
+  } catch (error) {
+    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    return;
+  }
+
+  const known = persons.filter((person) => person.known);
+  const unknown = persons.filter((person) => !person.known);
+
+  const card = (person) => `
+    <article class="card person-card" data-person="${escapeHtml(person.id)}">
+      <div class="card-head">
+        <h3>${escapeHtml(person.name)}</h3>
+        <span class="meta">${person.event_count} событий · ${person.embedding_count} силуэтов</span>
+      </div>
+      <div class="card-body">
+        <div class="badges">
+          ${person.known ? '<span class="badge on">known</span>' : '<span class="badge off">unknown</span>'}
+        </div>
+        <div class="muted small">ID: ${escapeHtml(person.id)}</div>
+        <div class="person-events">
+          ${person.events.length
+            ? person.events.map((eventId) => `<span class="badge person-event" data-event-id="${escapeHtml(eventId)}">${escapeHtml(eventId)} ✕</span>`).join('')
+            : '<span class="muted small">нет событий</span>'}
+        </div>
+        <div class="row" style="margin-top:.6rem">
+          <input class="person-name" value="${escapeHtml(person.name)}" aria-label="Имя персоны">
+          <button class="person-save">Сохранить</button>
+          <button class="person-confirm">${person.known ? 'Снять подтверждение' : 'Подтвердить'}</button>
+        </div>
+        <div class="row" style="margin-top:.4rem">
+          <input class="person-add-event" placeholder="event id">
+          <button class="person-add">+</button>
+          <button class="danger person-delete">Удалить</button>
+        </div>
+      </div>
+    </article>`;
+
+  app.innerHTML = `
+    <section class="summary">
+      <div><strong>${known.length}</strong><span>подтверждено</span></div>
+      <div><strong>${unknown.length}</strong><span>неизвестных</span></div>
+      <div><strong>${persons.length}</strong><span>всего персон</span></div>
+    </section>
+    <h3 class="section-title">Подтверждённые</h3>
+    <section class="grid">${known.length ? known.map(card).join('') : '<div class="empty">Нет подтверждённых персон</div>'}</section>
+    <h3 class="section-title" style="margin-top:1rem">Неизвестные (найденные силуэты)</h3>
+    <section class="grid">${unknown.length ? unknown.map(card).join('') : '<div class="empty">Нет неизвестных персон</div>'}</section>
+  `;
+
+  for (const element of app.querySelectorAll('[data-person]')) {
+    const id = element.dataset.person;
+    const person = persons.find((item) => item.id === id);
+
+    element.querySelector('.person-delete').addEventListener('click', async () => {
+      if (!confirm(`Удалить персону ${person.name}?`)) return;
+      try {
+        await api(`/api/persons/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        renderPersons();
+      } catch (error) { alert(`Не удалось удалить: ${error.message}`); }
+    });
+
+    element.querySelector('.person-save').addEventListener('click', async () => {
+      const name = element.querySelector('.person-name').value;
+      try {
+        await api(`/api/persons/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, known: person.known }),
+        });
+        renderPersons();
+      } catch (error) { alert(`Не удалось сохранить: ${error.message}`); }
+    });
+
+    element.querySelector('.person-confirm').addEventListener('click', async () => {
+      try {
+        await api(`/api/persons/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ known: !person.known }),
+        });
+        renderPersons();
+      } catch (error) { alert(`Не удалось изменить: ${error.message}`); }
+    });
+
+    element.querySelector('.person-add').addEventListener('click', async () => {
+      const eventId = element.querySelector('.person-add-event').value.trim();
+      if (!eventId) return;
+      try {
+        await api(`/api/persons/${encodeURIComponent(id)}/events`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event_id: eventId }),
+        });
+        renderPersons();
+      } catch (error) { alert(`Не удалось добавить: ${error.message}`); }
+    });
+
+    for (const badge of element.querySelectorAll('.person-event')) {
+      badge.addEventListener('click', async () => {
+        try {
+          await api(`/api/persons/${encodeURIComponent(id)}/events/${encodeURIComponent(badge.dataset.eventId)}`, { method: 'DELETE' });
+          renderPersons();
+        } catch (error) { alert(`Не удалось удалить: ${error.message}`); }
+      });
+    }
+  }
+}
+
 const pages = {
   dashboard: renderDashboard,
   events: renderEvents,
   recordings: renderRecordings,
+  persons: renderPersons,
   system: renderSystem,
 };
 

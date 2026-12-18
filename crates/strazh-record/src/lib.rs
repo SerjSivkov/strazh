@@ -16,6 +16,7 @@ pub use db::{
 };
 pub use extract::{snapshot_args, snapshot_from_recording, ExtractError};
 pub use manager::{MovedSegment, RecordError, RecordManager};
+pub use persons::{Person, PersonError, PersonStore};
 pub use preview::{
     cleanup as cleanup_previews, frame_path, latest_frame, list_frames, resize_rgb,
     sanitize_camera, PreviewConfig, PreviewError, PreviewFrame, PreviewWriter,

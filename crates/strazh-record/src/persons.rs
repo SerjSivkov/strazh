@@ -5,7 +5,7 @@ use rusqlite::{params, Connection};
 use thiserror::Error;
 
 /// A known (confirmed) or unknown (auto-created) person.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct Person {
     pub id: String,
     pub name: String,
@@ -303,6 +303,22 @@ impl PersonStore {
             params![event_id, person_id],
         )?;
 
+        Ok(changed > 0)
+    }
+
+    pub fn delete(&self, person_id: &str) -> Result<bool, PersonError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        transaction.execute(
+            "DELETE FROM event_persons WHERE person_id = ?1",
+            params![person_id],
+        )?;
+        transaction.execute(
+            "DELETE FROM person_embeddings WHERE person_id = ?1",
+            params![person_id],
+        )?;
+        let changed =
+            transaction.execute("DELETE FROM persons WHERE id = ?1", params![person_id])?;
+        transaction.commit()?;
         Ok(changed > 0)
     }
 
