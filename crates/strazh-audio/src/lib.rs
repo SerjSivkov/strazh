@@ -7,9 +7,11 @@
 //! [`Classifier`].
 
 pub mod capture;
+pub mod classifier;
 pub mod events;
 
 pub use capture::{AudioCapture, AudioCaptureConfig};
+pub use classifier::HttpClassifier;
 pub use events::{AudioEventChange, AudioEventTracker};
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,8 +44,8 @@ pub fn run_audio_loop(
     camera: &str,
     stop: &AtomicBool,
     sink: &AudioEventSink,
+    classifier: &mut dyn Classifier,
 ) -> anyhow::Result<()> {
-    let mut classifier = SoundClassifier;
     let mut tracker = AudioEventTracker::new(config.max_not_heard);
     // Per-label state used to fill stable ids/scores and end times.
     let mut states: std::collections::HashMap<String, (f64, f32)> =
@@ -54,7 +56,7 @@ pub fn run_audio_loop(
             break;
         };
         let time = now_secs();
-        let (levels, detections) = analyze_chunk(&chunk, config, &mut classifier);
+        let (levels, detections) = analyze_chunk(&chunk, config, classifier);
 
         for detection in &detections {
             states

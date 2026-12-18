@@ -7,6 +7,9 @@ license.workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = "1"
 strazh-core = { path = "../strazh-core" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+ureq = { workspace = true }

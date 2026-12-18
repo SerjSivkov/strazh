@@ -53,6 +53,9 @@ audio:
   #   bark: 0.9
   # model: /models/cpu_audio_model.onnx  # опционально
   # labels: /models/audio-labelmap.txt
+  # Классификация классов (bark/speech/yell) через HTTP-сайдкар:
+  # POST JSON {waveform:[f32...], sample_rate:16000} → [{label,score}]
+  # classifier_url: http://127.0.0.1:8090/classify
 
 birdseye:
   enabled: false # в Frigate default true; для экономии CPU выключаем

@@ -1904,13 +1904,27 @@ fn run_audio(
         );
     };
 
+    let mut http_classifier = audio
+        .classifier_url
+        .as_ref()
+        .map(|url| strazh_audio::HttpClassifier::new(url.clone()));
+    let classifier: &mut dyn strazh_audio::Classifier = match &mut http_classifier {
+        Some(classifier) => classifier,
+        None => &mut strazh_audio::SoundClassifier,
+    };
+
     let mut backoff = 1u64;
     while !STOP.load(Ordering::Relaxed) {
         match strazh_audio::AudioCapture::spawn(&capture_config) {
             Ok(mut capture) => {
-                if let Err(error) =
-                    strazh_audio::run_audio_loop(&mut capture, &audio, &camera_name, &STOP, &sink)
-                {
+                if let Err(error) = strazh_audio::run_audio_loop(
+                    &mut capture,
+                    &audio,
+                    &camera_name,
+                    &STOP,
+                    &sink,
+                    classifier,
+                ) {
                     tracing::warn!(camera = %camera_name, error = %error, "audio loop error");
                 }
             }

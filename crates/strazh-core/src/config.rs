@@ -368,6 +368,9 @@ pub struct AudioConfig {
     pub model: Option<String>,
     /// Optional labels file for the model.
     pub labels: Option<String>,
+    /// Optional HTTP sidecar for class detection (bark/speech/yell). When set,
+    /// PCM chunks are POSTed as JSON and the returned labels are used.
+    pub classifier_url: Option<String>,
     /// Number of FFmpeg decoder threads.
     pub num_threads: u32,
 }
@@ -387,6 +390,7 @@ impl Default for AudioConfig {
             filters: BTreeMap::new(),
             model: None,
             labels: None,
+            classifier_url: None,
             num_threads: 2,
         }
     }
