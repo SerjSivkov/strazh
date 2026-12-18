@@ -944,7 +944,7 @@ async function renderPersons() {
         </div>
         <div class="person-photos">
           ${person.snapshots.length
-            ? person.snapshots.map((url, index) => `<img src="${escapeAttr(url)}" alt="Фото персоны ${index + 1}" data-person-photo="${escapeAttr(url)}" title="Открыть фото">`).join('')
+            ? person.snapshots.map((url, index) => `<img src="${escapeAttr(url)}" alt="Фото персоны ${index + 1}" data-person-photo="${escapeAttr(url)}" data-event-id="${escapeAttr(person.events[index] || '')}" title="Открыть событие">`).join('')
             : '<div class="empty">фото пока нет — событие без снапшота</div>'}
         </div>
         <div class="person-events">
@@ -984,7 +984,10 @@ async function renderPersons() {
     for (const photo of element.querySelectorAll('[data-person-photo]')) {
       photo.addEventListener('click', (clickEvent) => {
         clickEvent.preventDefault();
-        openPhotoModal(photo.dataset.personPhoto, `Фото персоны: ${person.name}`);
+        // Open the same event modal used on the camera/event pages.
+        const eventId = photo.dataset.eventId || photo.dataset.personPhoto.match(/\/api\/events\/([^/]+)\//)?.[1];
+        if (eventId) openEvent(decodeURIComponent(eventId));
+        else openPhotoModal(photo.dataset.personPhoto, `Фото персоны: ${person.name}`);
       });
     }
 
