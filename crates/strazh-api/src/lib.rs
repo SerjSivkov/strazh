@@ -1030,6 +1030,7 @@ struct PersonResponse {
     #[serde(flatten)]
     person: strazh_record::Person,
     events: Vec<String>,
+    snapshots: Vec<String>,
 }
 
 async fn persons_handler(
@@ -1047,7 +1048,14 @@ async fn persons_handler(
             .into_iter()
             .map(|person| {
                 let events = store.event_ids(&person.id).unwrap_or_default();
-                Ok(PersonResponse { person, events })
+                Ok(PersonResponse {
+                    person,
+                    snapshots: events
+                        .iter()
+                        .map(|id| format!("/api/events/{id}/snapshot.jpg"))
+                        .collect(),
+                    events,
+                })
             })
             .collect()
     })
@@ -1073,7 +1081,14 @@ async fn person_handler(
 
             Ok(person.map(|person| {
                 let events = store.event_ids(&person.id).unwrap_or_default();
-                PersonResponse { person, events }
+                PersonResponse {
+                    snapshots: events
+                        .iter()
+                        .map(|id| format!("/api/events/{id}/snapshot.jpg"))
+                        .collect(),
+                    person,
+                    events,
+                }
             }))
         })
         .await

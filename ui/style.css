@@ -249,3 +249,20 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
 }
 .log-output a { color: var(--accent); text-decoration: none; border-bottom: 1px dotted var(--accent); }
 .log-output a:hover { color: #8fc0ff; }
+
+.person-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: .4rem;
+  margin: .5rem 0;
+}
+.person-photos img {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  cursor: zoom-in;
+  background: #000;
+}
+.person-photos img:hover { border-color: var(--accent); }

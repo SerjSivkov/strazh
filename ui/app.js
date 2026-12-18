@@ -861,6 +861,14 @@ async function renderPersons() {
           ${person.known ? '<span class="badge on">known</span>' : '<span class="badge off">unknown</span>'}
         </div>
         <div class="muted small">ID: ${escapeHtml(person.id)} · <a class="person-log" data-person-id="${escapeHtml(person.id)}">лог</a></div>
+        <div class="muted small" style="margin:.5rem 0">
+          Группа событий с похожим силуэтом. События можно добавить/убрать вручную.
+        </div>
+        <div class="person-photos">
+          ${person.snapshots.length
+            ? person.snapshots.map((url, index) => `<a href="${escapeAttr(url)}" target="_blank" title="Открыть фото события"><img src="${escapeAttr(url)}" alt="Фото персоны ${index + 1}" data-person-photo="${escapeAttr(url)}"></a>`).join('')
+            : '<div class="empty">фото пока нет — событие без снапшота</div>'}
+        </div>
         <div class="person-events">
           ${person.events.length
             ? person.events.map((eventId) => `<span class="badge person-event" data-event-id="${escapeHtml(eventId)}">${escapeHtml(eventId)} ✕</span>`).join('')
@@ -894,6 +902,13 @@ async function renderPersons() {
   for (const element of app.querySelectorAll('[data-person]')) {
     const id = element.dataset.person;
     const person = persons.find((item) => item.id === id);
+
+    for (const photo of element.querySelectorAll('[data-person-photo]')) {
+      photo.addEventListener('click', (clickEvent) => {
+        clickEvent.preventDefault();
+        window.open(photo.dataset.personPhoto, '_blank');
+      });
+    }
 
     element.querySelector('.person-log')?.addEventListener('click', () => {
       renderLog(null, person.id, person.name);
