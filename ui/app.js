@@ -2,6 +2,9 @@ const app = document.getElementById('app');
 const statusPill = document.getElementById('service-status');
 
 let refreshTimer = null;
+let eventsPage = 0;
+const EVENTS_PER_PAGE = 24;
+const selectedEvents = new Set();
 
 async function api(path, options) {
   const response = await fetch(path, {
@@ -116,6 +119,9 @@ function eventCard(event) {
 
   return `
     <article class="event-card" data-event="${escapeHtml(event.id)}">
+      <label class="event-select" onclick="event.stopPropagation()">
+        <input type="checkbox" data-select="${escapeHtml(event.id)}" ${selectedEvents.has(event.id) ? 'checked' : ''}>
+      </label>
       ${thumbnail}
       <div class="event-body">
         <div class="event-title">${escapeHtml(event.label)} <span class="muted">· ${escapeHtml(event.camera)}</span></div>
@@ -145,6 +151,17 @@ async function renderEvents() {
     </section>
     <section id="events-summary" class="summary" style="display:none"></section>
     <section id="events-list" class="events-grid"><div class="empty">Загрузка…</div></section>
+    <section class="row" style="margin-top:1rem">
+      <button id="events-prev">← Назад</button>
+      <span id="events-page" class="muted"></span>
+      <button id="events-next">Вперёд →</button>
+    </section>
+    <div id="bulk-bar" class="bulk-bar" style="display:none">
+      <span id="bulk-count"></span>
+      <button id="bulk-false">Отметить ложными</button>
+      <button id="bulk-delete" class="danger">Удалить выбранные</button>
+      <button id="bulk-clear">Сбросить</button>
+    </div>
   `;
 
   try {
@@ -160,8 +177,13 @@ async function renderEvents() {
     /* фильтр по камерам не критичен */
   }
 
-  document.getElementById('filter-apply').addEventListener('click', loadEvents);
+  document.getElementById('filter-apply').addEventListener('click', () => { eventsPage = 0; loadEvents(); });
   document.getElementById('filter-summary').addEventListener('click', loadEventSummary);
+  document.getElementById('events-prev').addEventListener('click', () => { if (eventsPage > 0) { eventsPage -= 1; loadEvents(); } });
+  document.getElementById('events-next').addEventListener('click', () => { eventsPage += 1; loadEvents(); });
+  document.getElementById('bulk-false').addEventListener('click', () => bulkAction('false_positive'));
+  document.getElementById('bulk-delete').addEventListener('click', () => bulkAction('delete'));
+  document.getElementById('bulk-clear').addEventListener('click', () => { selectedEvents.clear(); loadEvents(); });
   document.getElementById('filter-label').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') loadEvents();
   });
@@ -190,12 +212,45 @@ async function loadEventSummary() {
   }
 }
 
+function updateBulkBar() {
+  const bar = document.getElementById('bulk-bar');
+  if (!bar) return;
+  bar.style.display = selectedEvents.size ? 'flex' : 'none';
+  document.getElementById('bulk-count').textContent = `Выбрано: ${selectedEvents.size}`;
+}
+
+async function bulkAction(kind) {
+  if (!selectedEvents.size) return;
+  const ids = Array.from(selectedEvents);
+  if (kind === 'delete' && !confirm(`Удалить ${ids.length} событий? Действие необратимо.`)) return;
+
+  try {
+    if (kind === 'delete') {
+      await api('/api/events/bulk/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+    } else {
+      await api('/api/events/bulk/false_positive', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, false_positive: true }),
+      });
+    }
+    selectedEvents.clear();
+    loadEvents();
+  } catch (error) {
+    alert(`Не удалось выполнить: ${error.message}`);
+  }
+}
+
 async function loadEvents() {
   const list = document.getElementById('events-list');
   const count = document.getElementById('events-count');
   list.innerHTML = '<div class="empty">Загрузка…</div>';
 
-  const params = new URLSearchParams({ limit: '100' });
+  const params = new URLSearchParams({ limit: String(EVENTS_PER_PAGE), offset: String(eventsPage * EVENTS_PER_PAGE) });
   const camera = document.getElementById('filter-camera').value;
   const label = document.getElementById('filter-label').value.trim();
   const range = document.getElementById('filter-range').value;
@@ -208,13 +263,25 @@ async function loadEvents() {
 
   try {
     const events = await api(`/api/events?${params}`);
-    count.textContent = `${events.length} событий`;
+    count.textContent = `${events.length} событий на странице ${eventsPage + 1}`;
+    document.getElementById('events-page').textContent = `Страница ${eventsPage + 1}`;
+    document.getElementById('events-prev').disabled = eventsPage === 0;
+    document.getElementById('events-next').disabled = events.length < EVENTS_PER_PAGE;
+
     list.innerHTML = events.length
       ? events.map(eventCard).join('')
       : '<div class="empty">Событий нет</div>';
     for (const card of list.querySelectorAll('[data-event]')) {
       card.addEventListener('click', () => openEvent(card.dataset.event));
     }
+    for (const checkbox of list.querySelectorAll('[data-select]')) {
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) selectedEvents.add(checkbox.dataset.select);
+        else selectedEvents.delete(checkbox.dataset.select);
+        updateBulkBar();
+      });
+    }
+    updateBulkBar();
   } catch (error) {
     list.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
   }
@@ -264,8 +331,9 @@ async function openEvent(id) {
     if (!confirm('Удалить событие? Действие необратимо.')) return;
     try {
       await api(`/api/events/${encodeURIComponent(event.id)}`, { method: 'DELETE' });
+      selectedEvents.delete(event.id);
       close();
-      route();
+      loadEvents();
     } catch (error) {
       alert(`Не удалось удалить: ${error.message}`);
     }

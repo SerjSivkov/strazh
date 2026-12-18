@@ -106,6 +106,7 @@ pub struct EventsQuery {
     pub after: Option<f64>,
     pub before: Option<f64>,
     pub limit: Option<u32>,
+    pub offset: Option<u32>,
 }
 
 pub struct RecordDb {
@@ -322,7 +323,7 @@ impl RecordDb {
                AND (?4 IS NULL OR start_time >= ?4)
                AND (?5 IS NULL OR start_time <= ?5)
              ORDER BY start_time DESC
-             LIMIT ?6",
+             LIMIT ?6 OFFSET ?7",
         )?;
 
         let rows = statement.query_map(
@@ -332,7 +333,8 @@ impl RecordDb {
                 query.sub_label.as_deref(),
                 query.after,
                 query.before,
-                limit
+                limit,
+                query.offset.unwrap_or(0) as i64
             ],
             map_event,
         )?;
@@ -450,6 +452,35 @@ impl RecordDb {
             .execute("DELETE FROM events WHERE id = ?1", params![id])?;
 
         Ok(rows > 0)
+    }
+
+    /// Apply false-positive flag to many ids in one transaction.
+    pub fn set_events_false_positive(&self, ids: &[String], value: bool) -> Result<usize, DbError> {
+        let mut updated = 0;
+        let transaction = self.conn.unchecked_transaction()?;
+
+        for id in ids {
+            updated += transaction.execute(
+                "UPDATE events SET false_positive = ?2 WHERE id = ?1",
+                params![id, i64::from(value)],
+            )?;
+        }
+
+        transaction.commit()?;
+        Ok(updated)
+    }
+
+    /// Delete many events in one transaction. Returns the number removed.
+    pub fn delete_events(&self, ids: &[String]) -> Result<usize, DbError> {
+        let mut deleted = 0;
+        let transaction = self.conn.unchecked_transaction()?;
+
+        for id in ids {
+            deleted += transaction.execute("DELETE FROM events WHERE id = ?1", params![id])?;
+        }
+
+        transaction.commit()?;
+        Ok(deleted)
     }
 
     pub fn set_event_false_positive(&self, id: &str, value: bool) -> Result<(), DbError> {

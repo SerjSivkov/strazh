@@ -184,3 +184,17 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
 .camera-live { width: 100%; aspect-ratio: 16/9; border-radius: 10px; border: 1px solid var(--border); background: #000; }
 .live-tabs { display: flex; gap: .4rem; margin-bottom: .5rem; }
 .live-tabs button.active { border-color: var(--accent); color: var(--text); }
+
+.event-select { position: absolute; top: .4rem; left: .4rem; z-index: 2; }
+.event-card { position: relative; }
+.bulk-bar {
+  position: sticky;
+  bottom: 1rem;
+  align-items: center;
+  gap: .5rem;
+  margin: 1rem 0;
+  padding: .7rem 1rem;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}

@@ -13,7 +13,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use strazh_core::NvrConfig;
@@ -305,6 +305,11 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/preview/:camera/:file", get(preview_frame_handler))
         .route("/api/events", get(events_handler))
         .route("/api/events/summary", get(events_summary_handler))
+        .route(
+            "/api/events/bulk/false_positive",
+            patch(bulk_false_positive_handler),
+        )
+        .route("/api/events/bulk/delete", post(bulk_delete_handler))
         .route(
             "/api/events/:event_id",
             get(event_handler).delete(event_delete_handler),
@@ -687,6 +692,7 @@ struct EventsParams {
     after: Option<f64>,
     before: Option<f64>,
     limit: Option<u32>,
+    offset: Option<u32>,
 }
 
 fn events_db(state: &ApiState) -> Result<PathBuf, ApiError> {
@@ -729,6 +735,68 @@ async fn events_summary_handler(
     Ok(Json(summary))
 }
 
+#[derive(Debug, Deserialize)]
+struct BulkEventsBody {
+    ids: Vec<String>,
+    false_positive: Option<bool>,
+}
+
+async fn bulk_false_positive_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<BulkEventsBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let value = body.false_positive.unwrap_or(true);
+    let db_path = events_db(&state)?;
+
+    let updated = tokio::task::spawn_blocking(move || -> Result<usize, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.set_events_false_positive(&body.ids, value)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    state.events.publish(
+        serde_json::json!({
+            "type": "event",
+            "kind": "bulk_update",
+            "count": updated,
+            "false_positive": value,
+        })
+        .to_string(),
+    );
+
+    Ok(Json(
+        serde_json::json!({"success": true, "updated": updated}),
+    ))
+}
+
+async fn bulk_delete_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<BulkEventsBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db_path = events_db(&state)?;
+
+    let deleted = tokio::task::spawn_blocking(move || -> Result<usize, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.delete_events(&body.ids)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    state.events.publish(
+        serde_json::json!({
+            "type": "event",
+            "kind": "bulk_delete",
+            "count": deleted,
+        })
+        .to_string(),
+    );
+
+    Ok(Json(
+        serde_json::json!({"success": true, "deleted": deleted}),
+    ))
+}
+
 async fn events_handler(
     State(state): State<ApiState>,
     Query(params): Query<EventsParams>,
@@ -748,6 +816,7 @@ async fn events_handler(
             after: params.after,
             before: params.before,
             limit: params.limit,
+            offset: params.offset,
         })?)
     })
     .await
@@ -1275,6 +1344,78 @@ mod tests {
             local_date: "2026-12-05".into(),
             local_hour: hour.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn bulk_event_operations() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        let db = RecordDb::open(&db_path).unwrap();
+        for id in ["a", "b", "c"] {
+            db.upsert_event(&EventRow {
+                id: id.into(),
+                camera: "cam".into(),
+                label: "person".into(),
+                sub_label: None,
+                start_time: 1000.0,
+                end_time: None,
+                false_positive: None,
+                zones: Vec::new(),
+                entered_zones: Vec::new(),
+                has_clip: false,
+                has_snapshot: false,
+                snapshot_path: None,
+                data: serde_json::json!({}),
+            })
+            .unwrap();
+        }
+
+        let mut state = test_state();
+        state.db_path = Some(db_path);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/api/events/bulk/false_positive")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"ids":["a","b"],"false_positive":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["updated"], 2);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/events/bulk/delete")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"ids":["a","b"]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["deleted"], 2);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events?limit=1&offset=0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json.as_array().unwrap().len(), 1);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
