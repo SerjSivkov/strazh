@@ -325,6 +325,10 @@ pub fn router(state: ApiState) -> Router {
             "/api/events/:event_id/false_positive",
             patch(event_false_positive_handler),
         )
+        .route(
+            "/api/events/:event_id/attributes",
+            patch(event_attributes_handler),
+        )
         .route("/api/faces", get(faces_handler))
         .route("/api/sub_labels", get(sub_labels_handler))
         .route("/api/persons", get(persons_handler))
@@ -1173,6 +1177,27 @@ async fn event_false_positive_handler(
     let event = tokio::task::spawn_blocking(move || -> Result<Option<EventRow>, ApiError> {
         let db = RecordDb::open(&db_path)?;
         db.set_event_false_positive(&event_id, body.false_positive)?;
+        Ok(db.event(&event_id)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??
+    .ok_or_else(|| ApiError::not_found("event not found"))?;
+
+    Ok(Json(EventResponse::from_row(event)))
+}
+
+async fn event_attributes_handler(
+    State(state): State<ApiState>,
+    AxumPath(event_id): AxumPath<String>,
+    Json(attributes): Json<serde_json::Value>,
+) -> Result<Json<EventResponse>, ApiError> {
+    let db_path = events_db(&state)?;
+
+    let event = tokio::task::spawn_blocking(move || -> Result<Option<EventRow>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        if !db.set_event_attributes(&event_id, &attributes)? {
+            return Ok(None);
+        }
         Ok(db.event(&event_id)?)
     })
     .await

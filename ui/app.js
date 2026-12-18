@@ -363,10 +363,13 @@ async function openEvent(id) {
           <dt>Зоны</dt><dd>${escapeHtml((event.zones || []).join(', ') || '—')}</dd>
           <dt>Score</dt><dd>${escapeHtml(event.data?.score ?? '—')}</dd>
           <dt>False positive</dt><dd>${event.false_positive ? 'да' : 'нет'}</dd>
+          <dt>Классификация</dt><dd>${escapeHtml(JSON.stringify(event.data?.classification || {}))}</dd>
         </dl>
       </div>
       <div class="modal-foot">
         <button id="toggle-false-positive">${event.false_positive ? 'Снять отметку «ложное»' : 'Отметить как ложное'}</button>
+        <input id="classification-input" placeholder="model:value" aria-label="Классификация">
+        <button id="set-classification">Сохранить метку</button>
         <button id="delete-event" class="danger">Удалить событие</button>
       </div>
     </div>`;
@@ -384,6 +387,25 @@ async function openEvent(id) {
     } catch (error) {
       alert(`Не удалось удалить: ${error.message}`);
     }
+  });
+
+  overlay.querySelector('#set-classification').addEventListener('click', async () => {
+    const raw = overlay.querySelector('#classification-input').value.trim();
+    if (!raw) return;
+    const [model, ...rest] = raw.split(':');
+    const value = rest.join(':') || 'true';
+    try {
+      const updated = await api(`/api/events/${encodeURIComponent(event.id)}/attributes`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [model]: value }),
+      });
+      close();
+      if (document.getElementById('events-list')) loadEvents();
+      else if (window.location.hash.startsWith('#/timeline')) renderTimeline();
+      else route();
+      return updated;
+    } catch (error) { alert(`Не удалось сохранить метку: ${error.message}`); }
   });
 
   overlay.querySelector('#toggle-false-positive').addEventListener('click', async () => {

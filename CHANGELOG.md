@@ -7,6 +7,7 @@
 ## [Unreleased]
 
 ### Добавлено
+- Custom classification: атрибуты событий через `PATCH /api/events/{id}/attributes`.
 - Review status (`PATCH /api/events/{id}/review`) и таймлайн (`GET /api/timeline`).
 - Per-camera detector selection (`camera.detect.detector`, ADR-0013).
 - Person identity: автосоздание персон для неизвестных лиц, слияние

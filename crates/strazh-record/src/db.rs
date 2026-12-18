@@ -584,6 +584,47 @@ impl RecordDb {
         Ok(())
     }
 
+    /// Merge classification attributes into `events.data` JSON.
+    pub fn set_event_attributes(
+        &self,
+        id: &str,
+        attributes: &serde_json::Value,
+    ) -> Result<bool, DbError> {
+        let mut data: serde_json::Value = self.conn.query_row(
+            "SELECT data FROM events WHERE id = ?1",
+            params![id],
+            |row| {
+                row.get::<_, String>(0)
+                    .map(|value| serde_json::from_str(&value).unwrap_or(serde_json::Value::Null))
+            },
+        )?;
+
+        let object = data
+            .as_object_mut()
+            .ok_or_else(|| rusqlite::Error::InvalidQuery)?;
+
+        match attributes {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    object.insert(key.clone(), value.clone());
+                }
+            }
+            _ => {
+                object.insert("classification".to_string(), attributes.clone());
+            }
+        }
+
+        Ok(self.conn.execute(
+            "UPDATE events SET data = ?2 WHERE id = ?1",
+            params![
+                id,
+                serde_json::to_string(&data).map_err(|error| {
+                    rusqlite::Error::ToSqlConversionFailure(Box::new(error))
+                })?
+            ],
+        )? > 0)
+    }
+
     pub fn set_event_snapshot(&self, id: &str, path: &str) -> Result<(), DbError> {
         self.conn.execute(
             "UPDATE events SET has_snapshot = 1, snapshot_path = ?2 WHERE id = ?1",
