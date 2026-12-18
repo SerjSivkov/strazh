@@ -49,10 +49,53 @@ pub struct Recognition {
     pub box_: PlateBox,
 }
 
+/// Accumulates LPR results for one event across frames and keeps the most
+/// confident, most frequently seen plate (Frigate-like clustering).
+#[derive(Debug, Default)]
+pub struct PlateCluster {
+    best: Option<Recognition>,
+    counts: std::collections::HashMap<String, usize>,
+    samples: usize,
+}
+
+impl PlateCluster {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add one recognition result. Returns `true` if it became the new best.
+    pub fn add(&mut self, result: Recognition) -> bool {
+        self.samples += 1;
+        *self.counts.entry(result.plate.clone()).or_insert(0) += 1;
+
+        let score = |r: &Recognition| r.confidence * (self.counts[&r.plate] as f32).ln_1p();
+        let improved = self
+            .best
+            .as_ref()
+            .map(|best| score(&result) > score(best))
+            .unwrap_or(true);
+        if improved {
+            self.best = Some(result);
+        }
+        improved
+    }
+
+    /// Best plate so far, if any.
+    pub fn best(&self) -> Option<&Recognition> {
+        self.best.as_ref()
+    }
+
+    /// Number of recognition attempts accumulated.
+    pub fn samples(&self) -> usize {
+        self.samples
+    }
+}
+
 pub struct LprRuntime {
     detector: PlateDetector,
     ocr: OcrRecognizer,
     config: LprConfig,
+    format_regex: Option<regex::Regex>,
 }
 
 impl LprRuntime {
@@ -89,10 +132,21 @@ impl LprRuntime {
 
         let detector = PlateDetector::new(environment, &detector_path)?;
         let ocr = OcrRecognizer::new(environment, &ocr_recognition, &ocr_labels)?;
+
+        let format_regex = match &config.format {
+            Some(pattern) if !pattern.trim().is_empty() => {
+                Some(regex::Regex::new(pattern).map_err(|error| {
+                    LprError::Model(format!("invalid lpr.format regex: {error}"))
+                })?)
+            }
+            _ => None,
+        };
+
         Ok(Self {
             detector,
             ocr,
             config: config.clone(),
+            format_regex,
         })
     }
 
@@ -131,6 +185,11 @@ impl LprRuntime {
         let plate = normalize_plate(&plate);
         if plate.len() < self.config.min_length || confidence < self.config.recognition_threshold {
             return Ok(None);
+        }
+        if let Some(pattern) = &self.format_regex {
+            if !pattern.is_match(&plate) {
+                return Ok(None);
+            }
         }
 
         Ok(Some(Recognition {
@@ -203,5 +262,50 @@ mod tests {
         assert_eq!(edit_distance("ABCDE", "ABCBE"), 1);
         assert_eq!(edit_distance("ABCD", "ABCD"), 0);
         assert_eq!(edit_distance("AB", "ABCD"), 2);
+    }
+
+    fn recognition(plate: &str, confidence: f32) -> Recognition {
+        Recognition {
+            plate: plate.into(),
+            confidence,
+            box_: PlateBox {
+                x1: 0.0,
+                y1: 0.0,
+                x2: 10.0,
+                y2: 10.0,
+                score: confidence,
+            },
+        }
+    }
+
+    #[test]
+    fn cluster_keeps_highest_confidence() {
+        let mut cluster = PlateCluster::new();
+        cluster.add(recognition("A123BC", 0.6));
+        cluster.add(recognition("X999YY", 0.9));
+        assert_eq!(cluster.best().unwrap().plate, "X999YY");
+        assert_eq!(cluster.samples(), 2);
+    }
+
+    #[test]
+    fn cluster_prefers_repeated_plate() {
+        let mut cluster = PlateCluster::new();
+        cluster.add(recognition("A123BC", 0.85));
+        cluster.add(recognition("A123BC", 0.80));
+        cluster.add(recognition("A123BC", 0.82));
+        // Even a slightly higher single result loses to a stable cluster.
+        cluster.add(recognition("ZZZ999", 0.9));
+        assert_eq!(cluster.best().unwrap().plate, "A123BC");
+    }
+
+    #[test]
+    fn format_regex_is_compiled() {
+        let config = LprConfig {
+            format: Some("^[A-Z]{2}[0-9]{3}$".into()),
+            ..LprConfig::default()
+        };
+        let regex = regex::Regex::new(config.format.as_deref().unwrap()).unwrap();
+        assert!(regex.is_match("AB123"));
+        assert!(!regex.is_match("AB12"));
     }
 }

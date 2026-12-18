@@ -21,7 +21,9 @@ pub use image::{letterbox_rgb, resize_rgb, PlateBox};
 #[cfg(feature = "ort-dynamic")]
 pub use ocr::{OcrError, OcrRecognizer};
 #[cfg(feature = "ort-dynamic")]
-pub use pipeline::{edit_distance, normalize_plate, LprError, LprRuntime, Recognition};
+pub use pipeline::{
+    edit_distance, normalize_plate, LprError, LprRuntime, PlateCluster, Recognition,
+};
 #[cfg(feature = "ort-dynamic")]
 pub use plate_detector::{PlateDetector, PlateDetectorError};
 

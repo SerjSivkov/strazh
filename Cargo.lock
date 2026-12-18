@@ -2161,6 +2161,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ort",
+ "regex",
  "strazh-core",
  "strazh-detect",
  "thiserror 2.0.21",

@@ -1723,6 +1723,88 @@ fn build_lpr_runtime(
     Ok(Some(Arc::new(Mutex::new(runtime))))
 }
 
+#[cfg(feature = "ort-dynamic")]
+fn is_vehicle_label(label: &str) -> bool {
+    matches!(
+        label,
+        "car" | "motorcycle" | "bus" | "truck" | "school_bus" | "garbage_truck"
+    )
+}
+
+/// Run LPR on a vehicle event's frame crop and accumulate the result in the
+/// per-event cluster. Persists/publishes only when the best plate improves.
+#[cfg(feature = "ort-dynamic")]
+#[allow(clippy::too_many_arguments)]
+fn run_lpr_on_event(
+    runtime: &Arc<Mutex<strazh_lpr::LprRuntime>>,
+    clusters: &mut std::collections::HashMap<String, strazh_lpr::PlateCluster>,
+    frame: &strazh_core::Frame,
+    event: &strazh_events::Event,
+    event_db: &Option<strazh_record::RecordDb>,
+    events: &EventBus,
+    camera: &str,
+) {
+    if !is_vehicle_label(&event.label) {
+        return;
+    }
+    let margin = (event.data.rect.w.max(event.data.rect.h) as f32 * 0.05) as u32;
+    let region = event.data.rect.expand(margin, frame.width, frame.height);
+    let Ok((rgb, width, height)) = crop_yuv_to_rgb(frame, region) else {
+        return;
+    };
+
+    let result = {
+        let mut guard = runtime.lock().unwrap();
+        guard.recognize(&rgb, width, height)
+    };
+    let recognition = match result {
+        Ok(Some(value)) => value,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(camera, error = %error, "LPR failed");
+            return;
+        }
+    };
+
+    let cluster = clusters.entry(event.id.clone()).or_default();
+    if !cluster.add(recognition.clone()) {
+        return;
+    }
+    let best = cluster.best().unwrap().clone();
+
+    let known_label = runtime
+        .lock()
+        .unwrap()
+        .known_label(&best.plate)
+        .map(str::to_string);
+    tracing::info!(
+        camera,
+        event_id = %event.id,
+        plate = %best.plate,
+        confidence = best.confidence,
+        samples = cluster.samples(),
+        "license plate recognized"
+    );
+
+    if let Some(db) = event_db {
+        if let Err(error) = db.set_license_plate(&event.id, &best.plate) {
+            tracing::warn!(error = %error, "failed to persist plate");
+        }
+    }
+    if let Some(label) = known_label {
+        let mut updated = event.clone();
+        updated.sub_label = Some(label);
+        events.publish(
+            serde_json::json!({
+                "type": "event",
+                "kind": "update",
+                "event": event_json(&updated),
+            })
+            .to_string(),
+        );
+    }
+}
+
 fn run_audio(
     camera: strazh_core::CameraConfig,
     config: Arc<NvrConfig>,
@@ -2059,6 +2141,10 @@ fn run_camera_once(
         camera.detect.height,
         camera.detect.fps,
     );
+    #[cfg(feature = "ort-dynamic")]
+    let mut lpr_clusters: std::collections::HashMap<String, strazh_lpr::PlateCluster> =
+        std::collections::HashMap::new();
+
     let mut event_manager = EventManager::new(
         EventConfig::default(),
         camera.name.clone(),
@@ -2311,75 +2397,26 @@ fn run_camera_once(
                                 );
                             }
 
-                            // LPR: run on the vehicle crop when a vehicle event
-                            // starts. The plate is stored in the event and,
-                            // for known plates, also becomes a sub_label.
+                            // LPR: accumulate recognition across frames of the
+                            // vehicle event; the best plate is persisted/published.
                             #[cfg(feature = "ort-dynamic")]
                             if let Some(runtime) = &options.lpr_runtime {
-                                if matches!(
-                                    change.event.label.as_str(),
-                                    "car"
-                                        | "motorcycle"
-                                        | "bus"
-                                        | "truck"
-                                        | "school_bus"
-                                        | "garbage_truck"
-                                ) {
-                                    let margin =
-                                        (change.event.data.rect.w.max(change.event.data.rect.h)
-                                            as f32
-                                            * 0.05) as u32;
-                                    let region = change.event.data.rect.expand(
-                                        margin,
-                                        frame.width,
-                                        frame.height,
-                                    );
-                                    if let Ok((rgb, width, height)) =
-                                        crop_yuv_to_rgb(&frame, region)
-                                    {
-                                        let result =
-                                            runtime.lock().unwrap().recognize(&rgb, width, height);
-                                        match result {
-                                            Ok(Some(recognition)) => {
-                                                let label = runtime
-                                                    .lock()
-                                                    .unwrap()
-                                                    .known_label(&recognition.plate)
-                                                    .map(str::to_string);
-                                                tracing::info!(
-                                                    camera = %camera.name,
-                                                    event_id = %change.event.id,
-                                                    plate = %recognition.plate,
-                                                    confidence = recognition.confidence,
-                                                    "license plate recognized"
-                                                );
-                                                if let Some(db) = &event_db {
-                                                    if let Err(error) = db.set_license_plate(
-                                                        &change.event.id,
-                                                        &recognition.plate,
-                                                    ) {
-                                                        tracing::warn!(error = %error, "failed to persist plate");
-                                                    }
-                                                }
-                                                if let Some(label) = label {
-                                                    event_manager.set_sub_label(
-                                                        &change.event.id,
-                                                        Some(label),
-                                                    );
-                                                }
-                                            }
-                                            Ok(None) => {}
-                                            Err(error) => tracing::warn!(
-                                                camera = %camera.name,
-                                                error = %error,
-                                                "LPR failed"
-                                            ),
-                                        }
-                                    }
-                                }
+                                run_lpr_on_event(
+                                    runtime,
+                                    &mut lpr_clusters,
+                                    &frame,
+                                    &change.event,
+                                    &event_db,
+                                    &options.events,
+                                    &camera.name,
+                                );
                             }
                         }
                         EventChangeKind::Ended => {
+                            #[cfg(feature = "ort-dynamic")]
+                            {
+                                lpr_clusters.remove(&change.event.id);
+                            }
                             events_ended_total += 1;
                             tracing::info!(
                                 camera = %camera.name,
@@ -2388,7 +2425,21 @@ fn run_camera_once(
                                 "event ended"
                             );
                         }
-                        EventChangeKind::Updated => {}
+                        EventChangeKind::Updated =>
+                        {
+                            #[cfg(feature = "ort-dynamic")]
+                            if let Some(runtime) = &options.lpr_runtime {
+                                run_lpr_on_event(
+                                    runtime,
+                                    &mut lpr_clusters,
+                                    &frame,
+                                    &change.event,
+                                    &event_db,
+                                    &options.events,
+                                    &camera.name,
+                                );
+                            }
+                        }
                     }
                 }
             }

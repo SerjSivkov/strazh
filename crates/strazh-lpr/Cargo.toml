@@ -11,6 +11,7 @@ ort-dynamic = ["dep:ort"]
 
 [dependencies]
 anyhow = { workspace = true }
+regex = { workspace = true }
 strazh-core = { path = "../strazh-core" }
 strazh-detect = { path = "../strazh-detect" }
 thiserror = { workspace = true }
