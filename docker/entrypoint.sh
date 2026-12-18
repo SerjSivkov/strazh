@@ -29,8 +29,11 @@ set -- run \
     --api-addr "$API_ADDR" \
     --stats-interval "${STRAZH_STATS_INTERVAL:-10}" \
     --stall-timeout "${STRAZH_STALL_TIMEOUT:-20}" \
-    ${STRAZH_LIVE_URL:+--live-url "$STRAZH_LIVE_URL"} \
     "$@"
+
+if [ -n "${STRAZH_LIVE_URL:-}" ]; then
+    set -- "$@" --live-url "$STRAZH_LIVE_URL"
+fi
 
 if [ "$RECORD" = "1" ]; then
     mkdir -p "$RECORDINGS_DIR" "$(dirname "$DB_PATH")"
