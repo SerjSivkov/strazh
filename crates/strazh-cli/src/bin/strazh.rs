@@ -1631,6 +1631,17 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         let mqtt = mqtt.clone();
         #[cfg(feature = "ort-dynamic")]
         let telegram_for_camera = telegram.clone();
+
+        // Audio detection is independent from video capture: it runs its own
+        // FFmpeg process reading PCM from the input with the `audio` role.
+        let audio_camera = camera.clone();
+        let audio_config = Arc::clone(&config);
+        let audio_options = options.clone();
+        let audio_mqtt = mqtt.clone();
+        handles.push(std::thread::spawn(move || {
+            run_audio(audio_camera, audio_config, audio_options, audio_mqtt);
+        }));
+
         handles.push(std::thread::spawn(move || {
             #[cfg(feature = "ort-dynamic")]
             run_camera(camera, config, options, detector, mqtt, telegram_for_camera);
@@ -1675,6 +1686,123 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
 
     tracing::info!("strazh stopped");
     Ok(())
+}
+
+/// Run audio detection for one camera: PCM from FFmpeg → analyzer → events.
+/// Audio events are persisted to SQLite and published to MQTT/WS like video
+/// events, but have no snapshot/clip (label is the audio class, e.g. `bark`).
+fn run_audio(
+    camera: strazh_core::CameraConfig,
+    config: Arc<NvrConfig>,
+    options: RunOptions,
+    mqtt: Option<Arc<MqttPublisher>>,
+) {
+    let audio = camera.audio.clone().unwrap_or_else(|| config.audio.clone());
+    if !audio.enabled {
+        return;
+    }
+
+    let input = camera
+        .ffmpeg
+        .inputs
+        .iter()
+        .find(|input| input.has_role(strazh_core::CameraRole::Audio))
+        .cloned();
+    let Some(input) = input else {
+        tracing::warn!(camera = %camera.name, "audio enabled but no input with audio role");
+        return;
+    };
+
+    let capture_config = strazh_audio::AudioCaptureConfig {
+        input: input.path.clone(),
+        ffmpeg_path: options.ffmpeg.clone(),
+        input_args: input.input_args.to_vec(),
+        global_args: input.global_args.to_vec(),
+        num_threads: audio.num_threads,
+        realtime: !input.path.contains("://"),
+    };
+
+    let db_path = options.db_path.clone();
+    let events = options.events.clone();
+    let mqtt_for_events = mqtt.clone();
+    let camera_name = camera.name.clone();
+
+    let sink = move |audio_event: strazh_audio::AudioEventData| {
+        let event = strazh_events::Event {
+            id: audio_event.event_id,
+            camera: audio_event.camera,
+            label: audio_event.label,
+            sub_label: None,
+            start_time: audio_event.start_time,
+            end_time: audio_event.end_time,
+            false_positive: None,
+            zones: Vec::new(),
+            entered_zones: Vec::new(),
+            has_clip: false,
+            has_snapshot: false,
+            snapshot_path: None,
+            data: strazh_events::EventData {
+                box_norm: [0.0; 4],
+                region_norm: [0.0; 4],
+                score: audio_event.top_score,
+                top_score: audio_event.top_score,
+                rect: Rect::new(0, 0, 0, 0),
+                region: Rect::new(0, 0, 0, 0),
+                recognized_license_plate: None,
+            },
+        };
+
+        if let Some(db) = &db_path {
+            match strazh_record::RecordDb::open(db) {
+                Ok(db) => {
+                    if let Err(error) = db.upsert_event(&event_row(&event)) {
+                        tracing::warn!(event_id = %event.id, error = %error, "failed to persist audio event");
+                    }
+                }
+                Err(error) => tracing::warn!(error = %error, "failed to open audio event db"),
+            }
+        }
+
+        if let Some(mqtt) = &mqtt_for_events {
+            let kind = if event.end_time.is_some() {
+                strazh_events::EventChangeKind::Ended
+            } else {
+                strazh_events::EventChangeKind::Started
+            };
+            mqtt.publish_event(kind, &event);
+        }
+
+        events.publish(
+            serde_json::json!({
+                "type": "event",
+                "kind": if event.end_time.is_some() { "end" } else { "new" },
+                "event": event_json(&event),
+            })
+            .to_string(),
+        );
+    };
+
+    let mut backoff = 1u64;
+    while !STOP.load(Ordering::Relaxed) {
+        match strazh_audio::AudioCapture::spawn(&capture_config) {
+            Ok(mut capture) => {
+                if let Err(error) =
+                    strazh_audio::run_audio_loop(&mut capture, &audio, &camera_name, &STOP, &sink)
+                {
+                    tracing::warn!(camera = %camera_name, error = %error, "audio loop error");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(camera = %camera_name, error = %error, "audio ffmpeg failed");
+            }
+        }
+
+        if STOP.load(Ordering::Relaxed) {
+            break;
+        }
+        sleep_interruptible(Duration::from_secs(backoff));
+        backoff = (backoff * 2).min(30);
+    }
 }
 
 fn run_camera(

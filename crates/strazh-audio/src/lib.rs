@@ -6,7 +6,129 @@
 //! label is `sound`; a model backend can be plugged in later via
 //! [`Classifier`].
 
+pub mod capture;
+pub mod events;
+
+pub use capture::{AudioCapture, AudioCaptureConfig};
+pub use events::{AudioEventChange, AudioEventTracker};
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use strazh_core::AudioConfig;
+
+/// A completed/in-progress audio event, ready to be turned into a Strazh
+/// `Event` by the CLI. `end_time` is `None` while the label is still heard.
+#[derive(Debug, Clone)]
+pub struct AudioEventData {
+    pub event_id: String,
+    pub camera: String,
+    pub label: String,
+    pub start_time: f64,
+    pub end_time: Option<f64>,
+    pub top_score: f32,
+    pub rms: f32,
+    pub dbfs: f32,
+}
+
+/// Callback invoked for every audio event change. The CLI uses this to
+/// persist to SQLite, publish to MQTT/WS and feed the event manager.
+pub type AudioEventSink = dyn Fn(AudioEventData) + Send + Sync;
+
+/// Read PCM chunks from `capture`, analyze them, and drive an event tracker.
+/// Blocks until the capture ends or `stop` is set.
+pub fn run_audio_loop(
+    capture: &mut AudioCapture,
+    config: &AudioConfig,
+    camera: &str,
+    stop: &AtomicBool,
+    sink: &AudioEventSink,
+) -> anyhow::Result<()> {
+    let mut classifier = SoundClassifier;
+    let mut tracker = AudioEventTracker::new(config.max_not_heard);
+    // Per-label state used to fill stable ids/scores and end times.
+    let mut states: std::collections::HashMap<String, (f64, f32)> =
+        std::collections::HashMap::new();
+
+    while !stop.load(Ordering::Relaxed) {
+        let Some(chunk) = capture.next_chunk()? else {
+            break;
+        };
+        let time = now_secs();
+        let (levels, detections) = analyze_chunk(&chunk, config, &mut classifier);
+
+        for detection in &detections {
+            states
+                .entry(detection.label.clone())
+                .and_modify(|(_, score)| *score = score.max(detection.score))
+                .or_insert((time, detection.score));
+        }
+
+        for change in tracker.update(time, &detections) {
+            emit_change(
+                &change,
+                time,
+                levels.rms,
+                levels.dbfs,
+                camera,
+                &mut states,
+                sink,
+            );
+        }
+    }
+
+    // On EOF/shutdown, close any labels still active so no event is orphaned.
+    let time = now_secs();
+    for change in tracker.flush(time) {
+        emit_change(&change, time, 0.0, 0.0, camera, &mut states, sink);
+    }
+
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_change(
+    change: &AudioEventChange,
+    time: f64,
+    rms: f32,
+    dbfs: f32,
+    camera: &str,
+    states: &mut std::collections::HashMap<String, (f64, f32)>,
+    sink: &AudioEventSink,
+) {
+    let label = change.label().to_string();
+    let (start_time, top_score, end_time) = match change {
+        AudioEventChange::Started { .. } => {
+            let (start, score) = states.get(&label).copied().unwrap_or((time, 0.0));
+            (start, score, None)
+        }
+        AudioEventChange::Updated { score, .. } => {
+            let start = states.get(&label).map(|(start, _)| *start).unwrap_or(time);
+            (start, *score, None)
+        }
+        AudioEventChange::Ended { .. } => {
+            let (start, score) = states.remove(&label).unwrap_or((time, 0.0));
+            (start, score, Some(time))
+        }
+    };
+
+    sink(AudioEventData {
+        event_id: format!("{:.6}-{}", start_time, label),
+        camera: camera.to_string(),
+        label,
+        start_time,
+        end_time,
+        top_score,
+        rms,
+        dbfs,
+    });
+}
+
+fn now_secs() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
+}
 
 /// 0.975 s at 16 kHz — the chunk size Frigate feeds to its audio model.
 pub const SAMPLE_RATE: u32 = 16_000;

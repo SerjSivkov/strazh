@@ -2067,6 +2067,7 @@ dependencies = [
 name = "strazh-audio"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "strazh-core",
  "thiserror 2.0.21",
  "tracing",
@@ -2090,6 +2091,7 @@ dependencies = [
  "libc",
  "serde_json",
  "strazh-api",
+ "strazh-audio",
  "strazh-capture",
  "strazh-core",
  "strazh-detect",

@@ -26,6 +26,7 @@ ureq = { workspace = true }
 chrono = "0.4"
 serde_json = "1"
 strazh-api = { path = "../strazh-api" }
+strazh-audio = { path = "../strazh-audio" }
 strazh-capture = { path = "../strazh-capture" }
 strazh-core = { path = "../strazh-core" }
 strazh-detect = { path = "../strazh-detect" }
