@@ -70,3 +70,26 @@ let moved = manager.process()?; // только завершённые сегм�
 - `crates/strazh-record/src/segment.rs`, `manager.rs`.
 - `crates/strazh-capture` (`RecordOutput`).
 - `docs/12-frame-pipeline.md`.
+
+
+## Защита от пустых сегментов (2026-12-18)
+
+FFmpeg создаёт файл следующего сегмента **до** записи кадров. Если
+поток GCOM обрывается (404/таймаут), файл остаётся нулевым, а старый
+код переносил его в `recordings` — в сводке часа появлялась «минута
+видео» вместо нормальной записи.
+
+Исправление:
+
+- `scan_cache`/`process_at` пропускают файлы `len() == 0`;
+- grace period увеличен с `segment_time + 2` до `segment_time + 5`
+  (файл должен быть неактивным как минимум 15 с при 10-секундных
+  сегментах);
+- `move_segment` дополнительно отклоняет пустые файлы;
+- тесты `skips_empty_segment`, `move_segment_rejects_empty_file`.
+
+Очистка уже скопированных пустых файлов на хосте:
+
+```bash
+find /media/frigate/recordings -name '*.mp4' -size 0 -delete
+```

@@ -114,6 +114,15 @@ pub fn target_path(recordings_dir: &Path, segment: &Segment) -> PathBuf {
 
 /// Move a segment into the recordings layout, creating directories.
 pub fn move_segment(recordings_dir: &Path, segment: &Segment) -> std::io::Result<PathBuf> {
+    // FFmpeg creates the next segment file eagerly; an empty file is not a
+    // recording and must never be indexed or moved.
+    if std::fs::metadata(&segment.path)?.len() == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "segment file is empty",
+        ));
+    }
+
     let target = target_path(recordings_dir, segment);
 
     if let Some(parent) = target.parent() {
@@ -135,6 +144,35 @@ pub fn move_segment(recordings_dir: &Path, segment: &Segment) -> std::io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn move_segment_rejects_empty_file() {
+        let root = std::env::temp_dir().join(format!(
+            "strazh-segment-empty-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let source = root.join("cam@20261205034142+0300.mp4");
+        std::fs::write(&source, b"").unwrap();
+
+        let segment = Segment {
+            camera: "cam".into(),
+            path: source.clone(),
+            start_time: 0.0,
+            end_time: 10.0,
+            local_date: "2026-12-05".into(),
+            local_hour: "03".into(),
+        };
+
+        assert!(move_segment(&root.join("recordings"), &segment).is_err());
+        assert!(source.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn parses_segment_name() {

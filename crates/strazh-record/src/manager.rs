@@ -79,6 +79,11 @@ impl RecordManager {
             let Ok(metadata) = std::fs::metadata(&segment.path) else {
                 continue;
             };
+            // FFmpeg creates the next segment file immediately, before any
+            // bytes are written. Never move an empty or still-open file.
+            if metadata.len() == 0 {
+                continue;
+            }
             let Ok(modified) = metadata.modified() else {
                 continue;
             };
@@ -89,7 +94,7 @@ impl RecordManager {
 
             // The newest segment is still open in FFmpeg. Wait until it has
             // been quiet for a full segment plus a small grace period.
-            if now - modified < self.segment_time + 2.0 {
+            if now - modified < self.segment_time + 5.0 {
                 continue;
             }
 
@@ -177,6 +182,21 @@ mod tests {
         assert_eq!(moved.len(), 1);
         assert!(moved[0].target.exists());
         assert!(!source.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn skips_empty_segment() {
+        let (root, cache, recordings) = setup();
+        let source = cache.join("cam@20261205034142+0300.mp4");
+        std::fs::write(&source, b"").unwrap();
+
+        let manager = RecordManager::new(&cache, &recordings, 10.0);
+        let moved = manager.process_at(now() + 120.0).unwrap();
+
+        assert!(moved.is_empty());
+        assert!(source.exists());
 
         let _ = std::fs::remove_dir_all(&root);
     }
