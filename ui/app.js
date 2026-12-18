@@ -140,8 +140,10 @@ async function renderEvents() {
         <option value="all">Всё время</option>
       </select>
       <button id="filter-apply">Показать</button>
+      <button id="filter-summary">Сводка</button>
       <span id="events-count" class="muted"></span>
     </section>
+    <section id="events-summary" class="summary" style="display:none"></section>
     <section id="events-list" class="events-grid"><div class="empty">Загрузка…</div></section>
   `;
 
@@ -159,10 +161,33 @@ async function renderEvents() {
   }
 
   document.getElementById('filter-apply').addEventListener('click', loadEvents);
+  document.getElementById('filter-summary').addEventListener('click', loadEventSummary);
   document.getElementById('filter-label').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') loadEvents();
   });
   loadEvents();
+}
+
+async function loadEventSummary() {
+  const section = document.getElementById('events-summary');
+  section.style.display = 'block';
+  section.innerHTML = '<div class="empty">Загрузка сводки…</div>';
+
+  const camera = document.getElementById('filter-camera').value;
+  const params = new URLSearchParams();
+  if (camera) params.set('camera', camera);
+
+  try {
+    const data = await api(`/api/events/summary?${params}`);
+    section.innerHTML = `
+      <div><strong>${data.days.reduce((sum, day) => sum + day.count, 0)}</strong><span>всего за период</span></div>
+      <div><strong>${data.days.length}</strong><span>дней с событиями</span></div>
+      <div><strong>${data.labels.length}</strong><span>типов объектов</span></div>
+      <div><strong>${data.labels.map((item) => item.label).join(', ') || '—'}</strong><span>лейблы</span></div>
+    `;
+  } catch (error) {
+    section.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+  }
 }
 
 async function loadEvents() {
