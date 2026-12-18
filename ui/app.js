@@ -109,10 +109,12 @@ function updatePreviews() {
 }
 
 function eventCard(event, variant = 'grid') {
+  const isAudio = event.data?.type === 'audio';
   const thumbnail = event.has_snapshot
     ? `<img class="event-thumb" src="/api/events/${encodeURIComponent(event.id)}/thumbnail.jpg" alt="">`
-    : '<div class="event-thumb thumb-off">нет фото</div>';
+    : `<div class="event-thumb thumb-off">${isAudio ? '🔊 аудио' : 'нет фото'}</div>`;
   const flags = [
+    isAudio ? '<span class="badge audio">аудио</span>' : '',
     event.sub_label ? `<span class="badge">${escapeHtml(event.sub_label)}</span>` : '',
     event.recognized_license_plate ? `<span class="badge plate">${escapeHtml(event.recognized_license_plate)}</span>` : '',
     event.false_positive ? '<span class="badge off">ложное</span>' : '',
@@ -367,6 +369,7 @@ async function openEvent(id) {
           <dt>Госномер</dt><dd>${escapeHtml(event.recognized_license_plate || '—')}</dd>
           <dt>Зоны</dt><dd>${escapeHtml((event.zones || []).join(', ') || '—')}</dd>
           <dt>Score</dt><dd>${escapeHtml(event.data?.score ?? '—')}</dd>
+          ${event.data?.type === 'audio' ? `<dt>RMS / dBFS</dt><dd>${Math.round(event.data?.rms ?? 0)} / ${escapeHtml((event.data?.dbfs ?? 0).toFixed?.(1) ?? '—')}</dd>` : ''}
           <dt>False positive</dt><dd>${event.false_positive ? 'да' : 'нет'}</dd>
           <dt>Классификация</dt><dd>${escapeHtml(JSON.stringify(event.data?.classification || {}))}</dd>
         </dl>

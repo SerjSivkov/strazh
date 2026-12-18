@@ -1755,7 +1755,15 @@ fn run_audio(
         if let Some(db) = &db_path {
             match strazh_record::RecordDb::open(db) {
                 Ok(db) => {
-                    if let Err(error) = db.upsert_event(&event_row(&event)) {
+                    let mut row = event_row(&event);
+                    row.data = serde_json::json!({
+                        "type": "audio",
+                        "score": audio_event.top_score,
+                        "top_score": audio_event.top_score,
+                        "rms": audio_event.rms,
+                        "dbfs": audio_event.dbfs,
+                    });
+                    if let Err(error) = db.upsert_event(&row) {
                         tracing::warn!(event_id = %event.id, error = %error, "failed to persist audio event");
                     }
                 }

@@ -55,7 +55,7 @@
 | Semantic search | нет | — |
 | Object classification (custom) | да | `PATCH /api/events/{id}/attributes` |
 | LPR | часть | этап 1: `recognized_license_plate`, `PATCH /api/events/{id}/plate`, фильтр `?plate=` (ADR-0015); инференс-детектор+OCR — после появления моделей |
-| Audio detection / transcription | нет | — |
+| Audio detection / transcription | часть | этап 1: `strazh-audio`, PCM/RMS/dBFS, события `sound` (ADR-0016); классы (bark/speech) и транскрипция — после модели |
 
 ## Лица и энричменты
 

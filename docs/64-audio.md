@@ -1,0 +1,76 @@
+# 64. Аудиодетекция (M11.6)
+
+См. `architecture/adr-0016-audio-detection.md` для обоснования (почему
+TFLite-модель Frigate пока не запущена в Rust).
+
+## Конфиг
+
+```yaml
+audio:
+  enabled: false
+  min_volume: 500        # порог RMS (как у Frigate)
+  max_not_heard: 30      # секунд до окончания события
+  listen: [bark, fire_alarm, speech, yell, sound]
+  # filters:
+  #   bark: 0.9
+  # model: /models/cpu_audio_model.onnx  # этап 2
+  # labels: /models/audio-labelmap.txt
+```
+
+Можно переопределить на камере:
+
+```yaml
+cameras:
+  cam:
+    input: rtsp://...
+    ffmpeg:
+      inputs:
+        - path: rtsp://.../camera
+          roles: [detect, record, audio]   # роль audio обязательна
+    audio:
+      enabled: true
+      min_volume: 300
+```
+
+## Как работает
+
+1. Отдельный FFmpeg-процесс на камеру читает аудио: `-vn -f s16le -ar 16000
+   -ac 1 pipe:1`, чанки по 0.975 с (31200 байт) — как у Frigate.
+2. `strazh-audio::analyze_chunk` считает RMS/dBFS и отсекает тишину по
+   `min_volume`.
+3. `Classifier` (по умолчанию `SoundClassifier`) возвращает метки; метка
+   попадает в событие, только если она в `listen` и score выше порога из
+   `filters` (по умолчанию 0.8).
+4. `AudioEventTracker` создаёт событие при первом появлении метки и закрывает
+   его через `max_not_heard` секунд тишины. При завершении чанка/потока
+   активные события закрываются принудительно.
+5. События идут в общий конвейер: SQLite `events`, MQTT `<prefix>/events`,
+   WebSocket `/ws`, `GET /api/events` и `/api/log`.
+
+## API/UI
+
+- `data.type = "audio"`, `data.rms`, `data.dbfs`, `data.score` — в JSON
+  события и в `event_json()` MQTT/WS.
+- В UI: бейдж «аудио» на карточке события, строка «RMS / dBFS» в деталях.
+- Отдельный пункт меню не нужен: аудио-события видны в «Событиях»,
+  «Таймлайне» и «Логах» с фильтром по камере/персоне.
+
+## Ограничения
+
+- Без совместимой модели определяется только факт звука (`sound`), не его
+  класс (bark/speech/...). Для классов нужен этап 2 (ONNX-совместимая модель
+  или sidecar).
+- Модель Frigate `cpu_audio_model.tflite` не грузится tract 0.23 из-за
+  неподдерживаемого оператора `GATHER` — см. ADR.
+- Аудио-события не имеют снапшота/клипа (это звук, не видео).
+- **Продовый хост (проверено 2026-12-18):** HLS-потоки камер
+  `smart.10g-com.ru/hls/<id>/index.m3u8` содержат **только видео** (h264),
+  аудиодорожки нет. Поэтому реальная аудиодетекция на этих камерах пока
+  невозможна — нужны потоки с аудио (или отдельные аудио-входы). Нагрузочный
+  тест делается на синтетическом аудио-источнике (`lavfi anullsrc`).
+
+## Проверка нагрузки
+
+Запуск аудио-воркера на тестовом хосте добавляет один ffmpeg с `-vn` на камеру
+(без декодирования видео). Замер CPU делается на сервере с текущим Frigate
+(см. `docs/10-server-baseline.md`).

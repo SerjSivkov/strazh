@@ -7,6 +7,10 @@
 ## [Unreleased]
 
 ### Добавлено
+- Аудиодетекция, этап 1 (ADR-0016): crate `strazh-audio`, FFmpeg PCM (16 кГц,
+  s16le), RMS/dBFS и gating по громкости, `audio:` конфиг (глобальный и
+  per-camera), events `sound` в Events/MQTT/WS/UI с полями rms/dbfs. Классы
+  (bark/speech) — после появления ONNX-совместимой модели.
 - LPR, этап 1 (ADR-0015): конфиг `lpr:`, колонка `recognized_license_plate`
   в events, поле в Events API/MQTT/UI, `PATCH /api/events/{id}/plate` и фильтр
   `GET /api/events?plate=...`. Инференс (детектор+OCR) — после появления моделей.

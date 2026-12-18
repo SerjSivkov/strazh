@@ -200,7 +200,10 @@ Runbook — `docs/56-migration.md`.
 - [~] **M11.6** Custom classification attributes (API/UI); LPR — этап 1 готово
   (ADR-0015: конфиг `lpr:`, колонка `recognized_license_plate`, поле в
   Events/MQTT/UI, `PATCH /api/events/{id}/plate`, фильтр `?plate=`); инференс
-  (детектор+OCR) и audio/GenAI — позже, когда появятся модели.
+  (детектор+OCR) — позже, когда появятся модели. Аудиодетекция — этап 1 готово
+  (ADR-0016: `strazh-audio`, FFmpeg PCM, RMS/dBFS, `audio:` конфиг, события
+  `sound` в Events/MQTT/UI); классификация классов (bark/speech) — этап 2,
+  требует ONNX-совместимой модели. GenAI — позже.
 - [x] **M11.7** Review status + timeline API/UI (semantic search — позже).
 
 ## M10. Интерфейс (ЛК)
