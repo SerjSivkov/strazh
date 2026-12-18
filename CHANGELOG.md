@@ -8,6 +8,7 @@
 
 ### Добавлено
 - Custom classification: атрибуты событий через `PATCH /api/events/{id}/attributes`.
+- Telegram-уведомления по выбранным персонам (ADR-0014, `telegram:` + `STRAZH_TELEGRAM_TOKEN`).
 - Текстовый лог обнаружений (`/api/log`, `/#/log`): кто/камера/время,
   фильтры по персоне и камере кликом по строке.
 - Review status (`PATCH /api/events/{id}/review`) и таймлайн (`GET /api/timeline`).

@@ -22,6 +22,8 @@ fi
 
 mkdir -p "$CACHE_DIR" "$PREVIEW_DIR" "$VOD_DIR" "$SNAPSHOT_DIR"
 
+export STRAZH_TELEGRAM_TOKEN="${STRAZH_TELEGRAM_TOKEN:-}"
+
 # Keep user-provided arguments (e.g. --duration 120) and append our flags.
 set -- run \
     --config "$CONFIG" \

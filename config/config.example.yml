@@ -7,6 +7,15 @@
 
 mqtt:
   enabled: false
+
+# Telegram-уведомления по распознанным персонам.
+# Токен — только через env: STRAZH_TELEGRAM_TOKEN (не в git).
+telegram:
+  enabled: false
+  bot_token: ""
+  chat_id: ""
+  persons: []
+  public_url: https://strazh.cloud-basis.ru
   # host: 192.168.1.10
   # user: strazh
   # password: secret

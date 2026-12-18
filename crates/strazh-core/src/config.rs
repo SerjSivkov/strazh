@@ -428,6 +428,20 @@ impl Default for FaceRecognitionConfig {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+pub struct TelegramConfig {
+    pub enabled: bool,
+    /// Bot token. Prefer `!env STRAZH_TELEGRAM_TOKEN` in YAML.
+    pub bot_token: String,
+    /// Chat id (channel/group/user numeric id).
+    pub chat_id: String,
+    /// Person names that trigger a notification.
+    pub persons: Vec<String>,
+    /// Public base URL for snapshot links.
+    pub public_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AuthConfig {
     pub enabled: bool,
 }
@@ -553,6 +567,7 @@ impl NvrConfig {
 pub struct NvrConfig {
     pub auth: AuthConfig,
     pub mqtt: MqttConfig,
+    pub telegram: TelegramConfig,
     pub detectors: BTreeMap<String, serde_yaml::Value>,
     pub objects: ObjectsConfig,
     pub record: RecordConfig,

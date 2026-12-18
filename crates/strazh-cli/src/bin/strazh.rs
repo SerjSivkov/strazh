@@ -45,6 +45,12 @@ use strazh_record::{
 };
 use strazh_track::{TrackConfig, Tracker, ZoneTracker};
 
+#[cfg(feature = "ort-dynamic")]
+#[path = "../telegram_mod.rs"]
+mod telegram;
+#[cfg(feature = "ort-dynamic")]
+use telegram::{Notification, TelegramNotifier};
+
 static STOP: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -288,6 +294,8 @@ fn apply_face_results(
     event_manager: &mut EventManager,
     event_db: &Option<RecordDb>,
     events: &EventBus,
+    telegram: Option<&TelegramNotifier>,
+    camera: &str,
 ) {
     while let Ok((event_id, name)) = receiver.try_recv() {
         if !event_manager.set_sub_label(&event_id, Some(name.clone())) {
@@ -295,6 +303,24 @@ fn apply_face_results(
         }
 
         tracing::info!(event_id, sub_label = %name, "face recognized");
+
+        if let Some(notifier) = telegram {
+            let start_time = event_manager
+                .event(&event_id)
+                .map(|event| event.start_time)
+                .unwrap_or_else(|| {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|duration| duration.as_secs_f64())
+                        .unwrap_or(0.0)
+                });
+            notifier.notify(Notification {
+                person: name.clone(),
+                camera: camera.to_string(),
+                event_id: event_id.clone(),
+                time: start_time,
+            });
+        }
 
         if let Some(event) = event_manager.event(&event_id).cloned() {
             if let Some(db) = event_db {
@@ -1481,6 +1507,15 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         }
     };
 
+    #[cfg(feature = "ort-dynamic")]
+    let telegram = Arc::new(TelegramNotifier::new(&telegram::TelegramConfig {
+        enabled: config.telegram.enabled,
+        token: config.telegram.bot_token.clone(),
+        chat_id: config.telegram.chat_id.clone(),
+        persons: config.telegram.persons.clone(),
+        public_url: config.telegram.public_url.clone(),
+    }));
+
     let mqtt = MqttPublisher::new(&config.mqtt, "strazh").map(Arc::new);
     if let Some(mqtt) = &mqtt {
         mqtt.publish_availability(true);
@@ -1593,7 +1628,12 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
             None => detector,
         };
         let mqtt = mqtt.clone();
+        #[cfg(feature = "ort-dynamic")]
+        let telegram_for_camera = telegram.clone();
         handles.push(std::thread::spawn(move || {
+            #[cfg(feature = "ort-dynamic")]
+            run_camera(camera, config, options, detector, mqtt, telegram_for_camera);
+            #[cfg(not(feature = "ort-dynamic"))]
             run_camera(camera, config, options, detector, mqtt);
         }));
     }
@@ -1642,6 +1682,7 @@ fn run_camera(
     options: RunOptions,
     detector: Option<Arc<DetectorShared>>,
     mqtt: Option<Arc<MqttPublisher>>,
+    #[cfg(feature = "ort-dynamic")] telegram: Arc<TelegramNotifier>,
 ) {
     let mut backoff = 1u64;
 
@@ -1654,6 +1695,8 @@ fn run_camera(
             &options,
             detector.as_deref(),
             mqtt.as_deref(),
+            #[cfg(feature = "ort-dynamic")]
+            Some(telegram.as_ref()),
         ) {
             Ok(()) => tracing::info!(camera = %camera.name, "source ended"),
             Err(err) => tracing::warn!(camera = %camera.name, error = %err, "camera error"),
@@ -1733,6 +1776,7 @@ fn run_camera_once(
     options: &RunOptions,
     detector: Option<&DetectorShared>,
     mqtt: Option<&MqttPublisher>,
+    #[cfg(feature = "ort-dynamic")] telegram: Option<&TelegramNotifier>,
 ) -> Result<()> {
     let input = camera
         .input_path()
@@ -1924,7 +1968,14 @@ fn run_camera_once(
 
         #[cfg(feature = "ort-dynamic")]
         if let Some((_, result_rx)) = &face_channels {
-            apply_face_results(result_rx, &mut event_manager, &event_db, &options.events);
+            apply_face_results(
+                result_rx,
+                &mut event_manager,
+                &event_db,
+                &options.events,
+                telegram,
+                &camera.name,
+            );
         }
 
         if let Some(writer) = preview_writer.as_mut() {

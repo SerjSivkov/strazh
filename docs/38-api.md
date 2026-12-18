@@ -92,3 +92,11 @@ M7.2–M7.6 добавляют маршруты без изменения CLI.
 
 - `crates/strazh-api/src/lib.rs`.
 - `docs/06-api-compat.md`.
+
+
+## Telegram-уведомления
+
+`telegram.persons` — список имён персон, при распознавании которых бот шлёт
+сообщение с камерой, временем и ссылкой на снапшот. Токен задаётся только
+через `STRAZH_TELEGRAM_TOKEN` (см. `config/config.example.yml`,
+`architecture/adr-0014-telegram-notifications.md`).
