@@ -142,6 +142,7 @@ More: [docs/04-architecture.md](docs/04-architecture.md).
 - [docs/58-traefik.md](docs/58-traefik.md) — HTTPS and basic auth.
 - [docs/59-ui.md](docs/59-ui.md) — web UI.
 - [docs/56-migration.md](docs/56-migration.md) — migration runbook.
+- [docs/60-frigate-parity.md](docs/60-frigate-parity.md) — Frigate feature parity.
 - [architecture/](architecture/) — ADRs.
 
 ## License
