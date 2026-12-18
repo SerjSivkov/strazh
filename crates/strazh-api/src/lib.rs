@@ -20,7 +20,8 @@ use strazh_core::NvrConfig;
 use strazh_face::FaceLibrary;
 use strazh_record::{
     export_hls, frame_path, latest_frame, list_frames, load_segments, remux_clip, sanitize_camera,
-    snapshot_from_recording, DaySummary, DbError, EventRow, EventsQuery, RecordDb,
+    snapshot_from_recording, DaySummary, DbError, EventRow, EventSummaryDay, EventSummaryLabel,
+    EventsQuery, RecordDb,
 };
 use tokio::sync::broadcast;
 
@@ -300,6 +301,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/preview/:camera/:file", get(preview_frame_handler))
         .route("/api/events", get(events_handler))
+        .route("/api/events/summary", get(events_summary_handler))
         .route(
             "/api/events/:event_id",
             get(event_handler).delete(event_delete_handler),
@@ -674,6 +676,39 @@ fn events_db(state: &ApiState) -> Result<PathBuf, ApiError> {
         .db_path
         .clone()
         .ok_or_else(|| ApiError::unavailable("recordings database is not configured"))
+}
+
+#[derive(Debug, Serialize)]
+struct EventsSummaryResponse {
+    days: Vec<EventSummaryDay>,
+    labels: Vec<EventSummaryLabel>,
+}
+
+async fn events_summary_handler(
+    State(state): State<ApiState>,
+    Query(params): Query<EventsParams>,
+) -> Result<Json<EventsSummaryResponse>, ApiError> {
+    if let Some(camera) = &params.camera {
+        ensure_camera(&state, camera)?;
+    }
+
+    let db_path = events_db(&state)?;
+    let camera = params.camera;
+    let after = params.after;
+
+    let summary =
+        tokio::task::spawn_blocking(move || -> Result<EventsSummaryResponse, ApiError> {
+            let db = RecordDb::open(&db_path)?;
+
+            Ok(EventsSummaryResponse {
+                days: db.event_summary_days(camera.as_deref(), after)?,
+                labels: db.event_summary_labels(camera.as_deref(), after)?,
+            })
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(summary))
 }
 
 async fn events_handler(
@@ -1222,6 +1257,50 @@ mod tests {
             local_date: "2026-12-05".into(),
             local_hour: hour.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn events_summary_endpoint() {
+        let root = temp_root();
+        let db_path = root.join("frigate.db");
+        let db = RecordDb::open(&db_path).unwrap();
+        db.upsert_event(&EventRow {
+            id: "evt".into(),
+            camera: "cam".into(),
+            label: "person".into(),
+            sub_label: None,
+            start_time: 1000.0,
+            end_time: None,
+            false_positive: None,
+            zones: Vec::new(),
+            entered_zones: Vec::new(),
+            has_clip: false,
+            has_snapshot: false,
+            snapshot_path: None,
+            data: serde_json::json!({}),
+        })
+        .unwrap();
+
+        let mut state = test_state();
+        state.db_path = Some(db_path);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events/summary?camera=cam")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["labels"][0]["label"], "person");
+        assert_eq!(json["labels"][0]["count"], 1);
+        assert_eq!(json["days"][0]["count"], 1);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

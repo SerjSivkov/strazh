@@ -83,6 +83,20 @@ pub struct EventRow {
     pub data: serde_json::Value,
 }
 
+/// Per-day event counts for `/api/events/summary`.
+#[derive(Debug, Clone, Serialize)]
+pub struct EventSummaryDay {
+    pub day: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EventSummaryLabel {
+    pub label: String,
+    pub camera: String,
+    pub count: u32,
+}
+
 /// Filters for [`RecordDb::events`]. `None` means "any".
 #[derive(Debug, Clone, Default)]
 pub struct EventsQuery {
@@ -348,6 +362,68 @@ impl RecordDb {
         }
 
         Ok(labels)
+    }
+
+    /// Daily counts, optionally filtered by camera.
+    pub fn event_summary_days(
+        &self,
+        camera: Option<&str>,
+        after: Option<f64>,
+    ) -> Result<Vec<EventSummaryDay>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT strftime('%Y-%m-%d', start_time, 'unixepoch', 'localtime') AS day,
+                    COUNT(*)
+             FROM events
+             WHERE (?1 IS NULL OR camera = ?1)
+               AND (?2 IS NULL OR start_time >= ?2)
+             GROUP BY day
+             ORDER BY day DESC",
+        )?;
+
+        let rows = statement.query_map(params![camera, after], |row| {
+            Ok(EventSummaryDay {
+                day: row.get(0)?,
+                count: row.get(1)?,
+            })
+        })?;
+
+        let mut result = Vec::new();
+        for row in rows {
+            result.push(row?);
+        }
+
+        Ok(result)
+    }
+
+    /// Counts grouped by camera and label.
+    pub fn event_summary_labels(
+        &self,
+        camera: Option<&str>,
+        after: Option<f64>,
+    ) -> Result<Vec<EventSummaryLabel>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT label, camera, COUNT(*)
+             FROM events
+             WHERE (?1 IS NULL OR camera = ?1)
+               AND (?2 IS NULL OR start_time >= ?2)
+             GROUP BY label, camera
+             ORDER BY COUNT(*) DESC",
+        )?;
+
+        let rows = statement.query_map(params![camera, after], |row| {
+            Ok(EventSummaryLabel {
+                label: row.get(0)?,
+                camera: row.get(1)?,
+                count: row.get(2)?,
+            })
+        })?;
+
+        let mut result = Vec::new();
+        for row in rows {
+            result.push(row?);
+        }
+
+        Ok(result)
     }
 
     pub fn event(&self, id: &str) -> Result<Option<EventRow>, DbError> {

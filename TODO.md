@@ -195,7 +195,7 @@ Runbook — `docs/56-migration.md`.
 - [x] **M11.1** Отдельная частота детекции `detect.detect_fps` (`docs/61`).
 - [ ] **M11.2** Detector selection / multiple detectors.
 - [ ] **M11.3** Live view через go2rtc/HLS (M10.7).
-- [ ] **M11.4** Events summary API.
+- [x] **M11.4** Events summary API (`/api/events/summary`, days+labels).
 - [ ] **M11.5** Motion tuner / masks editor UI.
 - [ ] **M11.6** LPR / audio / custom classification / GenAI.
 - [ ] **M11.7** Т reviewing / timeline / semantic search.

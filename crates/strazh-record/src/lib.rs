@@ -10,7 +10,8 @@ pub mod segment;
 pub mod vod;
 
 pub use db::{
-    DaySummary, DbError, EventRow, EventsQuery, HourSummary, NewRecording, RecordDb, RecordingRow,
+    DaySummary, DbError, EventRow, EventSummaryDay, EventSummaryLabel, EventsQuery, HourSummary,
+    NewRecording, RecordDb, RecordingRow,
 };
 pub use extract::{snapshot_args, snapshot_from_recording, ExtractError};
 pub use manager::{MovedSegment, RecordError, RecordManager};
