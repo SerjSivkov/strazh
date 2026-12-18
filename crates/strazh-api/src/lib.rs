@@ -291,6 +291,12 @@ pub fn router(state: ApiState) -> Router {
         .route("/assets/favicon.svg", get(ui_favicon_handler))
         .route("/status", get(index_handler))
         .route("/api/cameras", get(cameras_handler))
+        .route(
+            "/api/cameras/:camera/motion",
+            get(camera_motion_handler)
+                .patch(camera_motion_update_handler)
+                .delete(camera_motion_reset_handler),
+        )
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
         .route("/api/config", get(config_handler))
@@ -459,6 +465,166 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
         .collect();
 
     Json(cameras)
+}
+
+/// Motion tuning values exposed to the UI: effective config plus whether the
+/// values come from a stored override (vs. the YAML config).
+#[derive(Debug, Serialize)]
+struct MotionConfigResponse {
+    enabled: bool,
+    threshold: u8,
+    contour_area: u32,
+    frame_height: u32,
+    frame_alpha: f32,
+    improve_contrast: bool,
+    lightning_threshold: f32,
+    mask: Vec<strazh_core::MaskEntry>,
+    overridden: bool,
+}
+
+fn motion_config_response(
+    base: &strazh_core::MotionConfig,
+    override_json: Option<&str>,
+) -> MotionConfigResponse {
+    let mut cfg = base.clone();
+    if let Some(json) = override_json {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
+            if let Some(v) = value.get("threshold").and_then(|v| v.as_u64()) {
+                cfg.threshold = v as u8;
+            }
+            if let Some(v) = value.get("contour_area").and_then(|v| v.as_u64()) {
+                cfg.contour_area = v as u32;
+            }
+            if let Some(v) = value.get("frame_height").and_then(|v| v.as_u64()) {
+                cfg.frame_height = v as u32;
+            }
+            if let Some(v) = value.get("frame_alpha").and_then(|v| v.as_f64()) {
+                cfg.frame_alpha = v as f32;
+            }
+            if let Some(v) = value.get("improve_contrast").and_then(|v| v.as_bool()) {
+                cfg.improve_contrast = v;
+            }
+            if let Some(v) = value.get("lightning_threshold").and_then(|v| v.as_f64()) {
+                cfg.lightning_threshold = v as f32;
+            }
+            if let Some(mask) = value.get("mask") {
+                if let Ok(entries) =
+                    serde_json::from_value::<Vec<strazh_core::MaskEntry>>(mask.clone())
+                {
+                    cfg.mask = entries;
+                }
+            }
+        }
+    }
+    MotionConfigResponse {
+        enabled: cfg.enabled,
+        threshold: cfg.threshold,
+        contour_area: cfg.contour_area,
+        frame_height: cfg.frame_height,
+        frame_alpha: cfg.frame_alpha,
+        improve_contrast: cfg.improve_contrast,
+        lightning_threshold: cfg.lightning_threshold,
+        mask: cfg.mask,
+        overridden: override_json.is_some(),
+    }
+}
+
+fn camera_motion_base(
+    state: &ApiState,
+    camera: &str,
+) -> Result<strazh_core::MotionConfig, ApiError> {
+    state
+        .config
+        .cameras
+        .get(camera)
+        .map(|camera| camera.motion.clone())
+        .ok_or_else(|| ApiError::not_found("camera not found"))
+}
+
+async fn camera_motion_handler(
+    State(state): State<ApiState>,
+    AxumPath(camera): AxumPath<String>,
+) -> Result<Json<MotionConfigResponse>, ApiError> {
+    let base = camera_motion_base(&state, &camera)?;
+    let override_json = state.db_path.as_ref().and_then(|path| {
+        RecordDb::open(path)
+            .ok()
+            .and_then(|db| db.get_motion_config(&camera).ok().flatten())
+    });
+    Ok(Json(motion_config_response(
+        &base,
+        override_json.as_deref(),
+    )))
+}
+
+#[derive(Debug, Deserialize)]
+struct MotionConfigPatch {
+    threshold: Option<u8>,
+    contour_area: Option<u32>,
+    frame_height: Option<u32>,
+    frame_alpha: Option<f32>,
+    improve_contrast: Option<bool>,
+    lightning_threshold: Option<f32>,
+    mask: Option<Vec<strazh_core::MaskEntry>>,
+}
+
+async fn camera_motion_update_handler(
+    State(state): State<ApiState>,
+    AxumPath(camera): AxumPath<String>,
+    Json(patch): Json<MotionConfigPatch>,
+) -> Result<Json<MotionConfigResponse>, ApiError> {
+    let base = camera_motion_base(&state, &camera)?;
+    let db_path = events_db(&state)?;
+    let override_json = tokio::task::spawn_blocking(move || -> Result<String, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let mut value = db
+            .get_motion_config(&camera)?
+            .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+            .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| ApiError::internal("invalid motion config override"))?;
+        macro_rules! insert_if_some {
+            ($field:ident) => {
+                if let Some(v) = patch.$field {
+                    object.insert(stringify!($field).into(), serde_json::json!(v));
+                }
+            };
+        }
+        insert_if_some!(threshold);
+        insert_if_some!(contour_area);
+        insert_if_some!(frame_height);
+        insert_if_some!(frame_alpha);
+        insert_if_some!(improve_contrast);
+        insert_if_some!(lightning_threshold);
+        if let Some(mask) = patch.mask {
+            object.insert("mask".into(), serde_json::json!(mask));
+        }
+        let json =
+            serde_json::to_string(&value).map_err(|error| ApiError::internal(error.to_string()))?;
+        db.set_motion_config(&camera, &json)?;
+        Ok(json)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(motion_config_response(&base, Some(&override_json))))
+}
+
+async fn camera_motion_reset_handler(
+    State(state): State<ApiState>,
+    AxumPath(camera): AxumPath<String>,
+) -> Result<Json<MotionConfigResponse>, ApiError> {
+    let base = camera_motion_base(&state, &camera)?;
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        db.clear_motion_config(&camera)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(Json(motion_config_response(&base, None)))
 }
 
 async fn latest_frame_handler(

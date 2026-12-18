@@ -190,6 +190,11 @@ impl RecordDb {
             );
             CREATE INDEX IF NOT EXISTS idx_event_embeddings_model
                 ON event_embeddings(model);
+            CREATE TABLE IF NOT EXISTS motion_config (
+                camera TEXT PRIMARY KEY,
+                config TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            );
             ",
         )?;
 
@@ -654,6 +659,40 @@ impl RecordDb {
                 })?
             ],
         )? > 0)
+    }
+
+    /// Stored motion-config override for a camera (JSON) or `None`.
+    pub fn get_motion_config(&self, camera: &str) -> Result<Option<String>, DbError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT config FROM motion_config WHERE camera = ?1")?;
+        let mut rows = statement.query_map(params![camera], |row| row.get::<_, String>(0))?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn set_motion_config(&self, camera: &str, config: &str) -> Result<(), DbError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs_f64())
+            .unwrap_or(0.0);
+        self.conn.execute(
+            "INSERT INTO motion_config (camera, config, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(camera) DO UPDATE SET config = excluded.config,
+                                             updated_at = excluded.updated_at",
+            params![camera, config, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_motion_config(&self, camera: &str) -> Result<(), DbError> {
+        self.conn.execute(
+            "DELETE FROM motion_config WHERE camera = ?1",
+            params![camera],
+        )?;
+        Ok(())
     }
 
     /// Store an embedding vector for an event (f32 little-endian blob).

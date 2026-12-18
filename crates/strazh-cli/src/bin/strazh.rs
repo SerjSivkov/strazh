@@ -1941,6 +1941,44 @@ fn run_audio(
     }
 }
 
+/// Apply a stored motion-config override (from the tuner UI) on top of YAML.
+fn motion_config_with_override(
+    base: &strazh_core::MotionConfig,
+    override_json: Option<&str>,
+) -> strazh_core::MotionConfig {
+    let mut cfg = base.clone();
+    let Some(json) = override_json else {
+        return cfg;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+        return cfg;
+    };
+    if let Some(v) = value.get("threshold").and_then(|v| v.as_u64()) {
+        cfg.threshold = v as u8;
+    }
+    if let Some(v) = value.get("contour_area").and_then(|v| v.as_u64()) {
+        cfg.contour_area = v as u32;
+    }
+    if let Some(v) = value.get("frame_height").and_then(|v| v.as_u64()) {
+        cfg.frame_height = v as u32;
+    }
+    if let Some(v) = value.get("frame_alpha").and_then(|v| v.as_f64()) {
+        cfg.frame_alpha = v as f32;
+    }
+    if let Some(v) = value.get("improve_contrast").and_then(|v| v.as_bool()) {
+        cfg.improve_contrast = v;
+    }
+    if let Some(v) = value.get("lightning_threshold").and_then(|v| v.as_f64()) {
+        cfg.lightning_threshold = v as f32;
+    }
+    if let Some(mask) = value.get("mask") {
+        if let Ok(entries) = serde_json::from_value::<Vec<strazh_core::MaskEntry>>(mask.clone()) {
+            cfg.mask = entries;
+        }
+    }
+    cfg
+}
+
 fn run_camera(
     camera: CameraConfig,
     config: Arc<NvrConfig>,
@@ -2102,13 +2140,23 @@ fn run_camera_once(
         "capture started"
     );
 
+    let motion_override = options.db_path.as_ref().and_then(|path| {
+        strazh_record::RecordDb::open(path)
+            .ok()
+            .and_then(|db| db.get_motion_config(&camera.name).ok().flatten())
+    });
+    let motion_cfg = motion_config_with_override(&camera.motion, motion_override.as_deref());
+    if motion_override.is_some() {
+        tracing::info!(camera = %camera.name, "motion config override applied");
+    }
+
     let mut motion_detector = MotionDetector::new(
         camera.detect.width,
         camera.detect.height,
-        camera.motion.clone(),
+        motion_cfg.clone(),
     );
     motion_detector.set_mask_from_config(
-        &camera.motion.mask,
+        &motion_cfg.mask,
         camera.detect.width,
         camera.detect.height,
     );
