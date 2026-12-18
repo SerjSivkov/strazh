@@ -13,11 +13,15 @@ pub mod image;
 #[cfg(feature = "ort-dynamic")]
 pub mod ocr;
 #[cfg(feature = "ort-dynamic")]
+pub mod pipeline;
+#[cfg(feature = "ort-dynamic")]
 pub mod plate_detector;
 
 pub use image::{letterbox_rgb, resize_rgb, PlateBox};
 #[cfg(feature = "ort-dynamic")]
 pub use ocr::{OcrError, OcrRecognizer};
+#[cfg(feature = "ort-dynamic")]
+pub use pipeline::{edit_distance, normalize_plate, LprError, LprRuntime, Recognition};
 #[cfg(feature = "ort-dynamic")]
 pub use plate_detector::{PlateDetector, PlateDetectorError};
 

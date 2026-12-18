@@ -7,6 +7,11 @@
 ## [Unreleased]
 
 ### Добавлено
+- LPR, этап 2 (ADR-0015): `strazh-lpr` — инференс YOLOv9 детектора номеров +
+  PaddleOCR recognition (ORT load-dynamic), `lpr:` параметры Frigate
+  (`min_area`, `detection_threshold`, `recognition_threshold`, `known_plates`,
+  `match_distance`), подключение к events при детекции машин → `recognized_license_plate`
+  и `sub_label` для известных номеров. Модели скачиваются в `/models/lpr` (не в git).
 - Аудиодетекция, этап 1 (ADR-0016): crate `strazh-audio`, FFmpeg PCM (16 кГц,
   s16le), RMS/dBFS и gating по громкости, `audio:` конфиг (глобальный и
   per-camera), events `sound` в Events/MQTT/WS/UI с полями rms/dbfs. Классы

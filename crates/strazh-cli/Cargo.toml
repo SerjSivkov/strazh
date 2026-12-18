@@ -15,7 +15,7 @@ path = "src/bin/strazh.rs"
 
 [features]
 default = []
-ort-dynamic = ["strazh-detect/ort-dynamic", "strazh-face/ort-dynamic"]
+ort-dynamic = ["strazh-detect/ort-dynamic", "strazh-face/ort-dynamic", "strazh-lpr/ort-dynamic"]
 openvino = ["strazh-detect/openvino"]
 
 [dependencies]
@@ -32,6 +32,7 @@ strazh-core = { path = "../strazh-core" }
 strazh-detect = { path = "../strazh-detect" }
 strazh-events = { path = "../strazh-events" }
 strazh-face = { path = "../strazh-face" }
+strazh-lpr = { path = "../strazh-lpr" }
 strazh-motion = { path = "../strazh-motion" }
 strazh-record = { path = "../strazh-record" }
 strazh-track = { path = "../strazh-track" }

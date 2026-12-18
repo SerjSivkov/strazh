@@ -734,6 +734,8 @@ fn main() -> Result<()> {
                     face: face_options,
                     #[cfg(feature = "ort-dynamic")]
                     face_runtime: None,
+                    #[cfg(feature = "ort-dynamic")]
+                    lpr_runtime: None,
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
                     stall_timeout: Duration::from_secs(stall_timeout.max(1)),
                     detector,
@@ -1004,6 +1006,8 @@ struct RunOptions {
     face: FaceOptions,
     #[cfg(feature = "ort-dynamic")]
     face_runtime: Option<Arc<FaceShared>>,
+    #[cfg(feature = "ort-dynamic")]
+    lpr_runtime: Option<Arc<Mutex<strazh_lpr::LprRuntime>>>,
     stats_interval: Duration,
     stall_timeout: Duration,
     detector: DetectorOptions,
@@ -1275,6 +1279,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                 .clone()
                 .unwrap_or_else(|| PathBuf::from("/media/frigate/strazh/strazh.db")),
         )?;
+        options.lpr_runtime = build_lpr_runtime(&config, &options)?;
     }
 
     #[cfg(not(feature = "ort-dynamic"))]
@@ -1691,6 +1696,33 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
 /// Run audio detection for one camera: PCM from FFmpeg → analyzer → events.
 /// Audio events are persisted to SQLite and published to MQTT/WS like video
 /// events, but have no snapshot/clip (label is the audio class, e.g. `bark`).
+#[cfg(feature = "ort-dynamic")]
+fn build_lpr_runtime(
+    config: &NvrConfig,
+    options: &RunOptions,
+) -> Result<Option<Arc<Mutex<strazh_lpr::LprRuntime>>>> {
+    if !config.lpr.enabled {
+        return Ok(None);
+    }
+    let lib = options
+        .face
+        .lib
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("/opt/onnxruntime/libonnxruntime.so"));
+    if !lib.exists() {
+        anyhow::bail!(
+            "LPR requires ONNX Runtime shared library at {}",
+            lib.display()
+        );
+    }
+    let environment = strazh_face::init_environment(&lib)
+        .map_err(|error| anyhow::anyhow!("LPR ONNX environment: {error}"))?;
+    let runtime = strazh_lpr::LprRuntime::new(&environment, &config.lpr)
+        .map_err(|error| anyhow::anyhow!("LPR models: {error}"))?;
+    tracing::info!("LPR runtime loaded");
+    Ok(Some(Arc::new(Mutex::new(runtime))))
+}
+
 fn run_audio(
     camera: strazh_core::CameraConfig,
     config: Arc<NvrConfig>,
@@ -2277,6 +2309,74 @@ fn run_camera_once(
                                     change.event.data.rect,
                                     &change.event.id,
                                 );
+                            }
+
+                            // LPR: run on the vehicle crop when a vehicle event
+                            // starts. The plate is stored in the event and,
+                            // for known plates, also becomes a sub_label.
+                            #[cfg(feature = "ort-dynamic")]
+                            if let Some(runtime) = &options.lpr_runtime {
+                                if matches!(
+                                    change.event.label.as_str(),
+                                    "car"
+                                        | "motorcycle"
+                                        | "bus"
+                                        | "truck"
+                                        | "school_bus"
+                                        | "garbage_truck"
+                                ) {
+                                    let margin =
+                                        (change.event.data.rect.w.max(change.event.data.rect.h)
+                                            as f32
+                                            * 0.05) as u32;
+                                    let region = change.event.data.rect.expand(
+                                        margin,
+                                        frame.width,
+                                        frame.height,
+                                    );
+                                    if let Ok((rgb, width, height)) =
+                                        crop_yuv_to_rgb(&frame, region)
+                                    {
+                                        let result =
+                                            runtime.lock().unwrap().recognize(&rgb, width, height);
+                                        match result {
+                                            Ok(Some(recognition)) => {
+                                                let label = runtime
+                                                    .lock()
+                                                    .unwrap()
+                                                    .known_label(&recognition.plate)
+                                                    .map(str::to_string);
+                                                tracing::info!(
+                                                    camera = %camera.name,
+                                                    event_id = %change.event.id,
+                                                    plate = %recognition.plate,
+                                                    confidence = recognition.confidence,
+                                                    "license plate recognized"
+                                                );
+                                                if let Some(db) = &event_db {
+                                                    if let Err(error) = db.set_license_plate(
+                                                        &change.event.id,
+                                                        &recognition.plate,
+                                                    ) {
+                                                        tracing::warn!(error = %error, "failed to persist plate");
+                                                    }
+                                                }
+                                                if let Some(label) = label {
+                                                    event_manager.set_sub_label(
+                                                        &change.event.id,
+                                                        Some(label),
+                                                    );
+                                                }
+                                            }
+                                            Ok(None) => {}
+                                            Err(error) => tracing::warn!(
+                                                camera = %camera.name,
+                                                error = %error,
+                                                "LPR failed"
+                                            ),
+                                        }
+                                    }
+                                }
                             }
                         }
                         EventChangeKind::Ended => {

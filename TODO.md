@@ -197,10 +197,11 @@ Runbook — `docs/56-migration.md`.
 - [x] **M11.3** Live view через go2rtc/HLS (`--live-url`, UI-вкладка).
 - [x] **M11.4** Events summary API (`/api/events/summary`, days+labels).
 - [~] **M11.5** Motion tuner / masks editor UI (read-only параметры в UI).
-- [~] **M11.6** Custom classification attributes (API/UI); LPR — этап 1 готово
+- [~] **M11.6** Custom classification attributes (API/UI); LPR — этапы 1–2 готово
   (ADR-0015: конфиг `lpr:`, колонка `recognized_license_plate`, поле в
-  Events/MQTT/UI, `PATCH /api/events/{id}/plate`, фильтр `?plate=`); инференс
-  (детектор+OCR) — позже, когда появятся модели. Аудиодетекция — этап 1 готово
+  Events/MQTT/UI, `PATCH /api/events/{id}/plate`, фильтр `?plate=`; инференс
+  `strazh-lpr` — YOLOv9 + PaddleOCR, known_plates → sub_label). Дальше:
+  кластеризация по кадрам, `format:` regex и GenAI. Аудиодетекция — этап 1 готово
   (ADR-0016: `strazh-audio`, FFmpeg PCM, RMS/dBFS, `audio:` конфиг, события
   `sound` в Events/MQTT/UI); классификация классов (bark/speech) — этап 2,
   требует ONNX-совместимой модели. GenAI — позже.

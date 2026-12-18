@@ -49,12 +49,18 @@ Frigate 0.19 умеет LPR (license plate recognition): отдельным де
 
 5. `RecordDb::set_license_plate` / `clear_license_plate` — точечные UPDATE.
 
-### Этап 2 (после появления моделей): инференс
+### Этап 2 (реализовано): инференс
 
-- Детектор номеров (ONNX) на кадре события → box номера;
-- OCR по символам → строка, фильтр `min_score` / `min_length`;
-- маппинг `known` → `sub_label` события;
-- вызвать `set_license_plate` в момент закрытия события.
+- Модели Frigate 0.19 (YOLOv9 детектор + PaddleOCR recognition) скачаны
+  один раз с GitHub в `/models/lpr` на сервере (не в git).
+- `strazh-lpr`: YOLOv9 (256×256 letterbox) → box номера; crop подаётся в
+  PaddleOCR recognition (48×320) → CTC best-path decode → строка.
+- Фильтры `min_length` / `recognition_threshold`, нормализация регистра.
+- Маппинг `known_plates` (с `match_distance`) / legacy `known` → `sub_label`.
+- Результат пишется через `set_license_plate` и уходит в MQTT/WS.
+
+Упрощение: text-detection модель не используется (номер — одна строка),
+кластеризация по нескольким кадрам и `format:` regex — в планах следующих шагов.
 
 ## Последствия
 

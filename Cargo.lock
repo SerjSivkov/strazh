@@ -2097,6 +2097,7 @@ dependencies = [
  "strazh-detect",
  "strazh-events",
  "strazh-face",
+ "strazh-lpr",
  "strazh-motion",
  "strazh-record",
  "strazh-track",

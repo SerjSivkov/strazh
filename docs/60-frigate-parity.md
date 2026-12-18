@@ -54,7 +54,7 @@
 | Review status / timeline | да | `/api/timeline` + UI (2026-12-18) |
 | Semantic search | нет | — |
 | Object classification (custom) | да | `PATCH /api/events/{id}/attributes` |
-| LPR | часть | этап 1: `recognized_license_plate`, `PATCH /api/events/{id}/plate`, фильтр `?plate=` (ADR-0015); инференс-детектор+OCR — после появления моделей |
+| LPR | да | этап 1+2: `recognized_license_plate`, `PATCH /api/events/{id}/plate`, инференс `strazh-lpr` (YOLOv9 + PaddleOCR), `known_plates` → sub_label (ADR-0015, docs/63); кластеризация по кадрам — позже |
 | Audio detection / transcription | часть | этап 1: `strazh-audio`, PCM/RMS/dBFS, события `sound` (ADR-0016); классы (bark/speech) и транскрипция — после модели |
 
 ## Лица и энричменты

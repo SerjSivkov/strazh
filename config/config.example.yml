@@ -22,15 +22,24 @@ telegram:
   # Topic prefix: strazh by default; use "frigate" for Frigate-compatible consumers.
   topic_prefix: strazh
 
-# Распознавание номеров (LPR, M11.6). Модели пока не нужны: номер можно
-# выставить вручную через PATCH /api/events/{id}/plate. Инференс — этап 2.
+# Распознавание номеров (LPR, M11.6). Модели скачиваются один раз с GitHub
+# (как у Frigate) и кладутся в /models/lpr на сервере. Номер можно также
+# выставить вручную через PATCH /api/events/{id}/plate.
 lpr:
   enabled: false
-  # model: /models/license_plate_detector.onnx
-  # labels: /models/plate_chars.txt
-  min_score: 0.7
+  # detector_model: /models/lpr/yolov9-256-license-plates.onnx
+  # ocr_detection_model: /models/lpr/detection_v5-small.onnx
+  # ocr_recognition_model: /models/lpr/recognition_v4.onnx
+  # ocr_labels: /models/lpr/ppocr_keys_v1.txt
+  detection_threshold: 0.7
+  min_area: 1000
+  recognition_threshold: 0.9
   min_length: 5
-  # known:
+  # format: "^[A-Z]{2}[0-9]{2} [A-Z]{3}$"
+  # match_distance: 0
+  # known_plates:
+  #   "Семья": ["A123BC777", "B456CD888"]
+  # known:                     # legacy: номер → sub_label
   #   "A123BC777": "Семья"
 
 # Аудиодетекция (M11.6). Без модели выдаёт события `sound` по порогу громкости.
