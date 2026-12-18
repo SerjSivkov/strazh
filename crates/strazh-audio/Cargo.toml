@@ -1,0 +1,11 @@
+[package]
+name = "strazh-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+strazh-core = { path = "../strazh-core" }
+thiserror = { workspace = true }
+tracing = { workspace = true }

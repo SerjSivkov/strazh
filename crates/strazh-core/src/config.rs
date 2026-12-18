@@ -347,6 +347,51 @@ pub struct ObjectsConfig {
     pub filters: BTreeMap<String, serde_yaml::Value>,
 }
 
+/// Audio detection settings (M11.6).
+///
+/// Mirrors the useful subset of Frigate's `audio:` config. Detection runs on
+/// PCM chunks captured from an FFmpeg input with the `audio` role.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioConfig {
+    pub enabled: bool,
+    /// Seconds without a detected label before an audio event ends.
+    pub max_not_heard: u32,
+    /// Minimum RMS amplitude required to run classification.
+    pub min_volume: f32,
+    /// Labels to report (e.g. bark, fire_alarm, speech, yell).
+    pub listen: Vec<String>,
+    /// Per-label score thresholds (merged with defaults).
+    pub filters: BTreeMap<String, f32>,
+    /// Optional model for classification. Without a model only RMS/dBFS
+    /// activity events (`sound`) are produced.
+    pub model: Option<String>,
+    /// Optional labels file for the model.
+    pub labels: Option<String>,
+    /// Number of FFmpeg decoder threads.
+    pub num_threads: u32,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_not_heard: 30,
+            min_volume: 500.0,
+            listen: vec![
+                "bark".into(),
+                "fire_alarm".into(),
+                "speech".into(),
+                "yell".into(),
+            ],
+            filters: BTreeMap::new(),
+            model: None,
+            labels: None,
+            num_threads: 2,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
@@ -514,6 +559,8 @@ pub struct CameraConfig {
     pub zones: BTreeMap<String, serde_yaml::Value>,
     pub birdseye: BirdseyeConfig,
     pub face_recognition: FaceRecognitionConfig,
+    /// Per-camera audio override; `None` means use the global `audio:` config.
+    pub audio: Option<AudioConfig>,
 }
 
 impl CameraConfig {
@@ -605,6 +652,7 @@ pub struct NvrConfig {
     pub birdseye: BirdseyeConfig,
     pub face_recognition: FaceRecognitionConfig,
     pub lpr: LprConfig,
+    pub audio: AudioConfig,
     pub live: LiveConfig,
     pub go2rtc: serde_yaml::Value,
     pub cameras: BTreeMap<String, CameraConfig>,
@@ -861,5 +909,32 @@ cameras:
 "#;
         let err = NvrConfig::from_yaml_str(yaml).unwrap_err();
         assert!(matches!(err, ConfigError::Invalid(_)));
+    }
+
+    #[test]
+    fn audio_config_defaults_and_overrides() {
+        let yaml = r#"
+audio:
+  enabled: true
+  min_volume: 200
+  listen: [bark, speech]
+  filters:
+    bark: 0.9
+cameras:
+  cam:
+    input: rtsp://example.invalid/cam
+    audio:
+      enabled: false
+"#;
+        let config = NvrConfig::from_yaml_str(yaml).unwrap();
+        assert!(config.audio.enabled);
+        assert_eq!(config.audio.min_volume, 200.0);
+        assert_eq!(config.audio.listen, vec!["bark", "speech"]);
+        assert_eq!(config.audio.filters.get("bark"), Some(&0.9));
+        assert_eq!(config.audio.max_not_heard, 30);
+        let cam = config.camera("cam").unwrap();
+        let audio = cam.audio.as_ref().unwrap();
+        assert!(!audio.enabled);
+        assert_eq!(audio.min_volume, 500.0);
     }
 }

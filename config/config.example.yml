@@ -33,6 +33,18 @@ lpr:
   # known:
   #   "A123BC777": "Семья"
 
+# Аудиодетекция (M11.6). Без модели выдаёт события `sound` по порогу громкости.
+# input с ролью `audio` нужен, чтобы FFmpeg качал PCM с камеры.
+audio:
+  enabled: false
+  min_volume: 500
+  max_not_heard: 30
+  listen: [bark, fire_alarm, speech, yell, sound]
+  # filters:
+  #   bark: 0.9
+  # model: /models/cpu_audio_model.onnx  # опционально
+  # labels: /models/audio-labelmap.txt
+
 birdseye:
   enabled: false # в Frigate default true; для экономии CPU выключаем
 

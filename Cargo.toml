@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/strazh-core",
     "crates/strazh-capture",
+    "crates/strazh-audio",
     "crates/strazh-motion",
     "crates/strazh-detect",
     "crates/strazh-track",

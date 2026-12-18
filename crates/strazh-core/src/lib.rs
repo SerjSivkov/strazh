@@ -8,7 +8,8 @@ pub mod config;
 pub mod frame;
 
 pub use config::{
-    ArgList, CameraConfig, CameraRole, ConfigError, DetectConfig, FfmpegConfig, FfmpegInput,
-    MaskEntry, MotionConfig, MqttConfig, NvrConfig, ObjectsConfig, RecordConfig, RecordMode,
+    ArgList, AudioConfig, CameraConfig, CameraRole, ConfigError, DetectConfig, FfmpegConfig,
+    FfmpegInput, MaskEntry, MotionConfig, MqttConfig, NvrConfig, ObjectsConfig, RecordConfig,
+    RecordMode,
 };
 pub use frame::{Frame, FrameBuffer, FrameError, FramePool, PixelFormat, PoolStats, Rect};
