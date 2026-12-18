@@ -454,6 +454,9 @@ async function renderCamera(name) {
           <dt>Детекции</dt><dd>${counters.detections || 0}</dd>
           <dt>События</dt><dd>${counters.events || 0}</dd>
           <dt>Зоны</dt><dd>${escapeHtml((camera.zones || []).join(', ') || '—')}</dd>
+          <dt>Motion threshold</dt><dd>${escapeHtml(camera.motion_threshold)}</dd>
+          <dt>Motion height</dt><dd>${escapeHtml(camera.motion_frame_height)} px</dd>
+          <dt>Маски</dt><dd>${escapeHtml(camera.motion_mask_count)}</dd>
         </dl>
         <div class="row" style="margin-top:1rem">
           <a class="button" href="#/events">Все события</a>

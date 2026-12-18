@@ -385,6 +385,9 @@ struct CameraInfo {
     fps: u32,
     zones: Vec<String>,
     record_enabled: bool,
+    motion_threshold: u8,
+    motion_frame_height: u32,
+    motion_mask_count: usize,
     /// go2rtc HLS URL for live view (when configured).
     live_url: Option<String>,
 }
@@ -404,6 +407,9 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
             fps: camera.detect.fps,
             zones: camera.zones.keys().cloned().collect(),
             record_enabled: camera.record_enabled(&state.config.record),
+            motion_threshold: camera.motion.threshold,
+            motion_frame_height: camera.motion.frame_height,
+            motion_mask_count: camera.motion.mask.len(),
             live_url: state.live_url.as_ref().map(|base| {
                 format!(
                     "{}/api/stream.m3u8?src={}",

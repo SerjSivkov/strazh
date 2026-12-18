@@ -196,7 +196,7 @@ Runbook — `docs/56-migration.md`.
 - [ ] **M11.2** Detector selection / multiple detectors.
 - [x] **M11.3** Live view через go2rtc/HLS (`--live-url`, UI-вкладка).
 - [x] **M11.4** Events summary API (`/api/events/summary`, days+labels).
-- [ ] **M11.5** Motion tuner / masks editor UI.
+- [~] **M11.5** Motion tuner / masks editor UI (read-only параметры в UI).
 - [ ] **M11.6** LPR / audio / custom classification / GenAI.
 - [ ] **M11.7** Т reviewing / timeline / semantic search.
 

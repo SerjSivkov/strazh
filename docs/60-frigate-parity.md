@@ -112,7 +112,7 @@
 | Recordings calendar + player | да | `#/recordings`, HLS |
 | Camera detail page | да | `#/camera/<name>` |
 | System metrics page | да | `#/system` |
-| Motion tuner / masks editor | нет | только YAML |
+| Motion tuner / masks editor | часть | текущие параметры видны на странице камеры; правка только в YAML |
 | Region grid settings | нет | только YAML |
 | Config editor UI | нет | `/api/config` (YAML) |
 | Settings (auth/users/roles/profiles) | нет | — |
