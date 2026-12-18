@@ -168,6 +168,9 @@ impl Default for StationaryConfig {
 #[serde(default)]
 pub struct DetectConfig {
     pub enabled: bool,
+    /// Name of the detector in `NvrConfig.detectors`; `None` uses the global
+    /// `--detector` backend.
+    pub detector: Option<String>,
     #[serde(default = "default_fps")]
     pub fps: u32,
     /// Inference rate. `0` or equal to `fps` means every frame; lower values
@@ -186,6 +189,7 @@ impl Default for DetectConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            detector: None,
             fps: default_fps(),
             detect_fps: 0,
             width: default_detect_width(),
@@ -522,6 +526,25 @@ impl CameraConfig {
             global
         };
         record.has_recordings()
+    }
+}
+
+/// One typed detector definition from the `detectors:` map.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DetectorDef {
+    pub kind: String,
+    pub model: Option<String>,
+    pub model_bin: Option<String>,
+    pub device: Option<String>,
+    pub input: Option<String>,
+}
+
+impl NvrConfig {
+    /// Typed view of a detector definition. Unknown keys are ignored.
+    pub fn detector(&self, name: &str) -> Option<DetectorDef> {
+        let value = self.detectors.get(name)?;
+        serde_yaml::from_value(value.clone()).ok()
     }
 }
 

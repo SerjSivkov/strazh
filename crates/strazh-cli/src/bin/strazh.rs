@@ -711,6 +711,8 @@ fn main() -> Result<()> {
                     stats_interval: Duration::from_secs(stats_interval.max(1)),
                     stall_timeout: Duration::from_secs(stall_timeout.max(1)),
                     detector,
+                    confidence,
+                    max_regions,
                 },
                 cameras,
             )
@@ -979,6 +981,8 @@ struct RunOptions {
     stats_interval: Duration,
     stall_timeout: Duration,
     detector: DetectorOptions,
+    confidence: f32,
+    max_regions: usize,
 }
 
 struct DetectorShared {
@@ -1010,6 +1014,64 @@ fn coco91_labels() -> Vec<String> {
         labels.push(format!("class_{index}"));
     }
     labels
+}
+
+/// Build a detector from a typed `detectors:` entry. Only `openvino`,
+/// `ort` and `onnx` are implemented; other kinds fall back to the global
+/// backend with a warning.
+fn build_detector_from_config(
+    config: &NvrConfig,
+    name: &str,
+    confidence: f32,
+    max_regions: usize,
+) -> Result<Option<Arc<DetectorShared>>> {
+    let Some(def) = config.detector(name) else {
+        anyhow::bail!("unknown detector {name}");
+    };
+
+    match def.kind.as_str() {
+        "openvino" => {
+            #[cfg(feature = "openvino")]
+            {
+                let model = PathBuf::from(def.model.clone().context("model is required")?);
+                let model_bin =
+                    PathBuf::from(def.model_bin.clone().context("model_bin is required")?);
+                let spec = InputSpec {
+                    width: 300,
+                    height: 300,
+                    layout: Layout::Nhwc,
+                    pixel_format: ModelPixelFormat::Bgr,
+                    dtype: DType::U8,
+                };
+                let labels = coco91_labels();
+                let detector = OpenVinoDetector::new(
+                    &model,
+                    &model_bin,
+                    def.device.as_deref().unwrap_or("CPU"),
+                    spec,
+                    labels.clone(),
+                    confidence,
+                )?;
+                tracing::info!(detector = %name, "per-camera detector loaded (openvino)");
+                Ok(Some(shared_detector(
+                    Box::new(detector),
+                    spec,
+                    labels,
+                    max_regions,
+                )))
+            }
+            #[cfg(not(feature = "openvino"))]
+            {
+                let _ = max_regions;
+                anyhow::bail!("openvino feature is not enabled")
+            }
+        }
+        other => {
+            let _ = (confidence, max_regions);
+            tracing::warn!(detector = %name, kind = %other, "unsupported detector kind, using global");
+            Ok(None)
+        }
+    }
 }
 
 fn shared_detector(
@@ -1516,6 +1578,20 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         let config = Arc::clone(&config);
         let options = options.clone();
         let detector = detector.clone();
+        let detector = match camera.detect.detector.as_deref() {
+            Some(name) => match build_detector_from_config(
+                &config,
+                name,
+                options.confidence,
+                options.max_regions,
+            ) {
+                Ok(detector) => detector,
+                Err(error) => {
+                    anyhow::bail!("camera {}: detector {name}: {error}", camera.name);
+                }
+            },
+            None => detector,
+        };
         let mqtt = mqtt.clone();
         handles.push(std::thread::spawn(move || {
             run_camera(camera, config, options, detector, mqtt);

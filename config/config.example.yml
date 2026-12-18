@@ -19,6 +19,11 @@ birdseye:
 detectors:
   cpu0:
     type: cpu
+  # openvino0:
+  #   type: openvino
+  #   model: /models/ssdlite_mobilenet_v2.xml
+  #   model_bin: /models/ssdlite_mobilenet_v2.bin
+  #   device: CPU
 
 objects:
   track:
@@ -46,6 +51,7 @@ cameras:
     input: "https://example.com/hls/camera-1/index.m3u8"
     detect:
       enabled: true
+      # detector: openvino0   # имя из detectors:; иначе глобальный --detector
       fps: 5
       # Inference rate; 0 = every frame.
       detect_fps: 2

@@ -193,7 +193,7 @@ Runbook — `docs/56-migration.md`.
 ## M11. Догоняем Frigate (по docs/60-frigate-parity.md)
 
 - [x] **M11.1** Отдельная частота детекции `detect.detect_fps` (`docs/61`).
-- [ ] **M11.2** Detector selection / multiple detectors.
+- [x] **M11.2** Per-camera detector selection (`camera.detect.detector`, `docs/62`).
 - [x] **M11.3** Live view через go2rtc/HLS (`--live-url`, UI-вкладка).
 - [x] **M11.4** Events summary API (`/api/events/summary`, days+labels).
 - [~] **M11.5** Motion tuner / masks editor UI (read-only параметры в UI).
