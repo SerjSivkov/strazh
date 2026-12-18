@@ -22,6 +22,14 @@ telegram:
   # Topic prefix: strazh by default; use "frigate" for Frigate-compatible consumers.
   topic_prefix: strazh
 
+# GenAI-обогащение событий (M11.6). Необязательный HTTP-сайдкар.
+# POST {camera,label,event_id,snapshot_url,start_time} → JSON, пишется в data.genai.
+genai:
+  enabled: false
+  # url: http://127.0.0.1:8095/describe
+  # labels: [person, car]   # пусто = все
+  timeout_secs: 10
+
 # Распознавание номеров (LPR, M11.6). Модели скачиваются один раз с GitHub
 # (как у Frigate) и кладутся в /models/lpr на сервере. Номер можно также
 # выставить вручную через PATCH /api/events/{id}/plate.

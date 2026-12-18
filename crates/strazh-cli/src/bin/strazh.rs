@@ -2411,6 +2411,25 @@ fn run_camera_once(
                                 );
                             }
 
+                            // GenAI enrichment: optional sidecar adds a text
+                            // description to the event data (never blocks on error).
+                            if config.genai.enabled {
+                                if let Some(description) =
+                                    strazh_events::enrich_event(&config.genai, &change.event)
+                                {
+                                    if let Some(db) = &event_db {
+                                        let mut attributes = serde_json::Map::new();
+                                        attributes.insert("genai".into(), description);
+                                        if let Err(error) = db.set_event_attributes(
+                                            &change.event.id,
+                                            &serde_json::Value::Object(attributes),
+                                        ) {
+                                            tracing::warn!(error = %error, "failed to persist genai enrichment");
+                                        }
+                                    }
+                                }
+                            }
+
                             // LPR: accumulate recognition across frames of the
                             // vehicle event; the best plate is persisted/published.
                             #[cfg(feature = "ort-dynamic")]

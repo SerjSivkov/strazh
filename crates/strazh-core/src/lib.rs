@@ -9,7 +9,7 @@ pub mod frame;
 
 pub use config::{
     ArgList, AudioConfig, CameraConfig, CameraRole, ConfigError, DetectConfig, FfmpegConfig,
-    FfmpegInput, LprConfig, MaskEntry, MotionConfig, MqttConfig, NvrConfig, ObjectsConfig,
-    RecordConfig, RecordMode,
+    FfmpegInput, GenAiConfig, LprConfig, MaskEntry, MotionConfig, MqttConfig, NvrConfig,
+    ObjectsConfig, RecordConfig, RecordMode,
 };
 pub use frame::{Frame, FrameBuffer, FrameError, FramePool, PixelFormat, PoolStats, Rect};

@@ -559,6 +559,30 @@ pub struct TelegramConfig {
     pub public_url: Option<String>,
 }
 
+/// GenAI enrichment settings (M11.6). Optional HTTP sidecar that produces a
+/// text description for an event; stored in `events.data.genai`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GenAiConfig {
+    pub enabled: bool,
+    /// POST JSON {camera, label, event_id, snapshot_url} → {description, ...}.
+    pub url: String,
+    /// Only enrich these labels; empty means all.
+    pub labels: Vec<String>,
+    pub timeout_secs: u64,
+}
+
+impl Default for GenAiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            url: String::new(),
+            labels: Vec::new(),
+            timeout_secs: 10,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AuthConfig {
@@ -697,6 +721,7 @@ pub struct NvrConfig {
     pub face_recognition: FaceRecognitionConfig,
     pub lpr: LprConfig,
     pub audio: AudioConfig,
+    pub genai: GenAiConfig,
     pub live: LiveConfig,
     pub go2rtc: serde_yaml::Value,
     pub cameras: BTreeMap<String, CameraConfig>,
