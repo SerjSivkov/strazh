@@ -442,6 +442,10 @@ enum Command {
         /// Serve the HTTP API while running (e.g. `127.0.0.1:5000`).
         #[arg(long)]
         api_addr: Option<String>,
+
+        /// go2rtc base URL for live HLS (e.g. https://nvr.cloud-basis.ru:1984).
+        #[arg(long)]
+        live_url: Option<String>,
     },
 
     /// Serve only the HTTP API (version, config, stats).
@@ -477,6 +481,10 @@ enum Command {
         /// FFmpeg binary for frame extraction.
         #[arg(long, default_value = "ffmpeg")]
         ffmpeg: String,
+
+        /// go2rtc base URL for live HLS.
+        #[arg(long)]
+        live_url: Option<String>,
     },
 
     /// Export a time range from indexed recordings into one MP4.
@@ -601,6 +609,7 @@ fn main() -> Result<()> {
             confidence,
             max_regions,
             api_addr,
+            live_url,
         } => {
             let face_options = FaceOptions {
                 faces_dir: faces_dir.map(PathBuf::from),
@@ -667,6 +676,7 @@ fn main() -> Result<()> {
                     debug_max,
                     vod_dir: vod_dir.map(PathBuf::from),
                     api_addr,
+                    live_url,
                     stats: Arc::new(Stats::new()),
                     events: EventBus::default(),
                     face: face_options,
@@ -688,6 +698,7 @@ fn main() -> Result<()> {
             vod_dir,
             faces_dir,
             ffmpeg,
+            live_url,
         } => serve_api(
             &config,
             &addr,
@@ -697,6 +708,7 @@ fn main() -> Result<()> {
             vod_dir,
             faces_dir,
             ffmpeg,
+            live_url,
         ),
         Command::Clip {
             db,
@@ -809,6 +821,7 @@ fn serve_api(
     vod_dir: Option<String>,
     faces_dir: Option<String>,
     ffmpeg: String,
+    live_url: Option<String>,
 ) -> Result<()> {
     let yaml = std::fs::read_to_string(config_path)
         .with_context(|| format!("failed to read config {config_path}"))?;
@@ -820,6 +833,7 @@ fn serve_api(
     state.snapshot_dir = snapshot_dir.map(PathBuf::from);
     state.vod_dir = vod_dir.map(PathBuf::from);
     state.face_db_path = faces_dir.map(|dir| PathBuf::from(dir).join("faces.db"));
+    state.live_url = live_url;
     state.ffmpeg = PathBuf::from(ffmpeg);
 
     let addr: SocketAddr = addr
@@ -930,6 +944,7 @@ struct RunOptions {
     debug_max: u64,
     vod_dir: Option<PathBuf>,
     api_addr: Option<String>,
+    live_url: Option<String>,
     stats: Arc<Stats>,
     events: EventBus,
     face: FaceOptions,
@@ -1161,6 +1176,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
             .faces_dir
             .as_ref()
             .map(|dir| dir.join("faces.db"));
+        state.live_url = options.live_url.clone();
         state.ffmpeg = PathBuf::from(&options.ffmpeg);
 
         let addr: SocketAddr = addr

@@ -414,7 +414,12 @@ async function renderCamera(name) {
     </section>
     <section class="camera-layout">
       <div>
+        <div class="live-tabs">
+          <button data-live="preview" class="active">Preview 1 fps</button>
+          ${camera.live_url ? '<button data-live="live">Live (go2rtc)</button>' : ''}
+        </div>
         <img class="camera-preview" data-camera-preview="${escapeHtml(camera.name)}" alt="">
+        <video class="camera-live" controls playsinline style="display:none"></video>
       </div>
       <aside class="panel">
         <dl class="details">
@@ -443,6 +448,43 @@ async function renderCamera(name) {
 
   updateCameraPreview();
   refreshTimer = setInterval(updateCameraPreview, 2000);
+
+  for (const button of app.querySelectorAll('[data-live]')) {
+    button.addEventListener('click', () => {
+      for (const other of app.querySelectorAll('[data-live]')) other.classList.toggle('active', other === button);
+      const image = app.querySelector('img[data-camera-preview]');
+      const video = app.querySelector('video.camera-live');
+      if (button.dataset.live === 'live' && camera.live_url) {
+        image.style.display = 'none';
+        video.style.display = 'block';
+        if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+        if (window.Hls && Hls.isSupported()) {
+          if (hlsPlayer) hlsPlayer.destroy();
+          hlsPlayer = new Hls({ lowLatencyMode: true });
+          hlsPlayer.loadSource(camera.live_url);
+          hlsPlayer.attachMedia(video);
+          hlsPlayer.on(Hls.Events.ERROR, (_e, data) => {
+            if (data.fatal) {
+              statusPill.textContent = 'live error';
+              if (hlsPlayer) hlsPlayer.stopLoad();
+            }
+          });
+        } else {
+          video.src = camera.live_url;
+        }
+        video.play().catch(() => {});
+      } else {
+        if (hlsPlayer) { hlsPlayer.destroy(); hlsPlayer = null; }
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        video.style.display = 'none';
+        image.style.display = 'block';
+        updateCameraPreview();
+        refreshTimer = setInterval(updateCameraPreview, 2000);
+      }
+    });
+  }
 }
 
 function updateCameraPreview() {

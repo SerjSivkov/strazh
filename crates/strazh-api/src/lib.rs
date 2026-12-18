@@ -254,6 +254,8 @@ pub struct ApiState {
     pub vod_dir: Option<PathBuf>,
     /// SQLite database with face embeddings.
     pub face_db_path: Option<PathBuf>,
+    /// Base URL of go2rtc HLS (e.g. https://nvr.cloud-basis.ru:1984).
+    pub live_url: Option<String>,
     /// FFmpeg binary for frame extraction and remuxing.
     pub ffmpeg: PathBuf,
 }
@@ -270,6 +272,7 @@ impl ApiState {
             snapshot_dir: None,
             vod_dir: None,
             face_db_path: None,
+            live_url: None,
             ffmpeg: PathBuf::from("ffmpeg"),
         }
     }
@@ -382,6 +385,8 @@ struct CameraInfo {
     fps: u32,
     zones: Vec<String>,
     record_enabled: bool,
+    /// go2rtc HLS URL for live view (when configured).
+    live_url: Option<String>,
 }
 
 async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>> {
@@ -399,6 +404,13 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
             fps: camera.detect.fps,
             zones: camera.zones.keys().cloned().collect(),
             record_enabled: camera.record_enabled(&state.config.record),
+            live_url: state.live_url.as_ref().map(|base| {
+                format!(
+                    "{}/api/stream.m3u8?src={}",
+                    base.trim_end_matches('/'),
+                    camera.name
+                )
+            }),
         })
         .collect();
 

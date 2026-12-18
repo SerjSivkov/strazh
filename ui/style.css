@@ -180,3 +180,7 @@ button:hover { border-color: var(--accent); }
 
 button.danger { color: var(--err); border-color: var(--err); }
 button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .12); }
+
+.camera-live { width: 100%; aspect-ratio: 16/9; border-radius: 10px; border: 1px solid var(--border); background: #000; }
+.live-tabs { display: flex; gap: .4rem; margin-bottom: .5rem; }
+.live-tabs button.active { border-color: var(--accent); color: var(--text); }
