@@ -41,3 +41,12 @@ pub use tensor::{
     crop_yuv_to_rgb, prepare_tensor, DType, InputSpec, Layout, ModelPixelFormat, Tensor,
     TensorData, TensorError,
 };
+
+/// L2 distance between two embeddings, used by person identity matching.
+pub fn person_distance(a: &[f32], b: &[f32]) -> f32 {
+    a.iter()
+        .zip(b)
+        .map(|(left, right)| (left - right) * (left - right))
+        .sum::<f32>()
+        .sqrt()
+}

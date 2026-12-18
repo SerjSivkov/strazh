@@ -1,0 +1,378 @@
+//! Person identity tied to events: unknown persons, embedding matching and
+//! manual correction. See architecture/adr-0012-person-identity.md.
+
+use rusqlite::{params, Connection};
+use thiserror::Error;
+
+/// A known (confirmed) or unknown (auto-created) person.
+#[derive(Debug, Clone)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+    pub known: bool,
+    pub created_at: f64,
+    pub event_count: usize,
+    pub embedding_count: usize,
+}
+
+#[derive(Debug, Error)]
+pub enum PersonError {
+    #[error("sqlite error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("invalid embedding")]
+    InvalidEmbedding,
+}
+
+pub struct PersonStore {
+    conn: Connection,
+}
+
+impl PersonStore {
+    pub fn new(conn: &Connection) -> Result<Self, PersonError> {
+        conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS persons (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                known INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS person_embeddings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                person_id TEXT NOT NULL REFERENCES persons(id),
+                embedding BLOB NOT NULL,
+                event_id TEXT,
+                created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_person_embeddings_person
+                ON person_embeddings(person_id);
+            CREATE TABLE IF NOT EXISTS event_persons (
+                event_id TEXT NOT NULL,
+                person_id TEXT NOT NULL,
+                PRIMARY KEY (event_id, person_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_event_persons_person
+                ON event_persons(person_id);
+            ",
+        )?;
+
+        Ok(Self {
+            conn: Connection::open_in_memory()?,
+        })
+    }
+
+    /// Attach identity tables to an existing connection by opening the same
+    /// database file. Used by the API (the main `RecordDb` owns the WAL).
+    pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, PersonError> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(
+            "
+            PRAGMA journal_mode=WAL;
+            PRAGMA synchronous=NORMAL;
+
+            CREATE TABLE IF NOT EXISTS persons (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                known INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS person_embeddings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                person_id TEXT NOT NULL REFERENCES persons(id),
+                embedding BLOB NOT NULL,
+                event_id TEXT,
+                created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_person_embeddings_person
+                ON person_embeddings(person_id);
+            CREATE TABLE IF NOT EXISTS event_persons (
+                event_id TEXT NOT NULL,
+                person_id TEXT NOT NULL,
+                PRIMARY KEY (event_id, person_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_event_persons_person
+                ON event_persons(person_id);
+            ",
+        )?;
+
+        Ok(Self { conn })
+    }
+
+    fn new_id() -> String {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        format!("p_{:016x}", nanos)
+    }
+
+    fn now() -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs_f64())
+            .unwrap_or(0.0)
+    }
+
+    pub fn persons(&self) -> Result<Vec<Person>, PersonError> {
+        let mut statement = self.conn.prepare(
+            "SELECT p.id, p.name, p.known, p.created_at,
+                    (SELECT COUNT(*) FROM event_persons ep WHERE ep.person_id = p.id),
+                    (SELECT COUNT(*) FROM person_embeddings pe WHERE pe.person_id = p.id)
+             FROM persons p
+             ORDER BY p.known DESC, p.name",
+        )?;
+
+        let rows = statement.query_map([], |row| {
+            Ok(Person {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                known: row.get::<_, i64>(2)? != 0,
+                created_at: row.get(3)?,
+                event_count: row.get(4)?,
+                embedding_count: row.get(5)?,
+            })
+        })?;
+
+        let mut persons = Vec::new();
+        for row in rows {
+            persons.push(row?);
+        }
+
+        Ok(persons)
+    }
+
+    pub fn person(&self, id: &str) -> Result<Option<Person>, PersonError> {
+        let mut statement = self.conn.prepare(
+            "SELECT p.id, p.name, p.known, p.created_at,
+                    (SELECT COUNT(*) FROM event_persons ep WHERE ep.person_id = p.id),
+                    (SELECT COUNT(*) FROM person_embeddings pe WHERE pe.person_id = p.id)
+             FROM persons p WHERE p.id = ?1",
+        )?;
+
+        let mut rows = statement.query_map(params![id], |row| {
+            Ok(Person {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                known: row.get::<_, i64>(2)? != 0,
+                created_at: row.get(3)?,
+                event_count: row.get(4)?,
+                embedding_count: row.get(5)?,
+            })
+        })?;
+
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn event_ids(&self, person_id: &str) -> Result<Vec<String>, PersonError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT event_id FROM event_persons WHERE person_id = ?1 ORDER BY event_id")?;
+        let rows = statement.query_map(params![person_id], |row| row.get::<_, String>(0))?;
+
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row?);
+        }
+
+        Ok(ids)
+    }
+
+    pub fn embeddings(&self, person_id: &str) -> Result<Vec<Vec<f32>>, PersonError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT embedding FROM person_embeddings WHERE person_id = ?1")?;
+        let rows = statement.query_map(params![person_id], |row| {
+            let blob: Vec<u8> = row.get(0)?;
+            Ok(blob
+                .chunks_exact(4)
+                .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+                .collect())
+        })?;
+
+        let mut embeddings = Vec::new();
+        for row in rows {
+            embeddings.push(row?);
+        }
+
+        Ok(embeddings)
+    }
+
+    /// Find the closest person embedding within `threshold`.
+    pub fn match_embedding(
+        &self,
+        embedding: &[f32],
+        threshold: f32,
+    ) -> Result<Option<(String, f32)>, PersonError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT person_id, embedding FROM person_embeddings")?;
+        let rows = statement.query_map([], |row| {
+            let person_id: String = row.get(0)?;
+            let blob: Vec<u8> = row.get(1)?;
+            let stored: Vec<f32> = blob
+                .chunks_exact(4)
+                .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+                .collect();
+            Ok((person_id, stored))
+        })?;
+
+        let mut best: Option<(String, f32)> = None;
+        for row in rows {
+            let (person_id, stored) = row?;
+            if stored.len() != embedding.len() {
+                continue;
+            }
+
+            let distance = strazh_detect::person_distance(embedding, &stored);
+            if best
+                .as_ref()
+                .map(|(_, best)| distance < *best)
+                .unwrap_or(true)
+            {
+                best = Some((person_id, distance));
+            }
+        }
+
+        Ok(best.filter(|(_, distance)| *distance <= threshold))
+    }
+
+    /// Match an existing person or create an unknown one, then link the event.
+    /// Returns `(person_id, known)`.
+    pub fn link_event(
+        &self,
+        event_id: &str,
+        embedding: &[f32],
+        threshold: f32,
+    ) -> Result<(String, bool), PersonError> {
+        let (person_id, known) = match self.match_embedding(embedding, threshold)? {
+            Some((id, _)) => {
+                let person = self.person(&id)?.ok_or(PersonError::InvalidEmbedding)?;
+                (id, person.known)
+            }
+            None => {
+                let id = Self::new_id();
+                let count: i64 =
+                    self.conn
+                        .query_row("SELECT COUNT(*) FROM persons", [], |row| row.get(0))?;
+                let name = format!("Unknown {}", count + 1);
+
+                self.conn.execute(
+                    "INSERT INTO persons (id, name, known, created_at) VALUES (?1, ?2, 0, ?3)",
+                    params![id, name, Self::now()],
+                )?;
+                (id, false)
+            }
+        };
+
+        let blob: Vec<u8> = embedding
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
+        self.conn.execute(
+            "INSERT INTO person_embeddings (person_id, embedding, event_id, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![person_id, blob, event_id, Self::now()],
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO event_persons (event_id, person_id) VALUES (?1, ?2)",
+            params![event_id, person_id],
+        )?;
+
+        Ok((person_id, known))
+    }
+
+    pub fn add_event(&self, person_id: &str, event_id: &str) -> Result<bool, PersonError> {
+        if self.person(person_id)?.is_none() {
+            return Ok(false);
+        }
+
+        let changed = self.conn.execute(
+            "INSERT OR IGNORE INTO event_persons (event_id, person_id) VALUES (?1, ?2)",
+            params![event_id, person_id],
+        )?;
+
+        Ok(changed > 0)
+    }
+
+    pub fn remove_event(&self, person_id: &str, event_id: &str) -> Result<bool, PersonError> {
+        let changed = self.conn.execute(
+            "DELETE FROM event_persons WHERE event_id = ?1 AND person_id = ?2",
+            params![event_id, person_id],
+        )?;
+
+        Ok(changed > 0)
+    }
+
+    pub fn update(
+        &self,
+        person_id: &str,
+        name: Option<&str>,
+        known: Option<bool>,
+    ) -> Result<bool, PersonError> {
+        let mut sets = Vec::new();
+        let mut values: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+
+        if let Some(name) = name {
+            sets.push("name = ?");
+            values.push(Box::new(name.to_string()));
+        }
+        if let Some(known) = known {
+            sets.push("known = ?");
+            values.push(Box::new(i64::from(known)));
+        }
+
+        if sets.is_empty() {
+            return Ok(self.person(person_id)?.is_some());
+        }
+
+        values.push(Box::new(person_id.to_string()));
+        let sql = format!("UPDATE persons SET {} WHERE id = ?", sets.join(", "));
+
+        let params: Vec<&dyn rusqlite::ToSql> = values.iter().map(|value| value.as_ref()).collect();
+
+        Ok(self.conn.execute(&sql, params.as_slice())? > 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_unknown_person_and_links_events() {
+        let store = PersonStore::open(":memory:").unwrap();
+        let embedding = vec![1.0, 0.0, 0.0];
+
+        let (id, known) = store.link_event("e1", &embedding, 0.2).unwrap();
+        assert!(!known);
+        assert_eq!(store.persons().unwrap()[0].name, "Unknown 1");
+
+        let (same, _) = store.link_event("e2", &embedding, 0.2).unwrap();
+        assert_eq!(id, same);
+        assert_eq!(store.person(&id).unwrap().unwrap().event_count, 2);
+
+        let (other, _) = store.link_event("e3", &[0.0, 1.0, 0.0], 0.2).unwrap();
+        assert_ne!(id, other);
+        assert_eq!(store.persons().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn manual_add_remove_and_rename() {
+        let store = PersonStore::open(":memory:").unwrap();
+        let (id, _) = store.link_event("e1", &[1.0, 0.0], 0.2).unwrap();
+
+        assert!(store.update(&id, Some("Иван"), Some(true)).unwrap());
+        let person = store.person(&id).unwrap().unwrap();
+        assert_eq!(person.name, "Иван");
+        assert!(person.known);
+
+        assert!(store.add_event(&id, "e2").unwrap());
+        assert_eq!(store.event_ids(&id).unwrap().len(), 2);
+
+        assert!(store.remove_event(&id, "e1").unwrap());
+        assert_eq!(store.event_ids(&id).unwrap(), vec!["e2"]);
+    }
+}

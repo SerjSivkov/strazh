@@ -4,6 +4,7 @@
 pub mod db;
 pub mod extract;
 pub mod manager;
+pub mod persons;
 pub mod preview;
 pub mod retention;
 pub mod segment;
