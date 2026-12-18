@@ -69,3 +69,19 @@ Frigate учит размеры регионов по ячейкам 8×8 и п�
   (`calculate_region`).
 - `crates/strazh-detect/src/region.rs`.
 - ADR-0005: совместимость с Frigate.
+
+
+## Обновление из Frigate 0.19 (декабрь 2026)
+
+Commit `3ecd17e66` исправил удвоение размера области для кластеров motion:
+`calculate_region` применял `multiplier=2` к уже посчитанной ширине ячейки.
+В Strazh добавлен `get_cluster_region_with_grid` — порт `get_region_from_grid`:
+
+- если ячейка сетки не знает размер — остаётся обычный регион (`1.35×`);
+- если размер в пределах `mean ± std` или больше — регион не меняется;
+- если меньше — берётся `mean × frame_width` уже как готовая ширина,
+  `multiplier=1`, и область сдвигается в кадр, а не обрезается.
+
+`RegionGrid` подключён к `DetectorShared` (сейчас `None` до обучения);
+тест `learned_region_is_not_doubled` проверяет, что 640 px не превращается
+в 1280 px.

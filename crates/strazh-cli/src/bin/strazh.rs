@@ -21,7 +21,7 @@ use strazh_detect::OrtDetector;
 #[cfg(unix)]
 use strazh_detect::SidecarDetector;
 use strazh_detect::{
-    crop_yuv_to_rgb, detection_to_rect, get_cluster_candidates, get_cluster_region,
+    crop_yuv_to_rgb, detection_to_rect, get_cluster_candidates, get_cluster_region_with_grid,
     get_min_region_size, is_object_filtered, prepare_tensor, reduce_detections, DType, Detector,
     InputSpec, Layout, ModelPixelFormat, NmsConfig, ObjectFilters, OnnxDetector, OutputFormat,
     ScoredDetection,
@@ -947,6 +947,7 @@ struct DetectorShared {
     min_region: u32,
     max_regions: usize,
     nms: NmsConfig,
+    region_grid: Option<strazh_detect::RegionGrid>,
 }
 
 fn coco_labels() -> Vec<String> {
@@ -983,6 +984,7 @@ fn shared_detector(
         min_region: get_min_region_size(spec.width, spec.height),
         max_regions,
         nms: NmsConfig::default(),
+        region_grid: None,
     })
 }
 
@@ -2023,12 +2025,13 @@ fn detect_frame(
     let mut regions: Vec<strazh_core::Rect> = clusters
         .iter()
         .map(|cluster| {
-            get_cluster_region(
+            get_cluster_region_with_grid(
                 frame.width,
                 frame.height,
                 detector.min_region,
                 cluster,
                 motion_boxes,
+                detector.region_grid.as_ref(),
             )
         })
         .collect();

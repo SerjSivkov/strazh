@@ -32,8 +32,8 @@ pub use openvino_detector::OpenVinoDetector;
 #[cfg(feature = "ort-dynamic")]
 pub use ort_detector::OrtDetector;
 pub use region::{
-    calculate_region, get_cluster_candidates, get_cluster_region, get_min_region_size,
-    get_startup_regions, RegionCell, RegionGrid, GRID_SIZE,
+    calculate_region, get_cluster_candidates, get_cluster_region, get_cluster_region_with_grid,
+    get_min_region_size, get_startup_regions, RegionCell, RegionGrid, GRID_SIZE,
 };
 #[cfg(unix)]
 pub use sidecar::SidecarDetector;

@@ -176,6 +176,24 @@ pub fn get_cluster_region(
     cluster: &[usize],
     boxes: &[Rect],
 ) -> Rect {
+    get_cluster_region_with_grid(frame_width, frame_height, min_region, cluster, boxes, None)
+}
+
+/// Frigate-compatible region for a motion cluster, optionally adjusted by a
+/// learned 8x8 region grid.
+///
+/// Fix from Frigate 0.19 (3ecd17e66): when the learned size is used, the
+/// region is built with `multiplier = 1` (the learned size is already a
+/// width) and from an unclamped box, so edge regions shift into the frame
+/// instead of shrinking.
+pub fn get_cluster_region_with_grid(
+    frame_width: u32,
+    frame_height: u32,
+    min_region: u32,
+    cluster: &[usize],
+    boxes: &[Rect],
+    grid: Option<&RegionGrid>,
+) -> Rect {
     let mut min_x = frame_width;
     let mut min_y = frame_height;
     let mut max_x = 0;
@@ -190,7 +208,47 @@ pub fn get_cluster_region(
     }
 
     let bbox = Rect::new(min_x, min_y, max_x - min_x, max_y - min_y);
-    calculate_region(frame_width, frame_height, bbox, min_region, 1.35)
+    let region = calculate_region(frame_width, frame_height, bbox, min_region, 1.35);
+
+    let Some(grid) = grid else {
+        return region;
+    };
+
+    let centroid_x = region.x as f32 + region.w as f32 / 2.0;
+    let centroid_y = region.y as f32 + region.h as f32 / 2.0;
+    let grid_x = ((centroid_x / frame_width as f32) * GRID_SIZE as f32) as usize;
+    let grid_y = ((centroid_y / frame_height as f32) * GRID_SIZE as f32) as usize;
+
+    if grid_x >= GRID_SIZE || grid_y >= GRID_SIZE {
+        return region;
+    }
+
+    let cell = &grid.cells[grid_x][grid_y];
+    if cell.sizes.is_empty() {
+        return region;
+    }
+
+    let calculated_size = region.w as f32 / frame_width as f32;
+    let lower = cell.mean - cell.std_dev;
+    let upper = cell.mean + cell.std_dev;
+
+    if (lower..=upper).contains(&calculated_size) || calculated_size > upper {
+        return region;
+    }
+
+    let size = cell.mean * frame_width as f32;
+    calculate_region(
+        frame_width,
+        frame_height,
+        Rect::new(
+            (centroid_x - size / 2.0) as i64 as u32,
+            (centroid_y - size / 2.0) as i64 as u32,
+            size as u32,
+            size as u32,
+        ),
+        min_region,
+        1.0,
+    )
 }
 
 /// One cell of the learned region grid.
@@ -366,6 +424,21 @@ mod tests {
         assert!(region.x + region.w >= 240);
         assert!(region.y + region.h >= 190);
         assert!(region.w >= 320 && region.h >= 320);
+    }
+
+    #[test]
+    fn learned_region_is_not_doubled() {
+        let boxes = [Rect::new(600, 300, 20, 20)];
+        let mut grid = RegionGrid::default();
+        // Cell (3,2) for centroid (610,310) in a 1280x720 frame.
+        grid.cells[3][2].sizes = vec![0.5, 0.5, 0.5];
+        grid.cells[3][2].mean = 0.5;
+        grid.cells[3][2].std_dev = 0.0;
+
+        let region = get_cluster_region_with_grid(1280, 720, 320, &[0], &boxes, Some(&grid));
+
+        // Learned size = 0.5 * 1280 = 640; multiplier must stay 1.
+        assert!(region.w <= 640 + 4, "region was doubled: {}", region.w);
     }
 
     #[test]
