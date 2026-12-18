@@ -2054,6 +2054,7 @@ dependencies = [
  "serde",
  "serde_json",
  "strazh-core",
+ "strazh-events",
  "strazh-face",
  "strazh-record",
  "thiserror 2.0.21",

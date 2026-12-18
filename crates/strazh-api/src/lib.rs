@@ -309,6 +309,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/preview/:camera/:file", get(preview_frame_handler))
         .route("/api/events", get(events_handler))
+        .route("/api/events/search", get(events_search_handler))
         .route("/api/events/summary", get(events_summary_handler))
         .route("/api/timeline", get(timeline_handler))
         .route("/api/log", get(log_handler))
@@ -1234,6 +1235,63 @@ async fn events_handler(
     Ok(Json(
         events.into_iter().map(EventResponse::from_row).collect(),
     ))
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchParams {
+    q: String,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+struct SearchHit {
+    #[serde(flatten)]
+    event: EventResponse,
+    score: f32,
+}
+
+/// Semantic search: embed the query via the sidecar, rank stored event
+/// embeddings by cosine similarity. Returns 503 when disabled/unavailable.
+async fn events_search_handler(
+    State(state): State<ApiState>,
+    Query(params): Query<SearchParams>,
+) -> Result<Json<Vec<SearchHit>>, ApiError> {
+    let db_path = events_db(&state)?;
+    let config = state.config.semantic_search.clone();
+    if !config.enabled || config.url.trim().is_empty() {
+        return Err(ApiError::unavailable("semantic search is disabled"));
+    }
+
+    let query = params.q.trim().to_string();
+    if query.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+    let embedding = strazh_events::embed_text(&config, &query)
+        .ok_or_else(|| ApiError::internal("failed to embed search query"))?;
+    let limit = params.limit.unwrap_or(20).clamp(1, 100);
+    let min_score = config.min_score;
+
+    let hits = tokio::task::spawn_blocking(move || -> Result<Vec<SearchHit>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let similar = db.search_similar(&embedding, "semantic", limit)?;
+        let mut results = Vec::new();
+        for (id, score) in similar {
+            if score < min_score {
+                continue;
+            }
+            if let Some(row) = db.event(&id)? {
+                results.push(SearchHit {
+                    event: EventResponse::from_row(row),
+                    score,
+                });
+            }
+        }
+        Ok(results)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(hits))
 }
 
 async fn event_handler(

@@ -583,6 +583,29 @@ impl Default for GenAiConfig {
     }
 }
 
+/// Semantic (embedding-based) search settings (M11.7).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SemanticSearchConfig {
+    pub enabled: bool,
+    /// POST JSON {text} or {image_url} → {"embedding":[f32...]} or bare array.
+    pub url: String,
+    /// Minimum cosine similarity for a result to be returned.
+    pub min_score: f32,
+    pub timeout_secs: u64,
+}
+
+impl Default for SemanticSearchConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            url: String::new(),
+            min_score: 0.5,
+            timeout_secs: 10,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AuthConfig {
@@ -722,6 +745,7 @@ pub struct NvrConfig {
     pub lpr: LprConfig,
     pub audio: AudioConfig,
     pub genai: GenAiConfig,
+    pub semantic_search: SemanticSearchConfig,
     pub live: LiveConfig,
     pub go2rtc: serde_yaml::Value,
     pub cameras: BTreeMap<String, CameraConfig>,

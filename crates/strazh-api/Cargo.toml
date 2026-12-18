@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 axum = { version = "0.7", features = ["ws"] }
 strazh-core = { path = "../strazh-core" }
+strazh-events = { path = "../strazh-events" }
 strazh-face = { path = "../strazh-face" }
 strazh-record = { path = "../strazh-record" }
 serde = { workspace = true }

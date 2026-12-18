@@ -2430,6 +2430,27 @@ fn run_camera_once(
                                 }
                             }
 
+                            // Semantic search: embed the snapshot so the event
+                            // can be found later by a natural-language query.
+                            if config.semantic_search.enabled {
+                                if let Some(path) = &change.event.snapshot_path {
+                                    let url = format!("file://{path}");
+                                    if let Some(embedding) =
+                                        strazh_events::embed_snapshot(&config.semantic_search, &url)
+                                    {
+                                        if let Some(db) = &event_db {
+                                            if let Err(error) = db.set_embedding(
+                                                &change.event.id,
+                                                &embedding,
+                                                "semantic",
+                                            ) {
+                                                tracing::warn!(error = %error, "failed to persist event embedding");
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // LPR: accumulate recognition across frames of the
                             // vehicle event; the best plate is persisted/published.
                             #[cfg(feature = "ort-dynamic")]

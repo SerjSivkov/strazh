@@ -7,9 +7,11 @@
 pub mod event;
 pub mod genai;
 pub mod mqtt;
+pub mod semantic;
 pub mod snapshot;
 
 pub use event::{Event, EventChange, EventChangeKind, EventConfig, EventData, EventManager};
 pub use genai::enrich_event;
 pub use mqtt::{event_json, kind_str, MqttPublisher};
+pub use semantic::{embed_snapshot, embed_text};
 pub use snapshot::{save_snapshot, snapshot_exists, SnapshotConfig, SnapshotError};

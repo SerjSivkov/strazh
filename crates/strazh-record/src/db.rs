@@ -182,6 +182,14 @@ impl RecordDb {
                 reviewed_at REAL,
                 note TEXT
             );
+            CREATE TABLE IF NOT EXISTS event_embeddings (
+                event_id TEXT PRIMARY KEY,
+                embedding BLOB NOT NULL,
+                model TEXT NOT NULL DEFAULT '',
+                created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_event_embeddings_model
+                ON event_embeddings(model);
             ",
         )?;
 
@@ -646,6 +654,77 @@ impl RecordDb {
                 })?
             ],
         )? > 0)
+    }
+
+    /// Store an embedding vector for an event (f32 little-endian blob).
+    pub fn set_embedding(
+        &self,
+        event_id: &str,
+        embedding: &[f32],
+        model: &str,
+    ) -> Result<(), DbError> {
+        let blob: Vec<u8> = embedding
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs_f64())
+            .unwrap_or(0.0);
+        self.conn.execute(
+            "INSERT INTO event_embeddings (event_id, embedding, model, created_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(event_id) DO UPDATE SET
+                embedding = excluded.embedding, model = excluded.model,
+                created_at = excluded.created_at",
+            params![event_id, blob, model, now],
+        )?;
+        Ok(())
+    }
+
+    /// Cosine-similarity search over stored event embeddings. Returns
+    /// `(event_id, score)` pairs sorted by descending similarity.
+    pub fn search_similar(
+        &self,
+        query: &[f32],
+        model: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, f32)>, DbError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT event_id, embedding FROM event_embeddings WHERE model = ?1")?;
+        let rows = statement.query_map(params![model], |row| {
+            let id: String = row.get(0)?;
+            let blob: Vec<u8> = row.get(1)?;
+            Ok((id, blob))
+        })?;
+
+        let mut results: Vec<(String, f32)> = Vec::new();
+        for row in rows {
+            let (id, blob) = row?;
+            let stored: Vec<f32> = blob
+                .chunks_exact(4)
+                .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+                .collect();
+            if stored.len() != query.len() {
+                continue;
+            }
+            let mut dot = 0.0f32;
+            let mut q_norm = 0.0f32;
+            let mut s_norm = 0.0f32;
+            for (a, b) in query.iter().zip(stored.iter()) {
+                dot += a * b;
+                q_norm += a * a;
+                s_norm += b * b;
+            }
+            let denom = q_norm.sqrt() * s_norm.sqrt();
+            if denom > 0.0 {
+                results.push((id, dot / denom));
+            }
+        }
+        results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        results.truncate(limit);
+        Ok(results)
     }
 
     pub fn set_license_plate(&self, id: &str, plate: &str) -> Result<(), DbError> {
