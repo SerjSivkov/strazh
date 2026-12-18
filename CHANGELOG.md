@@ -13,6 +13,9 @@
   https://strazh.cloud-basis.ru/ 2026-12-19.
 
 ### Добавлено
+- M11.6: кластеризация LPR по кадрам события (лучший/наиболее частый номер),
+  фильтр `lpr.format` regex, аудио-классификация через `audio.classifier_url`
+  (HTTP-сайдкар), GenAI-обогащение через `genai.url` (описание в `data.genai`).
 - LPR, этап 2 (ADR-0015): `strazh-lpr` — инференс YOLOv9 детектора номеров +
   PaddleOCR recognition (ORT load-dynamic), `lpr:` параметры Frigate
   (`min_area`, `detection_threshold`, `recognition_threshold`, `known_plates`,

@@ -54,8 +54,8 @@
 | Review status / timeline | да | `/api/timeline` + UI (2026-12-18) |
 | Semantic search | нет | — |
 | Object classification (custom) | да | `PATCH /api/events/{id}/attributes` |
-| LPR | да | этап 1+2: `recognized_license_plate`, `PATCH /api/events/{id}/plate`, инференс `strazh-lpr` (YOLOv9 + PaddleOCR), `known_plates` → sub_label (ADR-0015, docs/63); кластеризация по кадрам — позже |
-| Audio detection / transcription | часть | этап 1: `strazh-audio`, PCM/RMS/dBFS, события `sound` (ADR-0016); классы (bark/speech) и транскрипция — после модели |
+| LPR | да | этап 1+2: `recognized_license_plate`, `PATCH /api/events/{id}/plate`, инференс `strazh-lpr` (YOLOv9 + PaddleOCR), `known_plates` → sub_label, кластеризация по кадрам, `format:` regex (ADR-0015, docs/63) |
+| Audio detection / transcription | часть | `strazh-audio`, PCM/RMS/dBFS, события `sound`; классы (bark/speech/yell) через `audio.classifier_url` HTTP-сайдкар (ADR-0016); транскрипция — позже |
 
 ## Лица и энричменты
 
@@ -67,7 +67,7 @@
 | Face library + sub_label | да | SQLite + `/api/faces`, `/api/sub_labels` (docs/47) |
 | Face training UI + reprocess | нет | синхронизация из каталога + рестарт |
 | Blur confidence filter | нет | параметр в конфиге, эффект не применяется |
-| GenAI / notifications | нет | — |
+| GenAI / notifications | часть | `genai:` HTTP-сайдкар → `data.genai`; Telegram — ADR-0014 |
 
 ## Запись и воспроизведение
 
