@@ -141,11 +141,23 @@ cargo build --release --features openvino,ort-dynamic
 
 ## Security
 
-**The API has no built-in authentication.** Do not expose port 5000 directly —
-put it behind a reverse proxy with basic auth or a firewall. Traefik example:
-[docs/58-traefik.md](docs/58-traefik.md). Pass secrets (MQTT password,
-Telegram token) via env and never commit them: `STRAZH_TELEGRAM_TOKEN`,
-the `!env` YAML tag.
+Since 0.2.1 the API has **built-in authentication** (basic auth and/or Bearer
+token). It is disabled by default for backwards compatibility. Enable it in
+`config.yml`:
+
+```yaml
+auth:
+  enabled: true
+  user: admin
+  password: change-me
+  # token: change-me-too   # or Authorization: Bearer <token>
+```
+
+When auth is disabled, do not expose port 5000 directly — put it behind a
+reverse proxy with basic auth or a firewall (example:
+[docs/58-traefik.md](docs/58-traefik.md)). Keep secrets (MQTT password,
+Telegram token) out of git: use an untracked `config.yml` or environment
+variables. The `!env` YAML tag is **not supported**.
 
 ## Troubleshooting
 

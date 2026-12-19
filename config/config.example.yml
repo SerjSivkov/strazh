@@ -4,6 +4,16 @@
 # Бенчмарки принимают параметры через CLI, этот файл используется
 # только рантаймом (`strazh run` / `strazh serve`).
 
+# Встроенная аутентификация API (M13.1). По умолчанию выключена —
+# если публикуете сервис наружу, включите или закройте reverse proxy.
+auth:
+  enabled: false
+  # user: admin
+  # password: change-me
+  # token: change-me-too   # альтернатива: Authorization: Bearer <token>
+  # Секреты не коммитьте: держите config.yml вне git или используйте env
+  # на reverse proxy.
+
 mqtt:
   enabled: false
 

@@ -21,12 +21,14 @@ reasonable time to fix the issue before disclosing it publicly.
 
 ## Known hardening notes
 
-- **The API has no built-in authentication.** The HTTP server binds to
-  `0.0.0.0:5000` by default. Never expose it directly to the internet: put it
-  behind a reverse proxy with basic auth / SSO or use a firewall. See
+- **The API has optional built-in authentication** (`auth:` in config: basic
+  auth and/or Bearer token), disabled by default for backwards compatibility.
+  The HTTP server binds to `0.0.0.0:5000` by default. Enable `auth` or put it
+  behind a reverse proxy with basic auth / SSO or a firewall. See
   [docs/58-traefik.md](docs/58-traefik.md).
-- **Secrets** (MQTT password, Telegram token) must be passed via environment
-  variables or the `!env` YAML tag. Do not commit them.
+- **Secrets** (MQTT password, Telegram token, API password) must be kept out of
+  git: use an untracked `config.yml` or environment variables. Do not commit
+  them. The `!env` YAML tag is not supported.
 - **Models** are downloaded from third-party sources by
   `scripts/download-models.sh`. Verify untrusted model files before running
   them in production; ONNX Runtime executes model graphs.

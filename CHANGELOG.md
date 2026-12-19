@@ -4,6 +4,12 @@
 Проект следует [Semantic Versioning](https://semver.org/lang/ru/):
 `0.1.x` — прототип, API и БД могут меняться без миграции.
 
+## [Unreleased]
+
+### Добавлено
+- M13.1: встроенная аутентификация API — `auth:` (basic auth и Bearer-токен),
+  по умолчанию выключена. Тесты: disabled/basic/token/wrong-password.
+
 ## [0.2.1] — 2026-12-19
 
 - Multiarch-образы (linux/amd64 + linux/arm64) публикуются автоматически по

@@ -549,7 +549,7 @@ impl Default for LprConfig {
 #[serde(default)]
 pub struct TelegramConfig {
     pub enabled: bool,
-    /// Bot token. Prefer `!env STRAZH_TELEGRAM_TOKEN` in YAML.
+    /// Bot token. Keep secrets out of git (env or untracked config).
     pub bot_token: String,
     /// Chat id (channel/group/user numeric id).
     pub chat_id: String,
@@ -610,12 +610,12 @@ impl Default for SemanticSearchConfig {
 #[serde(default)]
 pub struct AuthConfig {
     pub enabled: bool,
-    /// Basic-auth user. Prefer `!env STRAZH_API_USER` in YAML.
+    /// Basic-auth user.
     pub user: String,
-    /// Basic-auth password. Prefer `!env STRAZH_API_PASSWORD`.
+    /// Basic-auth password. Keep it out of git.
     pub password: String,
     /// Optional bearer token. When set, `Authorization: Bearer <token>` is
-    /// accepted as an alternative to basic auth. Prefer `!env STRAZH_API_TOKEN`.
+    /// accepted as an alternative to basic auth. Keep it out of git.
     pub token: String,
 }
 
