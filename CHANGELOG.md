@@ -4,6 +4,13 @@
 Проект следует [Semantic Versioning](https://semver.org/lang/ru/):
 `0.1.x` — прототип, API и БД могут меняться без миграции.
 
+## [0.2.1] — 2026-12-19
+
+- Multiarch-образы (linux/amd64 + linux/arm64) публикуются автоматически по
+  каждому тегу `v*` в GHCR (`ghcr.io/serjsivkov/strazh`) и Docker Hub
+  (`serjsivkov/strazh`). Нативные сборки через `ubuntu-24.04-arm`.
+  Секреты Docker Hub передаются через GitHub Actions Secrets.
+
 ## [0.2.0] — 2026-12-19
 
 Первый публичный релиз на GitHub/GHCR: весь M11 (LPR, аудио, GenAI,
@@ -119,6 +126,7 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.2.1
 [0.2.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.2.0
 [0.1.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.1.0
