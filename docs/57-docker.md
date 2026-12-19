@@ -3,6 +3,33 @@
 Production-образ Strazh, устроенный по аналогии с Frigate: конфиг в
 `/config`, медиа в `/media/frigate`, API на `:5000`, healthcheck.
 
+## Быстрый старт (без моделей)
+
+Motion-детекция работает без моделей — достаточно камер:
+
+```bash
+cp config/config.example.yml config/config.yml   # обязательно поправьте камеры
+mkdir -p models media
+docker compose up -d --build
+```
+
+По умолчанию `STRAZH_DETECTOR=none` — объекты не распознаются, но движение
+детектируется, запись и события работают. Откройте `http://localhost:5000`.
+
+### Включение детекции объектов
+
+Модели не лежат в репозитории (`models/` в `.gitignore`). Загрузите публичную
+модель и включите детектор:
+
+```bash
+./scripts/download-models.sh detector      # OpenVINO SSD XML+BIN
+STRAZH_DETECTOR=openvino docker compose up -d
+```
+
+Варианты: `detector` (OpenVINO SSD), `yolo` (YOLOv8n ONNX), `face`
+(YuNet + FaceNet), `lpr` (YOLOv9 + PaddleOCR), `all`. Путь меняется через
+`STRAZH_MODELS_DIR`.
+
 ## Сборка
 
 ```bash
@@ -34,16 +61,18 @@ OpenVINO/ONNX Runtime из PyPI (бинарник использует `runtime-
 ## Запуск
 
 ```bash
+# Motion-only (no models required)
 docker run -d --name strazh \
   --restart unless-stopped \
   -p 5000:5000 \
   -v "$PWD/config/config.yml:/config/config.yml:ro" \
   -v "$PWD/media:/media/frigate" \
   -v "$PWD/models:/models:ro" \
-  -e STRAZH_DETECTOR=openvino \
-  -e STRAZH_MODEL=/models/ssdlite_mobilenet_v2.xml \
-  -e STRAZH_MODEL_BIN=/models/ssdlite_mobilenet_v2.bin \
   strazh/strazh:dev
+
+# With object detection (after ./scripts/download-models.sh detector):
+# add -e STRAZH_DETECTOR=openvino -e STRAZH_MODEL=/models/ssdlite_mobilenet_v2.xml \
+#      -e STRAZH_MODEL_BIN=/models/ssdlite_mobilenet_v2.bin
 ```
 
 Проверка:

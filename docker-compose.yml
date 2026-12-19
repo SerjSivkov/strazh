@@ -1,14 +1,14 @@
-# Production-like Strazh deployment, modelled after Frigate's compose file.
-#
+# Quick start (no model required — motion detection works out of the box):
 #   cp config/config.example.yml config/config.yml   # edit cameras
 #   mkdir -p models media
 #   docker compose up -d --build
 #
-# OpenVINO model: copy it once from an existing Frigate image:
-#   docker cp frigate:/openvino-model/. ./models/
+# Optional object detection: download the public OpenVINO SSD model and
+# set STRAZH_DETECTOR=openvino below:
+#   ./scripts/download-models.sh detector
+# Optional face / LPR models: ./scripts/download-models.sh face / lpr
 #
-# Live view (go2rtc/WebRTC) is not bundled; keep go2rtc as a sidecar if you
-# need it, as with Frigate.
+# Live view (go2rtc) is not bundled; keep it as a sidecar if you need HLS.
 
 services:
   strazh:
@@ -29,9 +29,11 @@ services:
       - ./models:/models:ro
     environment:
       TZ: ${TZ:-UTC}
-      STRAZH_DETECTOR: openvino
-      STRAZH_MODEL: /models/ssdlite_mobilenet_v2.xml
-      STRAZH_MODEL_BIN: /models/ssdlite_mobilenet_v2.bin
+      # none = motion-only (no model needed). Set to openvino/ort/onnx after
+      # running ./scripts/download-models.sh detector|yolo
+      STRAZH_DETECTOR: ${STRAZH_DETECTOR:-none}
+      STRAZH_MODEL: ${STRAZH_MODEL:-/models/ssdlite_mobilenet_v2.xml}
+      STRAZH_MODEL_BIN: ${STRAZH_MODEL_BIN:-/models/ssdlite_mobilenet_v2.bin}
       STRAZH_CONFIDENCE: "0.4"
       STRAZH_MAX_REGIONS: "2"
       STRAZH_RECORD: "1"
