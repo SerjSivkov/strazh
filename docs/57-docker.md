@@ -95,6 +95,7 @@ curl -s http://127.0.0.1:5000/api/stats
 | `STRAZH_CONFIDENCE` | `0.4` | порог детектора |
 | `STRAZH_MAX_REGIONS` | `2` | регионов на кадр |
 | `STRAZH_RECORD` | `1` | `0` — без записи (параллельный запуск) |
+| `STRAZH_RECORD_CAMERAS` | `""` | камеры через запятую, которые записываются; пусто — все |
 | `STRAZH_RETAIN_DAYS` | `3` | retention записей |
 | `STRAZH_API_ADDR` | `0.0.0.0:5000` | адрес API |
 | `STRAZH_FACES` | `0` | `1` — включить лица |
@@ -107,6 +108,27 @@ curl -s http://127.0.0.1:5000/api/stats
 ```bash
 docker run ... strazh/strazh:dev --camera camera-1 --duration 300
 ```
+
+## Ограничение записи по камерам
+
+По умолчанию записываются **все** камеры — на наборе из 13 камер это дало
+аномальный расход (~715 ГБ/сутки) и DiskPressure у k3s. Чтобы записывать только
+нужные камеры, задайте `STRAZH_RECORD_CAMERAS` (список через запятую):
+
+```bash
+STRAZH_RECORD_CAMERAS="camera-1,camera-2" docker compose up -d
+```
+
+Или через CLI (флаг повторяемый):
+
+```bash
+strazh run --config config.yml --record-dir /tmp/cache \
+  --record-camera camera-1 --record-camera camera-2
+```
+
+Пустой список = все камеры (обратная совместимость). Камеры не из списка
+продолжают детектировать событие и отдавать live/preview, но сегменты не
+пишут. Полностью отключить запись можно `STRAZH_RECORD=0`.
 
 ## Каталоги
 

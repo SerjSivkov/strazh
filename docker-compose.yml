@@ -38,6 +38,9 @@ services:
       STRAZH_MAX_REGIONS: "2"
       STRAZH_RECORD: "1"
       STRAZH_RETAIN_DAYS: "3"
+      # Only these cameras are recorded (comma-separated). Empty = all cameras.
+      # Limit this to avoid filling the disk with low-value motion cameras.
+      # STRAZH_RECORD_CAMERAS: "camera-1,camera-2"
       # STRAZH_CAMERAS: camera-1,camera-2
       # STRAZH_FACES: "1"
     shm_size: "64mb"
