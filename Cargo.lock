@@ -2049,6 +2049,7 @@ name = "strazh-api"
 version = "0.2.0"
 dependencies = [
  "axum",
+ "base64",
  "futures-util",
  "http-body-util",
  "serde",

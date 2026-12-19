@@ -11,7 +11,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderValue, Request, StatusCode};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
@@ -282,6 +283,55 @@ impl ApiState {
     }
 }
 
+/// Optional authentication middleware. When `auth.enabled` is false the
+/// request passes through unchanged (backwards compatible). When enabled it
+/// accepts either `Authorization: Bearer <token>` (if configured) or HTTP
+/// Basic with the configured user/password.
+pub async fn auth_middleware(
+    State(state): State<ApiState>,
+    request: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let auth = &state.config.auth;
+    if !auth.configured() {
+        return next.run(request).await;
+    }
+
+    let header = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+
+    let mut authorized = false;
+    if !auth.token.is_empty() && header == format!("Bearer {}", auth.token) {
+        authorized = true;
+    }
+    if !authorized && !auth.user.is_empty() && header.starts_with("Basic ") {
+        if let Some(encoded) = header.strip_prefix("Basic ") {
+            if let Ok(decoded) =
+                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded)
+            {
+                if let Ok(pair) = std::str::from_utf8(&decoded) {
+                    if let Some((user, password)) = pair.split_once(':') {
+                        authorized = user == auth.user && password == auth.password;
+                    }
+                }
+            }
+        }
+    }
+
+    if !authorized {
+        let mut response = (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static("Basic realm=\"Strazh\""),
+        );
+        return response;
+    }
+    next.run(request).await
+}
+
 pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/", get(ui_index_handler))
@@ -373,6 +423,10 @@ pub fn router(state: ApiState) -> Router {
             get(vod_file_handler),
         )
         .route("/ws", get(ws_handler))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ))
         .with_state(state)
 }
 

@@ -610,6 +610,19 @@ impl Default for SemanticSearchConfig {
 #[serde(default)]
 pub struct AuthConfig {
     pub enabled: bool,
+    /// Basic-auth user. Prefer `!env STRAZH_API_USER` in YAML.
+    pub user: String,
+    /// Basic-auth password. Prefer `!env STRAZH_API_PASSWORD`.
+    pub password: String,
+    /// Optional bearer token. When set, `Authorization: Bearer <token>` is
+    /// accepted as an alternative to basic auth. Prefer `!env STRAZH_API_TOKEN`.
+    pub token: String,
+}
+
+impl AuthConfig {
+    pub fn configured(&self) -> bool {
+        self.enabled && (!self.user.is_empty() || !self.token.is_empty())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
