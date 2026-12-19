@@ -1961,6 +1961,93 @@ mod tests {
         ApiState::new(config, yaml)
     }
 
+    fn auth_state() -> ApiState {
+        let yaml = "cameras:\n  cam:\n    ffmpeg:\n      inputs:\n        - path: /tmp/x.mp4\n";
+        let mut config = NvrConfig::from_yaml_str(yaml).unwrap();
+        config.auth.enabled = true;
+        config.auth.user = "admin".into();
+        config.auth.password = "secret".into();
+        config.auth.token = "tok".into();
+        ApiState::new(config, yaml)
+    }
+
+    #[tokio::test]
+    async fn auth_disabled_by_default() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/version")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn auth_requires_credentials() {
+        let response = router(auth_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/version")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn auth_accepts_bearer_token() {
+        let response = router(auth_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/version")
+                    .header("authorization", "Bearer tok")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn auth_accepts_basic_credentials() {
+        let encoded =
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "admin:secret");
+        let response = router(auth_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/version")
+                    .header("authorization", format!("Basic {encoded}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn auth_rejects_wrong_basic_password() {
+        let encoded =
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "admin:wrong");
+        let response = router(auth_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/version")
+                    .header("authorization", format!("Basic {encoded}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
     async fn body_string(response: Response) -> String {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         String::from_utf8(bytes.to_vec()).unwrap()
