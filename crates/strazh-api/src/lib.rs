@@ -257,7 +257,7 @@ pub struct ApiState {
     pub face_db_path: Option<PathBuf>,
     /// SQLite database with persons and event links.
     pub persons_db_path: Option<PathBuf>,
-    /// Base URL of go2rtc HLS (e.g. https://nvr.cloud-basis.ru:1984).
+    /// Base URL of go2rtc HLS (e.g. https://nvr.example.com:1984).
     pub live_url: Option<String>,
     /// FFmpeg binary for frame extraction and remuxing.
     pub ffmpeg: PathBuf,

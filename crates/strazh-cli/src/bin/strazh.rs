@@ -495,7 +495,7 @@ enum Command {
         #[arg(long)]
         api_addr: Option<String>,
 
-        /// go2rtc base URL for live HLS (e.g. https://nvr.cloud-basis.ru:1984).
+        /// go2rtc base URL for live HLS (e.g. https://nvr.example.com:1984).
         #[arg(long)]
         live_url: Option<String>,
     },

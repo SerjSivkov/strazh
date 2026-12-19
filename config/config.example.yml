@@ -1,9 +1,8 @@
-# Пример конфига strazh.
+# Пример конфига Strazh.
 #
-# Это подмножество Frigate-конфига. Сейчас strazh-bench его не читает (бенчмарк
-# принимает аргументы CLI), но структура используется в Phase 1. Неизвестные
-# ключи игнорируются, чтобы конфиг из внешнего генератора
-# загружался без правок.
+# Это подмножество конфига Frigate; неизвестные ключи игнорируются.
+# Бенчмарки принимают параметры через CLI, этот файл используется
+# только рантаймом (`strazh run` / `strazh serve`).
 
 mqtt:
   enabled: false
@@ -15,11 +14,8 @@ telegram:
   bot_token: ""
   chat_id: ""
   persons: []
-  public_url: https://strazh.cloud-basis.ru
-  # host: 192.168.1.10
-  # user: strazh
-  # password: secret
-  # Topic prefix: strazh by default; use "frigate" for Frigate-compatible consumers.
+  public_url: https://example.com
+  # Префикс topic по умолчанию "strazh"; "frigate" — для совместимости.
   topic_prefix: strazh
 
 # GenAI-обогащение событий (M11.6). Необязательный HTTP-сайдкар.

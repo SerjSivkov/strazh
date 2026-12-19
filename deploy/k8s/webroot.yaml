@@ -4,7 +4,7 @@
 # cluster, so the challenge directory is mounted into a pod instead.
 #
 #   kubectl apply -f deploy/k8s/webroot.yaml
-#   certbot certonly --webroot -w /var/www/html -d strazh.cloud-basis.ru ...
+#   certbot certonly --webroot -w /var/www/html -d strazh.example.com ...
 
 apiVersion: apps/v1
 kind: Deployment

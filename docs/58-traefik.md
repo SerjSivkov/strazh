@@ -1,7 +1,7 @@
 # 58. HTTPS через Traefik (k3s)
 
-`https://strazh.cloud-basis.ru/` обслуживается так же, как
-`https://nvr.cloud-basis.ru/`: k3s Traefik терминирует TLS, Service без
+`https://strazh.example.com/` обслуживается так же, как
+`https://nvr.example.com/`: k3s Traefik терминирует TLS, Service без
 селектора указывает на контейнер Strazh на хосте.
 
 ## Схема
@@ -50,19 +50,19 @@ HTTP-01 через webroot:
 ```bash
 mkdir -p /var/www/html/.well-known/acme-challenge
 certbot certonly --webroot -w /var/www/html \
-  -d strazh.cloud-basis.ru --cert-name strazh.cloud-basis.ru \
+  -d strazh.example.com --cert-name strazh.example.com \
   --non-interactive --agree-tos
 
 kubectl create secret tls strazh-tls -n default \
-  --cert=/etc/letsencrypt/live/strazh.cloud-basis.ru/fullchain.pem \
-  --key=/etc/letsencrypt/live/strazh.cloud-basis.ru/privkey.pem \
+  --cert=/etc/letsencrypt/live/strazh.example.com/fullchain.pem \
+  --key=/etc/letsencrypt/live/strazh.example.com/privkey.pem \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
 Продление — `/opt/strazh/renew_cert.sh` + cron (ежедневно 04:20):
 
 ```bash
-certbot renew --cert-name strazh.cloud-basis.ru --non-interactive
+certbot renew --cert-name strazh.example.com --non-interactive
 # затем обновить secret strazh-tls
 ```
 
@@ -72,13 +72,13 @@ certbot renew --cert-name strazh.cloud-basis.ru --non-interactive
 ## Проверка
 
 ```bash
-curl -s https://strazh.cloud-basis.ru/api/version
+curl -s https://strazh.example.com/api/version
 # {"service":"strazh","version":"0.1.0"}
 
-curl -s https://strazh.cloud-basis.ru/api/stats | head -c 200
+curl -s https://strazh.example.com/api/stats | head -c 200
 ```
 
-Сертификат: Let's Encrypt, SAN `strazh.cloud-basis.ru`, действует до
+Сертификат: Let's Encrypt, SAN `strazh.example.com`, действует до
 2027-03-06.
 
 ## Безопасность

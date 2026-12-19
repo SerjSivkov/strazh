@@ -39,7 +39,7 @@
    🚨 Обнаружена персона: <b>Иван</b>
    Камера: gcom_00000034
    Время: 2026-12-18 16:23:45
-   Снапшот: https://strazh.cloud-basis.ru/api/events/.../snapshot.jpg
+   Снапшот: https://strazh.example.com/api/events/.../snapshot.jpg
    ```
 
 5. При ошибке отправки — retry 1 раз с backoff, затем warn в лог; камера

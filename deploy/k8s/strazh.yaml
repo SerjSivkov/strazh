@@ -1,7 +1,7 @@
-# Strazh behind k3s Traefik (same pattern as nvr.cloud-basis.ru).
+# Strazh behind k3s Traefik (same pattern as nvr.example.com).
 #
 # 1. Publish the container on the node: -p 5001:5000.
-# 2. Replace 192.168.0.29 with the node's internal IP if different.
+# 2. Replace 192.0.2.10 with the node's internal IP if different.
 # 3. Apply: kubectl apply -f deploy/k8s/strazh.yaml
 # 4. Issue a certificate and create the strazh-tls secret (docs/58-traefik.md).
 
@@ -23,7 +23,7 @@ metadata:
   namespace: default
 subsets:
   - addresses:
-      - ip: 192.168.0.29
+      - ip: 192.0.2.10
     ports:
       - port: 5001
 
@@ -41,10 +41,10 @@ spec:
   ingressClassName: traefik
   tls:
     - hosts:
-        - strazh.cloud-basis.ru
+        - strazh.example.com
       secretName: strazh-tls
   rules:
-    - host: strazh.cloud-basis.ru
+    - host: strazh.example.com
       http:
         paths:
           - path: /
@@ -67,7 +67,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: strazh.cloud-basis.ru
+    - host: strazh.example.com
       http:
         paths:
           - path: /.well-known/acme-challenge
