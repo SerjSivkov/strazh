@@ -2083,6 +2083,7 @@ dependencies = [
  "tokio-tungstenite",
  "tower",
  "tracing",
+ "ureq",
  "zip",
 ]
 

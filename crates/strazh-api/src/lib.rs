@@ -423,6 +423,7 @@ pub fn router(state: ApiState) -> Router {
             get(vod_file_handler),
         )
         .route("/api/vod/download", get(vod_download_handler))
+        .route("/api/live/:camera/*path", get(live_proxy_handler))
         .route("/ws", get(ws_handler))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -509,13 +510,12 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
             motion_threshold: camera.motion.threshold,
             motion_frame_height: camera.motion.frame_height,
             motion_mask_count: camera.motion.mask.len(),
-            live_url: state.live_url.as_ref().map(|base| {
-                format!(
-                    "{}/api/stream.m3u8?src={}",
-                    base.trim_end_matches('/'),
-                    camera.name
-                )
-            }),
+            // Serve live through our own proxy so go2rtc's relative playlist
+            // URLs resolve correctly in hls.js (avoids cross-origin path bugs).
+            live_url: state
+                .live_url
+                .as_ref()
+                .map(|_| format!("/api/live/{}/master.m3u8", camera.name)),
         })
         .collect();
 
@@ -1949,6 +1949,100 @@ struct VodDownloadParams {
     end: f64,
 }
 
+/// Proxy go2rtc HLS and rewrite relative playlist URLs so hls.js resolves
+/// them against our origin. `/api/live/<cam>/master.m3u8` fetches go2rtc's
+/// `/api/stream.m3u8?src=<cam>`; other paths are forwarded under `/api/`.
+async fn live_proxy_handler(
+    State(state): State<ApiState>,
+    AxumPath((camera, path)): AxumPath<(String, String)>,
+    Query(query): Query<std::collections::BTreeMap<String, String>>,
+) -> Result<Response, ApiError> {
+    ensure_camera(&state, &camera)?;
+    let base = state
+        .live_url
+        .as_ref()
+        .ok_or_else(|| ApiError::unavailable("live URL is not configured"))?
+        .trim_end_matches('/')
+        .to_string();
+
+    let (upstream, prefix) = if path == "master.m3u8" {
+        (
+            format!("{base}/api/stream.m3u8?src={camera}"),
+            format!("/api/live/{camera}/hls"),
+        )
+    } else {
+        let query_string = query
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect::<Vec<_>>()
+            .join("&");
+        let separator = if query_string.is_empty() { "" } else { "?" };
+        (
+            format!("{base}/api/{path}{separator}{query_string}"),
+            format!("/api/live/{camera}/hls"),
+        )
+    };
+
+    let body = tokio::task::spawn_blocking(move || -> Result<(String, String), ApiError> {
+        let response = ureq::get(&upstream)
+            .timeout(std::time::Duration::from_secs(10))
+            .call()
+            .map_err(|error| ApiError::internal(format!("live upstream: {error}")))?;
+        let text = response
+            .into_string()
+            .map_err(|error| ApiError::internal(format!("live body: {error}")))?;
+        Ok((text, prefix))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    let content_type = if path.ends_with(".m3u8") {
+        "application/vnd.apple.mpegurl"
+    } else {
+        "video/mp2t"
+    };
+    // Rewrite relative references in playlists to our proxy prefix.
+    let rewritten = if path.ends_with(".m3u8") {
+        rewrite_hls_relative(&body.0, &body.1)
+    } else {
+        body.0
+    };
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        rewritten,
+    )
+        .into_response())
+}
+
+/// Rewrite relative HLS playlist/segment lines to absolute proxy paths.
+fn rewrite_hls_relative(playlist: &str, prefix: &str) -> String {
+    playlist
+        .lines()
+        .map(|line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                return line.to_string();
+            }
+            if trimmed.starts_with("http://")
+                || trimmed.starts_with("https://")
+                || trimmed.starts_with('/')
+            {
+                return line.to_string();
+            }
+            // Relative: master -> "hls/playlist.m3u8?id=..." becomes
+            // "<prefix>/hls/playlist.m3u8?id=..."; variant -> "segment.ts?..."
+            // becomes "<prefix>/segment.ts?..." (prefix already includes /hls).
+            let rest = trimmed.strip_prefix("hls/").unwrap_or(trimmed);
+            format!("{prefix}/{rest}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn is_safe_vod_file(name: &str) -> bool {
     if name == "master.m3u8" || name == "index.m3u8" || name == "init.mp4" {
         return true;
@@ -2204,6 +2298,17 @@ mod tests {
     async fn body_string(response: Response) -> String {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn rewrite_hls_relative_paths() {
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhls/playlist.m3u8?id=abc\n";
+        let out = rewrite_hls_relative(master, "/api/live/cam1/hls");
+        assert!(out.contains("/api/live/cam1/hls/playlist.m3u8?id=abc"));
+
+        let variant = "#EXTM3U\n#EXTINF:0.5,\nsegment.ts?id=x&n=0\n";
+        let out = rewrite_hls_relative(variant, "/api/live/cam1/hls");
+        assert!(out.contains("/api/live/cam1/hls/segment.ts?id=x&n=0"));
     }
 
     #[test]
