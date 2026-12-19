@@ -4,7 +4,11 @@
 Проект следует [Semantic Versioning](https://semver.org/lang/ru/):
 `0.1.x` — прототип, API и БД могут меняться без миграции.
 
-## [Unreleased]
+## [0.2.0] — 2026-12-19
+
+Первый публичный релиз на GitHub/GHCR: весь M11 (LPR, аудио, GenAI,
+семантический поиск, motion tuner), FaceNet вместо ArcFace, обновлённые README
+и инструкции по запуску готового образа.
 
 ### Исправлено
 - Фото персон открываются в модалке события (как на странице камеры), а не
@@ -115,5 +119,6 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.2.0
 [0.1.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.1.0
