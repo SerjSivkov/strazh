@@ -11,6 +11,9 @@
   по умолчанию выключена. Тесты: disabled/basic/token/wrong-password.
 - M13.2: HTTP Range для `clip.mp4` (206/416, `Accept-Ranges`, `Content-Range`);
   аудио сохраняется при remuxe `-c copy`, если есть в сегментах.
+- M13.9: страница «Мультивью» — до 9 камер одновременно (Live или архив за
+  период), синхронное play/pause/seek, ZIP-скачивание клипов
+  (`GET /api/vod/download`), docs/71.
 
 ## [0.2.1] — 2026-12-19
 

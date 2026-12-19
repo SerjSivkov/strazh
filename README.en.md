@@ -29,8 +29,9 @@ Frigate. It was started as a lower-CPU alternative to Frigate.
   gallery; LPR (YOLOv9 + PaddleOCR) with known plates.
 - **Extensions:** audio detection, GenAI descriptions and semantic search via
   optional HTTP sidecars.
-- **UI:** cameras (with go2rtc Live), events, recordings, persons, timeline,
-  logs, system, motion tuner with a mask editor.
+- **UI:** cameras (with go2rtc Live), events, recordings, multiview (up to 9
+  cameras at once + ZIP download), persons, timeline, logs, system, motion
+  tuner with a mask editor.
 - **Docker:** Debian-based image, API on `:5000`, healthcheck, example
   docker-compose and k3s/Traefik manifests.
 

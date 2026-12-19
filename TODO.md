@@ -264,6 +264,9 @@ axum. Аналог Frigate UI: камеры, события, записи, си�
       disabled/basic/token/неверный пароль; README/SECURITY обновлены.
 - [x] **M13.2** HTTP Range для clip.mp4 (206/416, Accept-Ranges, Content-Range);
       аудио сохраняется при `-c copy`, если есть в сегментах. Тесты range.
+- [x] **M13.9** Мультивью: страница `#/multiview` с выбором до 9 камер,
+      Live (go2rtc) или архив за период, синхронное play/pause/seek,
+      ZIP-скачивание через `/api/vod/download` (docs/71).
 - [ ] **M13.3** Birdseye-вид: сейчас конфиг есть, рендера нет. Нужна
       мозаика кадров камер в отдельном потоке с низким fps.
 - [ ] **M13.4** Транскрипция аудио (Whisper/sherpa-onnx sidecar) и поиск
