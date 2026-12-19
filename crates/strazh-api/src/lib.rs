@@ -422,6 +422,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/vod/:camera/start/:start/end/:end/:file",
             get(vod_file_handler),
         )
+        .route("/api/vod/download", get(vod_download_handler))
         .route("/ws", get(ws_handler))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -1852,6 +1853,102 @@ async fn event_clip_handler(
     Ok(mp4_response_with_range(range.as_deref(), bytes))
 }
 
+/// Download a ZIP archive with one MP4 per selected camera for a time range.
+/// Maximum 9 cameras (3×3 grid) and 2 GB total to protect the host.
+async fn vod_download_handler(
+    State(state): State<ApiState>,
+    Query(params): Query<VodDownloadParams>,
+) -> Result<Response, ApiError> {
+    const MAX_CAMERAS: usize = 9;
+    const MAX_TOTAL_BYTES: usize = 2 * 1024 * 1024 * 1024;
+
+    let cameras: Vec<String> = params
+        .cameras
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect();
+    if cameras.is_empty() {
+        return Err(ApiError::bad_request("no cameras selected"));
+    }
+    if cameras.len() > MAX_CAMERAS {
+        return Err(ApiError::bad_request("at most 9 cameras can be downloaded"));
+    }
+    for camera in &cameras {
+        ensure_camera(&state, camera)?;
+    }
+    if params.end <= params.start {
+        return Err(ApiError::bad_request("end must be greater than start"));
+    }
+
+    let db_path = events_db(&state)?;
+    let ffmpeg = state.ffmpeg.clone();
+    let (start, end) = (params.start, params.end);
+
+    let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut buffer);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated)
+                .compression_level(Some(4));
+            let mut total = 0usize;
+
+            for camera in cameras {
+                let clip = match build_clip(&db_path, &ffmpeg, &camera, start, end) {
+                    Ok(clip) => clip,
+                    Err(error) if error.status == StatusCode::NOT_FOUND => continue, // no recording — skip camera
+                    Err(error) => return Err(error),
+                };
+                total = total.saturating_add(clip.len());
+                if total > MAX_TOTAL_BYTES {
+                    return Err(ApiError::bad_request("requested clips exceed 2 GB"));
+                }
+                let name = format!(
+                    "{}_{}_{}.mp4",
+                    sanitize_camera(&camera),
+                    start as i64,
+                    end as i64
+                );
+                zip.start_file(name, options)
+                    .map_err(|error| ApiError::internal(error.to_string()))?;
+                std::io::Write::write_all(&mut zip, &clip)
+                    .map_err(|error| ApiError::internal(error.to_string()))?;
+            }
+            zip.finish()
+                .map_err(|error| ApiError::internal(error.to_string()))?;
+        }
+        Ok(buffer.into_inner())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    let filename = format!("strazh_{}_{}.zip", start as i64, end as i64);
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/zip"),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+                    .unwrap_or_else(|_| HeaderValue::from_static("attachment")),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct VodDownloadParams {
+    cameras: String,
+    start: f64,
+    end: f64,
+}
+
 fn is_safe_vod_file(name: &str) -> bool {
     if name == "master.m3u8" || name == "index.m3u8" || name == "init.mp4" {
         return true;
@@ -2159,6 +2256,49 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&body[..], b"abcdef");
+    }
+
+    #[tokio::test]
+    async fn vod_download_rejects_no_cameras() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/vod/download?cameras=&start=100&end=110")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn vod_download_rejects_more_than_nine_cameras() {
+        let cameras = (0..10).map(|n| format!("cam{n}")).collect::<Vec<_>>().join(",");
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/vod/download?cameras={cameras}&start=100&end=110"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn vod_download_rejects_bad_range() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/vod/download?cameras=cam&start=110&end=100")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
