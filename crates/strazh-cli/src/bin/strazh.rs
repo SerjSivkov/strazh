@@ -384,6 +384,11 @@ enum Command {
         #[arg(long)]
         record_dir: Option<String>,
 
+        /// Only record these cameras (repeatable). Empty = all cameras.
+        /// Use to avoid recording low-value cameras and filling the disk.
+        #[arg(long = "record-camera")]
+        record_cameras: Vec<String>,
+
         /// Frigate-style recordings directory
         /// (`recordings/YYYY-MM-DD/HH/<cam>/<ts>.mp4`). Requires `--record-dir`.
         #[arg(long)]
@@ -634,6 +639,7 @@ fn main() -> Result<()> {
             hwaccel,
             hwaccel_device,
             record_dir,
+            record_cameras,
             recordings_dir,
             db_path,
             retain_days,
@@ -717,6 +723,7 @@ fn main() -> Result<()> {
                     hwaccel,
                     hwaccel_device,
                     record_dir,
+                    record_cameras,
                     recordings_dir: recordings_dir.map(PathBuf::from),
                     db_path: db_path.map(PathBuf::from),
                     retain_days,
@@ -989,6 +996,7 @@ struct RunOptions {
     hwaccel: String,
     hwaccel_device: Option<String>,
     record_dir: Option<String>,
+    record_cameras: Vec<String>,
     recordings_dir: Option<PathBuf>,
     db_path: Option<PathBuf>,
     retain_days: u32,
@@ -1979,6 +1987,12 @@ fn motion_config_with_override(
     cfg
 }
 
+/// Whether a camera should be recorded given the optional allow-list.
+/// Empty allow-list means all cameras (backwards compatible).
+fn record_camera_allowed(allow: &[String], camera: &str) -> bool {
+    allow.is_empty() || allow.iter().any(|name| name == camera)
+}
+
 fn run_camera(
     camera: CameraConfig,
     config: Arc<NvrConfig>,
@@ -2093,7 +2107,8 @@ fn run_camera_once(
         CaptureMode::Keyframe
     };
 
-    let record = if camera.record_enabled(&config.record) {
+    let record_allowed = record_camera_allowed(&options.record_cameras, &camera.name);
+    let record = if record_allowed && camera.record_enabled(&config.record) {
         options.record_dir.as_ref().map(|directory| RecordOutput {
             directory: directory.clone(),
             filename_pattern: format!("{}@%Y%m%d%H%M%S%z.mp4", camera.name),
@@ -2742,3 +2757,22 @@ extern "C" fn handle_sigint(_signal: libc::c_int) {
 
 #[cfg(not(unix))]
 fn install_sigint() {}
+
+#[cfg(test)]
+mod tests {
+    use super::record_camera_allowed;
+
+    #[test]
+    fn empty_allow_list_records_all_cameras() {
+        assert!(record_camera_allowed(&[], "cam1"));
+        assert!(record_camera_allowed(&[], "cam2"));
+    }
+
+    #[test]
+    fn allow_list_records_only_listed_cameras() {
+        let allow = vec!["cam1".to_string(), "cam3".to_string()];
+        assert!(record_camera_allowed(&allow, "cam1"));
+        assert!(record_camera_allowed(&allow, "cam3"));
+        assert!(!record_camera_allowed(&allow, "cam2"));
+    }
+}

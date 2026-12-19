@@ -14,6 +14,7 @@ FACES_DIR="${STRAZH_FACES_DIR:-/media/frigate/strazh/faces}"
 API_ADDR="${STRAZH_API_ADDR:-0.0.0.0:5000}"
 RETAIN_DAYS="${STRAZH_RETAIN_DAYS:-3}"
 RECORD="${STRAZH_RECORD:-1}"
+RECORD_CAMERAS="${STRAZH_RECORD_CAMERAS:-}"
 
 if [ ! -f "$CONFIG" ]; then
     echo "strazh: config not found: $CONFIG" >&2
@@ -44,6 +45,15 @@ if [ "$RECORD" = "1" ]; then
         --recordings-dir "$RECORDINGS_DIR" \
         --db-path "$DB_PATH" \
         --retain-days "$RETAIN_DAYS"
+    # Optional comma-separated camera list; empty = all cameras.
+    if [ -n "$RECORD_CAMERAS" ]; then
+        old_ifs=$IFS
+        IFS=','
+        for camera in $RECORD_CAMERAS; do
+            [ -n "$camera" ] && set -- "$@" --record-camera "$camera"
+        done
+        IFS=$old_ifs
+    fi
 fi
 
 set -- "$@" \
