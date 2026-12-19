@@ -60,7 +60,7 @@ docker run -d --name strazh --restart unless-stopped \
   -v "$PWD/config/config.yml:/config/config.yml:ro" \
   -v "$PWD/media:/media/frigate" \
   -v "$PWD/models:/models:ro" \
-  ghcr.io/serjsivkov/strazh:latest
+  serjsivkov/strazh:latest
 ```
 
 Or build from source:

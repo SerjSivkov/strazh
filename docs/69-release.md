@@ -1,7 +1,12 @@
 # 69. Релиз и публикация образа (M12.7)
 
 Исходники: https://github.com/SerjSivkov/strazh
-Образ: `ghcr.io/serjsivkov/strazh`
+Образы:
+- Docker Hub: `serjsivkov/strazh` (рекомендуемый для пользователей)
+- GHCR: `ghcr.io/serjsivkov/strazh`
+
+Оба образа собираются для `linux/amd64` и `linux/arm64` (multiarch manifest),
+поэтому `docker run` выбирает нужную архитектуру автоматически.
 
 ## Как пользователю запустить готовый образ
 
@@ -19,7 +24,7 @@ docker run -d --name strazh --restart unless-stopped \
   -v "$PWD/config/config.yml:/config/config.yml:ro" \
   -v "$PWD/media:/media/frigate" \
   -v "$PWD/models:/models:ro" \
-  ghcr.io/serjsivkov/strazh:latest
+  serjsivkov/strazh:latest
 ```
 
 Если изображение приватное: `docker login ghcr.io -u <user>` с PAT, имеющим
@@ -34,6 +39,19 @@ chmod +x download-models.sh && ./download-models.sh detector
 # пересоздайте контейнер с -e STRAZH_DETECTOR=openvino
 ```
 
+## Настройка секретов для Docker Hub
+
+Чтобы образ автоматически выкладывался на Docker Hub по каждому тегу, добавьте
+в репозитории GitHub два секрета (Settings → Secrets and variables → Actions):
+
+| Секрет | Значение |
+| --- | --- |
+| `DOCKERHUB_USERNAME` | `serjsivkov` |
+| `DOCKERHUB_TOKEN` | Access Token из https://hub.docker.com/settings/security (право `Read, Write, Delete`) |
+
+Без этих секретов workflow публикует только GHCR (шаг Docker Hub пропускается).
+Секреты не попадают в логи и не коммитятся.
+
 ## Как мейнтейнеру выпустить версию
 
 1. Убедиться, что `master` зелёный (CI: fmt/clippy/test/ONNX smoke/Docker build).
@@ -42,11 +60,11 @@ chmod +x download-models.sh && ./download-models.sh detector
 3. Обновить версию в `Cargo.toml` (workspace `version`) при необходимости.
 4. Создать и запушить тег:
    ```bash
-   git tag -a v0.1.0 -m "Strazh 0.1.0"
-   git push origin v0.1.0
+   git tag -a v0.2.1 -m "Strazh 0.2.1"
+   git push origin v0.2.1
    ```
-5. Workflow `.github/workflows/publish.yml` соберёт и опубликует образ в GHCR
-   с тегами `0.1.0`, `0.1`, `latest`.
+5. Workflow `.github/workflows/publish.yml` соберёт multiarch-образы
+   (amd64+arm64) и опубликует их в GHCR и Docker Hub с тегами версии и `latest`.
 6. Создать GitHub Release с тем же тегом и описанием из CHANGELOG.
 
 Права: workflow использует встроенный `GITHUB_TOKEN` с `packages: write`.
@@ -54,6 +72,7 @@ chmod +x download-models.sh && ./download-models.sh detector
 
 ## Ограничения
 
-- Образ собирается только для `linux/amd64` (arm64 не проверен — TODO M15.2).
+- Образ собирается для `linux/amd64` и `linux/arm64`; arm64 пока не проверен
+  на реальном железе (TODO M15.2).
 - Размер образа ~768 МБ (TODO M15.3 — уменьшение).
 - Модели не входят в образ по соображениям размера и лицензий.
