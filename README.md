@@ -2,121 +2,134 @@
 
 [English](README.en.md) | **Русский**
 
-[История изменений](CHANGELOG.md)
+[История изменений](CHANGELOG.md) · [План](TODO.md) · [Сравнение с Frigate](docs/60-frigate-parity.md)
 
-NVR-ядро на Rust: захват → декодирование → motion → детекция → трекинг →
-запись → API → веб-интерфейс. Совместимо с конфигом и раскладкой записей
-Frigate, но не зависит от его кода и процессов.
+NVR-сервер на Rust: захват с камер → motion → детекция → трекинг → события →
+запись → REST API → веб-интерфейс. Читает конфиг и пишет записи в раскладке
+Frigate, но не использует его код или процессы. Изначально создавался как
+альтернатива Frigate с меньшим потреблением CPU.
 
-> **Статус:** рабочий прототип. Реализованы захват, motion, детекция
-> (tract / ONNX Runtime / OpenVINO / sidecar), трекинг, зоны, события,
-> снапшоты, MQTT, запись с SQLite-индексом и retention, VOD/HLS,
-> preview-кадры, HTTP API, WebSocket, лица (YuNet + ArcFace/FaceNet),
-> Docker-образ, HTTPS через Traefik и веб-интерфейс.
+> **Статус:** рабочий продукт, готов к установке на свой сервер. Большинство
+> возможностей Frigate реализовано (см. [таблицу](docs/60-frigate-parity.md)).
+> Модели в репозиторий не входят — скачиваются отдельно; без моделей работает
+> motion-детекция и запись.
 
-## Сравнение с Frigate
+## Что умеет
 
-Замеры на одном хосте (6 vCPU), Frigate 0.18.3 и Strazh работают рядом.
-Абсолютные значения зависят от нагрузки; важны соотношения.
+- **Захват:** FFmpeg, режимы `full` и `keyframe-only` (`-skip_frame nokey`),
+  hwaccel (VAAPI/QSV/NVDEC/VideoToolbox), watchdog и перезапуск.
+- **Motion:** SIMD-детекция, маски-полигоны, калибровка, lightning guard.
+- **Детекция:** регионы как у Frigate, NMS/фильтры, бэкенды tract-onnx,
+  ONNX Runtime, OpenVINO, sidecar (Coral/Hailo/DeepX).
+- **События:** трекинг IoU+velocity, зоны, stationary/loitering, снапшоты,
+  review-статусы, MQTT (`strazh/...`, префикс настраивается), bulk-операции.
+- **Запись:** сегменты в раскладке Frigate, SQLite-индекс, retention, clip.mp4,
+  VOD/HLS, preview-кадры 1 fps.
+- **Лица и номера:** YuNet + FaceNet/ArcFace, персоны с ID и галереей фото;
+  LPR (YOLOv9 + PaddleOCR) с известными номерами.
+- **Расширения:** аудиодетекция, GenAI-описания и семантический поиск через
+  опциональные HTTP-сайдкары.
+- **UI:** камеры (включая Live через go2rtc), события, записи, персоны,
+  таймлайн, логи, система, motion tuner с редактором масок.
+- **Docker:** образ на базе Debian, API на `:5000`, healthcheck, пример
+  docker-compose и k3s/Traefik-манифесты.
 
-### Motion-only камеры: keyframe-only
+## Требования
 
-![CPU: 3 motion-only cameras](docs/assets/cpu-motion-only.svg)
+- Linux x86_64 с Docker Engine 24+ и Compose v2 (образ содержит нативные
+  библиотеки OpenVINO/ONNX Runtime; arm64 не проверялся).
+- Камеры с RTSP или HLS-потоком (H.264), доступные с хоста.
+- Для object detection / лиц / LPR — модель (скачивается отдельно, см. ниже).
+- 4 ГБ RAM и 2+ CPU на 4–8 камер; точные цифры зависят от потока и детектора.
 
-Три motion-only камеры (detect выключен, 1 fps): Frigate декодирует все
-кадры — **100.6% CPU**, Strazh использует `-skip_frame nokey` — **19.2%
-CPU**, то есть **в 5.24 раза меньше** на том же железе.
+Модели **не лежат в git** (`models/` в `.gitignore`) и не включаются в образ.
 
-### Скорость motion-детектора
-
-![Motion latency](docs/assets/motion-latency.svg)
-
-На разрешении 180p Strazh примерно **в 2 раза быстрее** OpenCV-пути
-Frigate (1.5 против 3.1 мс на кадр 720p). На 100p — примерно **в 1.4 раза
-медленнее**: целочисленный downscale с factor 7 уступает
-`cv2.resize(INTER_AREA)`.
-
-### Детектор и лица: честные ограничения
-
-- 4 detect-камеры после cutover (M9.2): Frigate освободил ~174% CPU,
-  Strazh занял ~187% — **паритет**, пока OpenVINO-детектор работает на
-  5 fps. Выигрыш даёт keyframe на motion-only камерах и тюнинг детектора.
-- Лица: ArcFace R50 в Strazh **примерно в 6 раз медленнее** FaceNet small
-  из Frigate. Для продакшена нужна лёгкая ONNX-модель (FaceNet/
-  MobileFaceNet) или GPU.
-
-![Face embedding latency](docs/assets/face-latency.svg)
-
-| Сценарий | Frigate | Strazh | Итог |
-| --- | ---: | ---: | --- |
-| 3 motion-only камеры, CPU | 100.6% | 19.2% | **5.24× меньше** |
-| Motion, 180p | 3.1 мс | 1.5 мс | **~2× быстрее** |
-| Motion, 100p | 1.7 мс | 2.4 мс | ~1.4× медленнее |
-| 4 detect-камеры (cutover) | 550% → 376% (13 → 9 камер) | +187% → **80%** (`detect_fps: 2`) | **2.3× лучше** |
-| Face embedding | 0.65 с | 4.1 с | ~6× медленнее |
-
-Подробные методики: [docs/54-motion-bench.md](docs/54-motion-bench.md),
-[docs/48-face-bench.md](docs/48-face-bench.md),
-[docs/10-server-baseline.md](docs/10-server-baseline.md).
-
-## Возможности
-
-- Frigate-совместимый YAML-конфиг (камеры, detect, motion, record, zones,
-  objects, MQTT, faces); неизвестные ключи игнорируются.
-- Захват через дочерний FFmpeg: full decode или keyframe-only, hwaccel
-  (VAAPI/QSV/NVDEC/VideoToolbox), watchdog и backoff.
-- Motion: downscale, SIMD diff/threshold, dilation, компоненты, маски,
-  калибровка и lightning guard.
-- Детекция: регионы Frigate, NMS/фильтры, бэкенды tract, ONNX Runtime
-  (load-dynamic), OpenVINO, Unix-socket sidecar.
-- Трекинг IOU + velocity, стационарные объекты, зоны, loitering.
-- События: жизненный цикл, снапшоты JPEG, MQTT (`strazh/...`,
-  настраиваемый префикс), SQLite.
-- Запись: сегменты в раскладке Frigate, SQLite-индекс, retention,
-  clip.mp4, VOD/HLS, preview-кадры 1 fps.
-- API: version/config/stats, камеры, summary и snapshot записей,
-  события + false positive, preview, VOD, WebSocket `/ws`.
-- Веб-интерфейс: камеры, события, записи, система.
-- Docker-образ и HTTPS через Traefik с basic auth.
-
-## Быстрый старт
-
-### Docker (рекомендуется)
+## Быстрый старт (Docker)
 
 ```bash
-cp config/config.example.yml config/config.yml
+git clone https://github.com/serjsivkov/strazh.git
+cd strazh
+cp config/config.example.yml config/config.yml   # обязательно укажите свои камеры
 mkdir -p models media
-
-# модель OpenVINO можно один раз скопировать из существующего Frigate
-docker cp frigate:/openvino-model/. ./models/
-
 docker compose up -d --build
 ```
 
-Открыть `http://localhost:5000` (или домен, настроенный через Traefik).
-Модель не обязательна: без неё запускается motion-only.
+Откройте `http://localhost:5000`. Без моделей работает motion + запись —
+детекция объектов выключена (`STRAZH_DETECTOR=none`).
 
-### Локально
+Проверка:
+
+```bash
+curl http://localhost:5000/api/version
+docker logs strazh
+```
+
+### Включить детекцию объектов
+
+```bash
+./scripts/download-models.sh detector            # OpenVINO SSD (XML+BIN)
+STRAZH_DETECTOR=openvino docker compose up -d
+```
+
+Другие варианты: `yolo`, `face`, `lpr`, `all` — см. `./scripts/download-models.sh`.
+Путь к моделям меняется через `STRAZH_MODELS_DIR`.
+
+### Локальная сборка
 
 ```bash
 cargo build --release --features openvino,ort-dynamic
-./target/release/strazh validate --config config/config.example.yml
-./target/release/strazh run --config config/config.example.yml \
+./target/release/strazh validate --config config/config.yml
+./target/release/strazh run --config config/config.yml \
   --record-dir /tmp/cache --recordings-dir /tmp/recordings \
   --api-addr 127.0.0.1:5000
 ```
 
+## Безопасность
+
+**Встроенной аутентификации в API нет.** Не публикуйте порт 5000 наружу —
+закройте его reverse proxy с basic auth или firewall. Пример Traefik:
+[docs/58-traefik.md](docs/58-traefik.md). Секреты (MQTT-пароль, Telegram token)
+передавайте через env и не коммитьте: `STRAZH_TELEGRAM_TOKEN`, `!env`-тег в YAML.
+
+## Устранение неполадок
+
+| Симптом | Что проверить |
+| --- | --- |
+| `OpenVINO model not found` в логах | запустите `./scripts/download-models.sh detector` или верните `STRAZH_DETECTOR=none` |
+| Камера не подключается | URL из конфига доступен с хоста? `docker logs strazh`, `ffmpeg -i <url>` |
+| Нет событий | детектор выключен или ночь/нет движения; проверьте `/api/stats` |
+| Порт 5000 занят | измените mapping в `docker-compose.yml` |
+| Нет записи | проверьте `--record-dir`/`STRAZH_RECORD` и свободное место |
+
+Для отладки движения: `--debug-dir` (PGM+JSON кадры), см. docs/53.
+
+## Сравнение с Frigate
+
+Замеры на одном хосте (6 vCPU), Frigate 0.18.3 и Strazh рядом. Абсолютные
+значения зависят от нагрузки; важны отношения.
+
+| Сценарий | Frigate | Strazh | Итог |
+| --- | ---: | ---: | --- |
+| 3 motion-only камеры, CPU | 100.6% | 19.2% | **5.24× меньше** |
+| Motion, 180p | 3.1 мс | 1.5 мс | ~2× быстрее |
+| 13 камер, CPU контейнера | ~405% (9 активных) | ~168% (13 активных) | **~2.4× меньше** |
+| Эмбеддинг лица | 0.65 с (FaceNet small) | 0.34 с (FaceNet ONNX) | сопоставимо |
+
+Раньше Strazh использовал ArcFace R50 (2.4 с на эмбеддинг); сейчас прод
+переведён на FaceNet small ONNX — **7.1× быстрее** при том же качестве
+(подробности: [docs/48-face-bench.md](docs/48-face-bench.md)).
+
+Подробные методики: [docs/54](docs/54-motion-bench.md),
+[docs/68](docs/68-load-all-cameras.md), [docs/10](docs/10-server-baseline.md).
+
 ## Интерфейс
 
-- **Камеры** — сетка с preview (1 fps), статусами, fps и событиями.
-- **События** — фильтры по камере/label/времени, галерея, карточка со
-  снапшотом и клипом, отметка «ложное срабатывание».
-- **Записи** — сводка по дням и часам, HLS-плеер.
-- **Система** — версия, uptime, таблица метрик камер.
-
-Внешний доступ закрывается basic auth на ingress (см.
-[docs/58-traefik.md](docs/58-traefik.md)). API без встроенной
-аутентификации — не публикуйте порт напрямую.
+- **Камеры** — сетка с preview 1 fps, Live (go2rtc), motion tuner и маски.
+- **События** — фильтры (камера/label/номер/период), массовые операции,
+  семантический поиск, карточка со снапшотом и клипом.
+- **Записи** — сводка по дням/часам, HLS-плеер.
+- **Персоны** — известные/неизвестные лица, фото, ручная корректировка.
+- **Таймлайн / Логи / Система** — review-статусы, текстовые сводки, метрики.
 
 ## Архитектура
 
@@ -127,27 +140,23 @@ cargo build --release --features openvino,ort-dynamic
 | `strazh-motion` | motion-детектор, маски, debug dump |
 | `strazh-detect` | регионы, tensor prep, NMS, tract/ORT/OpenVINO/sidecar |
 | `strazh-track` | трекер, зоны, loitering |
-| `strazh-events` | события, снапшоты, MQTT |
+| `strazh-events` | события, снапшоты, MQTT, GenAI, семантика |
 | `strazh-record` | сегменты, SQLite, retention, VOD, preview |
 | `strazh-api` | axum API, WebSocket, SPA |
-| `strazh-face` | YuNet, выравнивание, эмбеддинги |
+| `strazh-face` / `strazh-lpr` / `strazh-audio` | лица, номера, звук |
 | `strazh-cli` | бинари `strazh`, `strazh-bench` |
 
-Подробнее: [docs/04-architecture.md](docs/04-architecture.md).
+Решения: [architecture/](architecture/), обзор — [docs/04-architecture.md](docs/04-architecture.md).
 
 ## Документация
 
-- [docs/05-roadmap.md](docs/05-roadmap.md) — этапы и статус.
-- [docs/10-server-baseline.md](docs/10-server-baseline.md) — baseline Frigate.
-- [docs/54-motion-bench.md](docs/54-motion-bench.md) — motion vs Frigate.
-- [docs/57-docker.md](docs/57-docker.md) — Docker-образ.
+- [docs/](docs/) — 68 документов: бенчмарки, API, конфиг, деплой, UI.
+- [docs/57-docker.md](docs/57-docker.md) — Docker.
 - [docs/58-traefik.md](docs/58-traefik.md) — HTTPS и basic auth.
-- [docs/59-ui.md](docs/59-ui.md) — интерфейс.
-- [docs/56-migration.md](docs/56-migration.md) — runbook миграции.
-- [architecture/](architecture/) — ADR.
+- [docs/60-frigate-parity.md](docs/60-frigate-parity.md) — что реализовано.
+- [TODO.md](TODO.md) — план и статус этапов.
 
 ## Лицензия
 
-MIT. Frigate тоже MIT; идеи и алгоритмы переиспользованы с указанием
-источника. «Frigate» — товарный знак Frigate, Inc.; проект называется
-Strazh и не аффилирован с ним.
+MIT. Идеи и алгоритмы Frigate переиспользованы с указанием источника.
+«Frigate» — товарный знак Frigate, Inc.; Strazh с ним не аффилирован.
