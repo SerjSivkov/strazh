@@ -18,7 +18,7 @@ function attachHls(video, url, opts = {}) {
     player.attachMedia(video);
     player.on(Hls.Events.ERROR, (_event, data) => {
       if (data.fatal) {
-        onStatus('ошибка HLS');
+        onStatus(`ошибка HLS: ${data.type}/${data.details}`);
         player.stopLoad();
       }
     });

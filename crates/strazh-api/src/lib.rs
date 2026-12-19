@@ -1983,29 +1983,35 @@ async fn live_proxy_handler(
         )
     };
 
-    let body = tokio::task::spawn_blocking(move || -> Result<(String, String), ApiError> {
+    let is_playlist = path.ends_with(".m3u8");
+    let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
         let response = ureq::get(&upstream)
             .timeout(std::time::Duration::from_secs(10))
             .call()
             .map_err(|error| ApiError::internal(format!("live upstream: {error}")))?;
-        let text = response
-            .into_string()
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        response
+            .into_reader()
+            .read_to_end(&mut bytes)
             .map_err(|error| ApiError::internal(format!("live body: {error}")))?;
-        Ok((text, prefix))
+        Ok(bytes)
     })
     .await
     .map_err(|error| ApiError::internal(error.to_string()))??;
 
-    let content_type = if path.ends_with(".m3u8") {
+    let content_type = if is_playlist {
         "application/vnd.apple.mpegurl"
     } else {
         "video/mp2t"
     };
-    // Rewrite relative references in playlists to our proxy prefix.
-    let rewritten = if path.ends_with(".m3u8") {
-        rewrite_hls_relative(&body.0, &body.1)
+    // Rewrite relative references in playlists (text) to our proxy prefix.
+    // Segments are binary MPEG-TS and must be passed through byte-for-byte.
+    let rewritten = if is_playlist {
+        let text = String::from_utf8_lossy(&body).to_string();
+        rewrite_hls_relative(&text, &prefix).into_bytes()
     } else {
-        body.0
+        body
     };
 
     Ok((
