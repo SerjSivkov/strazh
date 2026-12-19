@@ -2274,11 +2274,16 @@ mod tests {
 
     #[tokio::test]
     async fn vod_download_rejects_more_than_nine_cameras() {
-        let cameras = (0..10).map(|n| format!("cam{n}")).collect::<Vec<_>>().join(",");
+        let cameras = (0..10)
+            .map(|n| format!("cam{n}"))
+            .collect::<Vec<_>>()
+            .join(",");
         let response = router(test_state())
             .oneshot(
                 Request::builder()
-                    .uri(format!("/api/vod/download?cameras={cameras}&start=100&end=110"))
+                    .uri(format!(
+                        "/api/vod/download?cameras={cameras}&start=100&end=110"
+                    ))
                     .body(Body::empty())
                     .unwrap(),
             )

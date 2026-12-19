@@ -5,6 +5,34 @@ let refreshTimer = null;
 let eventsPage = 0;
 const EVENTS_PER_PAGE = 24;
 const selectedEvents = new Set();
+const selectedMulti = new Set();
+let multiHls = [];
+
+/** Attach an HLS (or native fallback) source to a video element. Returns a
+ *  destroy function; onStatus(msg) receives errors/status changes. */
+function attachHls(video, url, opts = {}) {
+  const onStatus = opts.onStatus || (() => {});
+  if (window.Hls && Hls.isSupported()) {
+    const player = new Hls(opts.config || { enableWorker: true, lowLatencyMode: !!opts.lowLatency });
+    player.loadSource(url);
+    player.attachMedia(video);
+    player.on(Hls.Events.ERROR, (_event, data) => {
+      if (data.fatal) {
+        onStatus('ошибка HLS');
+        player.stopLoad();
+      }
+    });
+    return () => { player.destroy(); };
+  }
+  video.src = url;
+  video.onerror = () => onStatus('ошибка воспроизведения');
+  return () => { video.removeAttribute('src'); video.load(); };
+}
+
+function destroyMultiHls() {
+  for (const destroy of multiHls) { try { destroy(); } catch (e) { /* ignore */ } }
+  multiHls = [];
+}
 
 async function api(path, options) {
   const response = await fetch(path, {
@@ -545,6 +573,209 @@ async function openEvent(id) {
   });
 
   document.body.appendChild(overlay);
+}
+
+/** Multi-camera simultaneous view: select up to 9 cameras, watch live or a
+ *  shared archive period, and download a ZIP of clips for the period. */
+async function renderMultiView() {
+  destroyMultiHls();
+  app.innerHTML = '<div class="empty">Загрузка…</div>';
+
+  let cameras = [];
+  try {
+    cameras = await api('/api/cameras');
+  } catch (error) {
+    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    return;
+  }
+
+  app.innerHTML = `
+    <section class="panel">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0">Мультивью <span class="muted small" id="multi-count">0 / 9</span></h2>
+        <div class="row">
+          <button id="multi-select-all">Выбрать все</button>
+          <button id="multi-clear">Снять все</button>
+        </div>
+      </div>
+      <div id="multi-cameras" class="multi-cameras">
+        ${cameras.map((camera) => `
+          <label class="multi-cam">
+            <input type="checkbox" data-multi-cam="${escapeAttr(camera.name)}">
+            <span>${escapeHtml(camera.friendly_name || camera.name)}</span>
+            ${camera.live_url ? '' : '<span class="badge off">нет live</span>'}
+          </label>`).join('')}
+      </div>
+      <div class="row" style="margin-top:.8rem;align-items:flex-end;flex-wrap:wrap">
+        <label class="multi-mode"><input type="radio" name="multi-mode" value="live" checked> Live</label>
+        <label class="multi-mode"><input type="radio" name="multi-mode" value="archive"> Архив</label>
+        <span id="multi-period" style="display:none" class="row">
+          <label>С <input type="datetime-local" id="multi-from"></label>
+          <label>По <input type="datetime-local" id="multi-to"></label>
+        </span>
+        <button id="multi-load">Показать</button>
+        <button id="multi-play">▶ Все</button>
+        <button id="multi-pause">⏸ Все</button>
+        <button id="multi-reset">↺ К началу</button>
+        <button id="multi-download" class="danger">Скачать ZIP</button>
+      </div>
+      <div id="multi-status" class="muted small" style="margin-top:.5rem"></div>
+    </section>
+    <section id="multi-grid" class="multi-grid"><div class="empty">Выберите камеры и нажмите «Показать»</div></section>
+  `;
+
+  const countEl = document.getElementById('multi-count');
+  const statusEl = document.getElementById('multi-status');
+  const grid = document.getElementById('multi-grid');
+  const periodEl = document.getElementById('multi-period');
+
+  function updateCount() {
+    countEl.textContent = `${selectedMulti.size} / 9`;
+    countEl.style.color = selectedMulti.size > 9 ? 'var(--err)' : '';
+  }
+  updateCount();
+
+  document.getElementById('multi-cameras').addEventListener('change', (event) => {
+    const input = event.target.closest('[data-multi-cam]');
+    if (!input) return;
+    if (input.checked) selectedMulti.add(input.dataset.multiCam);
+    else selectedMulti.delete(input.dataset.multiCam);
+    if (selectedMulti.size > 9) {
+      statusEl.textContent = 'Можно выбрать не более 9 камер (3×3)';
+      statusEl.style.color = 'var(--err)';
+    } else {
+      statusEl.textContent = '';
+    }
+    updateCount();
+  });
+  document.getElementById('multi-select-all').addEventListener('click', () => {
+    for (const input of document.querySelectorAll('[data-multi-cam]')) {
+      input.checked = true;
+      selectedMulti.add(input.dataset.multiCam);
+    }
+    updateCount();
+  });
+  document.getElementById('multi-clear').addEventListener('click', () => {
+    selectedMulti.clear();
+    for (const input of document.querySelectorAll('[data-multi-cam]')) input.checked = false;
+    destroyMultiHls();
+    grid.innerHTML = '<div class="empty">Выберите камеры и нажмите «Показать»</div>';
+    updateCount();
+  });
+
+  document.querySelectorAll('input[name="multi-mode"]').forEach((input) => {
+    input.addEventListener('change', () => {
+      periodEl.style.display = input.value === 'archive' && input.checked ? 'inline-flex' : 'none';
+    });
+  });
+
+  function selectedCameras() {
+    const list = [...selectedMulti];
+    if (list.length > 9) {
+      alert('Можно выбрать не более 9 камер (3×3)');
+      return null;
+    }
+    if (!list.length) {
+      statusEl.textContent = 'Выберите хотя бы одну камеру';
+      return null;
+    }
+    return list;
+  }
+
+  function periodRange() {
+    const from = document.getElementById('multi-from')?.value;
+    const to = document.getElementById('multi-to')?.value;
+    if (!from || !to) {
+      statusEl.textContent = 'Укажите период (С / По)';
+      return null;
+    }
+    const start = new Date(from).getTime() / 1000;
+    const end = new Date(to).getTime() / 1000;
+    if (!(end > start)) {
+      statusEl.textContent = 'Конец периода должен быть позже начала';
+      return null;
+    }
+    return { start, end };
+  }
+
+  document.getElementById('multi-load').addEventListener('click', () => {
+    const list = selectedCameras();
+    if (!list) return;
+    const archive = document.querySelector('input[name="multi-mode"]:checked').value === 'archive';
+    const range = archive ? periodRange() : null;
+    if (archive && !range) return;
+
+    destroyMultiHls();
+    grid.innerHTML = '';
+    statusEl.textContent = '';
+    statusEl.style.color = '';
+
+    for (const name of list) {
+      const camera = cameras.find((item) => item.name === name);
+      const tile = document.createElement('div');
+      tile.className = 'multi-tile';
+      tile.innerHTML = `
+        <video playsinline muted></video>
+        <div class="multi-tile-label">${escapeHtml(camera?.friendly_name || name)}</div>
+        <div class="multi-tile-status muted small">загрузка…</div>`;
+      grid.appendChild(tile);
+
+      const video = tile.querySelector('video');
+      const tileStatus = tile.querySelector('.multi-tile-status');
+      let url;
+      if (archive) {
+        url = `/api/vod/${encodeURIComponent(name)}/start/${range.start}/end/${range.end}/master.m3u8`;
+      } else if (camera?.live_url) {
+        url = camera.live_url;
+      } else {
+        tileStatus.textContent = 'live недоступен (нужен --live-url)';
+        continue;
+      }
+      const destroy = attachHls(video, url, {
+        lowLatency: !archive,
+        config: { manifestLoadingTimeOut: 60000, manifestLoadingMaxRetry: 2 },
+        onStatus: (msg) => { tileStatus.textContent = msg; },
+      });
+      multiHls.push(destroy);
+      tileStatus.textContent = archive ? 'архив' : 'live';
+    }
+  });
+
+  document.getElementById('multi-play').addEventListener('click', () => {
+    for (const video of grid.querySelectorAll('video')) video.play().catch(() => {});
+  });
+  document.getElementById('multi-pause').addEventListener('click', () => {
+    for (const video of grid.querySelectorAll('video')) video.pause();
+  });
+  document.getElementById('multi-reset').addEventListener('click', () => {
+    for (const video of grid.querySelectorAll('video')) {
+      try { video.currentTime = 0; } catch (e) { /* live stream */ }
+    }
+  });
+  document.getElementById('multi-download').addEventListener('click', async () => {
+    const list = selectedCameras();
+    if (!list) return;
+    const range = periodRange();
+    if (!range) return;
+    statusEl.textContent = 'Готовим ZIP…';
+    try {
+      const response = await fetch(`/api/vod/download?cameras=${encodeURIComponent(list.join(','))}&start=${range.start}&end=${range.end}`);
+      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `strazh_${Math.floor(range.start)}_${Math.floor(range.end)}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      statusEl.textContent = `Архив скачан (${(blob.size / 1024 / 1024).toFixed(1)} МБ)`;
+    } catch (error) {
+      statusEl.textContent = `Ошибка скачивания: ${error.message}`;
+      statusEl.style.color = 'var(--err)';
+    }
+  });
 }
 
 let hlsPlayer = null;
@@ -1231,6 +1462,7 @@ const pages = {
   dashboard: renderDashboard,
   events: renderEvents,
   recordings: renderRecordings,
+  multiview: renderMultiView,
   persons: renderPersons,
   timeline: renderTimeline,
   log: () => renderLog(),
@@ -1246,6 +1478,7 @@ function route() {
     hlsPlayer.destroy();
     hlsPlayer = null;
   }
+  destroyMultiHls();
 
   const hash = location.hash.replace(/^#\/?/, '');
   const parts = hash.split('/');
