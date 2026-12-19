@@ -41,6 +41,12 @@
 | [0008](adr-0008-onnx-backend.md) | ONNX-бэкенд: tract-onnx вместо ort | accepted |
 | [0009](adr-0009-ort-load-dynamic.md) | ort через load-dynamic + shared ONNX Runtime | accepted |
 | [0010](adr-0010-openvino.md) | OpenVINO SSD 300 как быстрый CPU-бэкенд | accepted |
+| [0011](adr-0011-detector-sidecar.md) | Sidecar-детектор (Coral/Hailo/DeepX) | accepted |
+| [0012](adr-0012-person-identity.md) | Персоны: неизвестные ID, слияние по эмбеддингу | accepted |
+| [0013](adr-0013-multiple-detectors.md) | Несколько детекторов, выбор по камере | accepted |
+| [0014](adr-0014-telegram-notifications.md) | Уведомления в Telegram по персоне | accepted |
+| [0015](adr-0015-lpr.md) | Распознавание номеров (YOLOv9 + PaddleOCR) | accepted |
+| [0016](adr-0016-audio-detection.md) | Аудиодетекция и HTTP-классификатор | accepted |
 
 ## Когда обновлять
 

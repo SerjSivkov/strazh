@@ -1,0 +1,41 @@
+# Security Policy
+
+## Supported versions
+
+Strazh is a young project. Security fixes are applied to the latest commit on
+`master` and released as a new tag. There is no long-term support branch yet.
+
+## Reporting a vulnerability
+
+**Do not open a public issue for a security vulnerability.** Use GitHub's
+private vulnerability reporting on this repository, or contact the maintainer
+directly. Include:
+
+- affected version/commit;
+- steps to reproduce;
+- potential impact;
+- a suggested fix if you have one.
+
+You should receive an acknowledgement within a few days. Please give us a
+reasonable time to fix the issue before disclosing it publicly.
+
+## Known hardening notes
+
+- **The API has no built-in authentication.** The HTTP server binds to
+  `0.0.0.0:5000` by default. Never expose it directly to the internet: put it
+  behind a reverse proxy with basic auth / SSO or use a firewall. See
+  [docs/58-traefik.md](docs/58-traefik.md).
+- **Secrets** (MQTT password, Telegram token) must be passed via environment
+  variables or the `!env` YAML tag. Do not commit them.
+- **Models** are downloaded from third-party sources by
+  `scripts/download-models.sh`. Verify untrusted model files before running
+  them in production; ONNX Runtime executes model graphs.
+- **FFmpeg child processes** run with the same privileges as the service.
+  Run the container as a non-root user where possible and restrict camera URLs
+  to trusted sources.
+
+## Scope
+
+Strazh is an NVR for authorized surveillance of your own premises. Reports
+about bypassing authentication on systems you do not own, or about abusing
+camera streams, are out of scope.
