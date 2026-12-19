@@ -1,9 +1,43 @@
-# 48. Замеры лиц: ArcFace ONNX vs FaceNet TFLite (M8.3)
+# 48. Замеры лиц: ArcFace ONNX vs FaceNet (M8.3 / M11.9)
 
-Замеры на тестовом хосте (6 vCPU, load average ~25, Frigate
-618% CPU) внутри контейнера `frigate`, ONNX Runtime 1.24.4 из
+Замеры на тестовом хосте (6 vCPU, load average ~25–38, Frigate
+300–450% CPU) внутри контейнера `frigate`, ONNX Runtime 1.24.4 из
 `sherpa_onnx`. Абсолютные значения пессимистичны из-за нагрузки; важны
 соотношения.
+
+## Обновление 2026-12-19: FaceNet ONNX вместо ArcFace R50
+
+Прод переключён с `arcface.onnx` (R50, 512-d, 167 МБ) на `facenet.onnx`
+(FaceNet small, 128-d, 88 МБ, HuggingFace `astaileyyoung/facenet-onnx`).
+`EmbeddingSpec::facenet()` уже поддерживал вход 160×160 NHWC `/127.5-1`.
+
+Повторный замер `strazh-face-bench` (lena.jpg, 3 прогона, 1 поток ORT):
+
+| Операция | ArcFace R50 ONNX | FaceNet small ONNX | Выигрыш |
+| --- | --- | --- | --- |
+| Детекция YuNet | 852 ms | 771 ms | ~1.1× |
+| **Эмбеддинг** | **2431 ms** | **343 ms** | **7.1×** |
+| Всё событие (avg) | 3283 ms | 1114 ms | **2.9×** |
+| CPU user+sys | 2.21 s | 0.72 s | 3.1× |
+
+Качество (different person, `lena` vs `messi5`, порог 0.9):
+
+| Модель | distance | match |
+| --- | --- | --- |
+| ArcFace R50 (512-d) | 1.387 | false |
+| FaceNet small (128-d) | 1.266 | false |
+
+Обе модели уверенно разделяют разные лица. В `faces.db` на проде было
+0 записей, поэтому смена размерности эмбеддинга (512 → 128) не потребовала
+миграции; `FaceLibrary` в любом случае пропускает вектора другой длины.
+
+Прод: `STRAZH_FACE_EMBEDDING=/models/facenet.onnx`,
+`STRAZH_FACE_EMBEDDING_KIND=facenet`, контейнер healthy, все 13 камер
+работают. CPU контейнера после перехода ~217–239% (хост был сильнее
+нагружен: load 38.5 против 23.7 во время базового замера) — прямое
+сравнение CPU некорректно, но latency эмбеддинга упала в 7 раз.
+
+## Архивные замеры (M8.3)
 
 ## Модели
 

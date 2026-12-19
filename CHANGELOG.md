@@ -12,6 +12,12 @@
   подсказка для поля `model:value`. Обновлённый UI задеплоен на
   https://strazh.cloud-basis.ru/ 2026-12-19.
 
+### Изменено
+- Прод переключён с ArcFace R50 (512-d, 167 МБ) на FaceNet small ONNX
+  (128-d, 88 МБ): latency эмбеддинга 2431 мс → 343 мс (**7.1×**) при том же
+  качестве разделения лиц (docs/48). Изменены только env образа, код уже
+  поддерживал `EmbeddingSpec::facenet()`.
+
 ### Добавлено
 - M11.5: motion tuner — ползунки threshold/contour_area/frame_height/frame_alpha
   и редактор масок (полигоны) на странице камеры; оверрайды хранятся в SQLite
