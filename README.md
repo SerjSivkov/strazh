@@ -71,6 +71,42 @@ mkdir -p models media
 docker compose up -d --build
 ```
 
+### Готовый `docker-compose.yml`
+
+Если хотите запускать через compose с готовым образом (без сборки), создайте
+`docker-compose.yml` со таким содержимым:
+
+```yaml
+services:
+  strazh:
+    image: serjsivkov/strazh:latest        # или ghcr.io/serjsivkov/strazh:latest
+    container_name: strazh
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./config/config.yml:/config/config.yml:ro
+      - ./media:/media/frigate
+      - ./models:/models:ro
+    environment:
+      TZ: ${TZ:-UTC}
+      STRAZH_DETECTOR: ${STRAZH_DETECTOR:-none}   # none = motion без моделей
+      STRAZH_RECORD: "1"
+      STRAZH_RETAIN_DAYS: "3"
+    shm_size: "64mb"
+```
+
+Запуск:
+
+```bash
+mkdir -p strazh && cd strazh && mkdir -p config models media
+curl -sLO https://raw.githubusercontent.com/SerjSivkov/strazh/master/config/config.example.yml
+mv config.example.yml config/config.yml   # обязательно укажите свои камеры
+# положите docker-compose.yml из блока выше в эту папку
+docker compose up -d
+docker logs strazh
+```
+
 Откройте `http://localhost:5000`. Без моделей работает motion + запись —
 детекция объектов выключена (`STRAZH_DETECTOR=none`).
 
