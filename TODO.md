@@ -250,9 +250,11 @@ axum. Аналог Frigate UI: камеры, события, записи, си�
       приоритетами по функционалу, UI и инфраструктуре.
 - [x] **M12.7** Репозиторий на GitHub, workflow публикации в GHCR и Docker Hub
       по тегу, multiarch (amd64+arm64), версия 0.2.0, docs/69 с инструкциями.
-- [ ] **M12.8** Добавить GitHub Secrets `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`
-      и проверить автопубликацию на Docker Hub по следующему тегу (требует
-      креды владельца).
+- [ ] **M12.8** Docker Hub: создать репозиторий `serjsivkov/strazh` и добавить
+      GitHub Secrets `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`, затем проверить
+      автопубликацию по тегу. GHCR multiarch уже работает (amd64+arm64,
+      теги 0.2.1/0.2/latest). Без секретов шаг Docker Hub пропускается
+      (`continue-on-error`), не ломая релиз.
 
 ## M13. Функционал: следующие приоритеты
 
