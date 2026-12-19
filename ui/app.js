@@ -1207,6 +1207,11 @@ async function renderSystem() {
       <td>${counters.pool_available ?? '—'}/${counters.pool_capacity ?? '—'}</td>
     </tr>`).join('');
 
+  const sys = stats.system || {};
+  const fmtPct = (v) => v == null ? '—' : `${Number(v).toFixed(1)}%`;
+  const fmtMb = (v) => v == null ? '—' : `${Math.round(v)} МБ`;
+  const fmtGb = (v) => v == null ? '—' : `${Number(v).toFixed(1)} ГБ`;
+
   app.innerHTML = `
     <section class="summary">
       <div><strong>v${escapeHtml(version.version)}</strong><span>${escapeHtml(version.service)}</span></div>
@@ -1215,6 +1220,16 @@ async function renderSystem() {
       <div><strong><a href="/api/config">config</a></strong><span>YAML (basic auth)</span></div>
     </section>
     <section class="panel">
+      <h3 class="section-title">Ресурсы хоста</h3>
+      <div class="metrics-grid">
+        <div class="metric"><span class="metric-label">CPU</span><strong>${fmtPct(sys.cpu_percent)}</strong><span class="muted small">загрузка процессора</span></div>
+        <div class="metric"><span class="metric-label">RAM</span><strong>${fmtPct(sys.ram_used_percent)}</strong><span class="muted small">${fmtMb(sys.ram_total_mb != null && sys.ram_available_mb != null ? sys.ram_total_mb - sys.ram_available_mb : null)} / ${fmtMb(sys.ram_total_mb)}</span></div>
+        <div class="metric"><span class="metric-label">Архивы</span><strong>${fmtPct(sys.disk_used_percent)}</strong><span class="muted small">${fmtGb(sys.disk_free_gb)} свободно из ${fmtGb(sys.disk_total_gb)}</span></div>
+        <div class="metric"><span class="metric-label">Диск</span><strong>${escapeHtml(sys.disk_path || '—')}</strong><span class="muted small">раздел с записями</span></div>
+      </div>
+    </section>
+    <section class="panel">
+      <h3 class="section-title">Камеры</h3>
       <table class="table">
         <thead><tr>
           <th>Камера</th><th>fps</th><th>Кадры</th><th>Детекции</th>
@@ -1230,6 +1245,10 @@ async function renderSystem() {
       <a href="/api/cameras">cameras</a>
     </p>
   `;
+
+  // Refresh host/camera metrics periodically while the page is open.
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = setInterval(() => { if (location.hash.startsWith('#/system')) renderSystem(); }, 5000);
 }
 
 function escapeAttr(value) {

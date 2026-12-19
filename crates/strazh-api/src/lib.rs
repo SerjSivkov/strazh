@@ -26,6 +26,8 @@ use strazh_record::{
 };
 use tokio::sync::broadcast;
 
+pub mod system;
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const UI_INDEX: &str = include_str!("../../../ui/index.html");
@@ -117,6 +119,7 @@ pub struct StatsSnapshot {
     pub version: &'static str,
     pub uptime_seconds: f64,
     pub cameras: BTreeMap<String, CameraCounters>,
+    pub system: system::SystemMetrics,
 }
 
 /// Shared counters, cheap enough to update once per frame.
@@ -199,7 +202,7 @@ impl Stats {
         });
     }
 
-    pub fn snapshot_json(&self) -> StatsSnapshot {
+    pub fn snapshot_json(&self, sys: system::SystemMetrics) -> StatsSnapshot {
         StatsSnapshot {
             service: "strazh",
             version: VERSION,
@@ -209,6 +212,7 @@ impl Stats {
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner())
                 .clone(),
+            system: sys,
         }
     }
 }
@@ -262,6 +266,8 @@ pub struct ApiState {
     pub live_url: Option<String>,
     /// FFmpeg binary for frame extraction and remuxing.
     pub ffmpeg: PathBuf,
+    /// Previous /proc/stat sample for system CPU usage.
+    cpu_prev: Arc<Mutex<Option<[u64; 8]>>>,
 }
 
 impl ApiState {
@@ -279,6 +285,7 @@ impl ApiState {
             persons_db_path: None,
             live_url: None,
             ffmpeg: PathBuf::from("ffmpeg"),
+            cpu_prev: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -772,7 +779,16 @@ async fn config_handler(State(state): State<ApiState>) -> Response {
 }
 
 async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
-    Json(state.stats.snapshot_json())
+    let disk_path = state
+        .db_path
+        .as_deref()
+        .and_then(|path| path.parent())
+        .map(std::path::Path::to_path_buf);
+    let prev = *state.cpu_prev.lock().unwrap_or_else(|e| e.into_inner());
+    let (sys, now) = system::collect(prev, disk_path.as_deref());
+    let mut guard = state.cpu_prev.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(now);
+    Json(state.stats.snapshot_json(sys))
 }
 
 async fn recordings_summary_handler(
