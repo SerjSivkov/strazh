@@ -1326,6 +1326,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         state.persons_db_path = options.db_path.clone();
         state.live_url = options.live_url.clone();
         state.ffmpeg = PathBuf::from(&options.ffmpeg);
+        state.record_cameras = options.record_cameras.clone();
 
         let addr: SocketAddr = addr
             .parse()
@@ -2107,7 +2108,17 @@ fn run_camera_once(
         CaptureMode::Keyframe
     };
 
-    let record_allowed = record_camera_allowed(&options.record_cameras, &camera.name);
+    let mut allowed = options.record_cameras.clone();
+    if let Some(db_path) = &options.db_path {
+        if let Ok(db) = strazh_record::RecordDb::open(db_path) {
+            if let Ok(Some(json)) = db.get_setting("record_cameras") {
+                if let Ok(list) = serde_json::from_str::<Vec<String>>(&json) {
+                    allowed = list;
+                }
+            }
+        }
+    }
+    let record_allowed = record_camera_allowed(&allowed, &camera.name);
     let record = if record_allowed && camera.record_enabled(&config.record) {
         options.record_dir.as_ref().map(|directory| RecordOutput {
             directory: directory.clone(),

@@ -266,6 +266,8 @@ pub struct ApiState {
     pub live_url: Option<String>,
     /// FFmpeg binary for frame extraction and remuxing.
     pub ffmpeg: PathBuf,
+    /// Cameras allowed to write segments (from env/CLI).
+    pub record_cameras: Vec<String>,
     /// Previous /proc/stat sample for system CPU usage.
     cpu_prev: Arc<Mutex<Option<[u64; 8]>>>,
 }
@@ -285,6 +287,7 @@ impl ApiState {
             persons_db_path: None,
             live_url: None,
             ffmpeg: PathBuf::from("ffmpeg"),
+            record_cameras: Vec::new(),
             cpu_prev: Arc::new(Mutex::new(None)),
         }
     }
@@ -348,6 +351,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/assets/favicon.svg", get(ui_favicon_handler))
         .route("/status", get(index_handler))
         .route("/api/cameras", get(cameras_handler))
+        .route(
+            "/api/settings/record-cameras",
+            get(record_cameras_handler).put(record_cameras_update_handler),
+        )
         .route(
             "/api/cameras/:camera/motion",
             get(camera_motion_handler)
@@ -789,6 +796,88 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
     let mut guard = state.cpu_prev.lock().unwrap_or_else(|e| e.into_inner());
     *guard = Some(now);
     Json(state.stats.snapshot_json(sys))
+}
+
+#[derive(Debug, Serialize)]
+struct RecordCamerasResponse {
+    cameras: Vec<String>,
+    source: String,
+    all: Vec<String>,
+}
+
+async fn record_cameras_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<RecordCamerasResponse>, ApiError> {
+    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let db_path = events_db(&state)?;
+    let stored = tokio::task::spawn_blocking(move || -> Result<Option<String>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.get_setting("record_cameras")?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    let (cameras, source) = match stored {
+        Some(json) => (
+            serde_json::from_str::<Vec<String>>(&json).unwrap_or_default(),
+            "database".to_string(),
+        ),
+        None if !state.record_cameras.is_empty() => {
+            (state.record_cameras.clone(), "environment".to_string())
+        }
+        None => (all.clone(), "all".to_string()),
+    };
+
+    Ok(Json(RecordCamerasResponse {
+        cameras,
+        source,
+        all,
+    }))
+}
+
+async fn record_cameras_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<RecordCamerasResponse>, ApiError> {
+    let cameras: Vec<String> = body
+        .get("cameras")
+        .and_then(|value| value.as_array())
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(|value| value.as_str())
+                .map(str::to_string)
+                .collect()
+        })
+        .ok_or_else(|| ApiError::bad_request("cameras must be an array"))?;
+
+    for camera in &cameras {
+        ensure_camera(&state, camera)?;
+    }
+
+    let value =
+        serde_json::to_string(&cameras).map_err(|error| ApiError::internal(error.to_string()))?;
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        db.set_setting("record_cameras", &value)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    // Empty list means "all cameras" (clear the override).
+    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let effective = if cameras.is_empty() {
+        all.clone()
+    } else {
+        cameras
+    };
+    Ok(Json(RecordCamerasResponse {
+        cameras: effective,
+        source: "database".to_string(),
+        all,
+    }))
 }
 
 async fn recordings_summary_handler(
@@ -2431,6 +2520,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn record_cameras_settings_roundtrip() {
+        let mut state = test_state();
+        state.db_path = Some(std::env::temp_dir().join(format!(
+            "strazh-record-settings-{}.db",
+            std::process::id()
+        )));
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/record-cameras")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"cameras":["cam"]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/settings/record-cameras")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value =
+            serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["cameras"][0], "cam");
+        assert_eq!(json["source"], "database");
     }
 
     #[tokio::test]

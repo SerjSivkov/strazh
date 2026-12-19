@@ -1186,8 +1186,11 @@ async function renderSystem() {
 
   let stats;
   let version;
+  let recSettings;
   try {
-    [stats, version] = await Promise.all([api('/api/stats'), api('/api/version')]);
+    [stats, version, recSettings] = await Promise.all([
+      api('/api/stats'), api('/api/version'), api('/api/settings/record-cameras'),
+    ]);
   } catch (error) {
     app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
     return;
@@ -1229,6 +1232,27 @@ async function renderSystem() {
       </div>
     </section>
     <section class="panel">
+      <h3 class="section-title">Настройки записи на диск</h3>
+      <div class="muted small" id="record-settings-status">
+        Источник: ${escapeHtml(recSettings.source)} · выбранных камер: ${recSettings.cameras.length} из ${recSettings.all.length}
+      </div>
+      <div class="multi-cameras" style="margin-top:.6rem">
+        ${recSettings.all.map((name) => `
+          <label class="multi-cam">
+            <input type="checkbox" data-record-cam="${escapeAttr(name)}" ${recSettings.cameras.includes(name) ? 'checked' : ''}>
+            <span>${escapeHtml(name)}</span>
+          </label>`).join('')}
+      </div>
+      <div class="row" style="margin-top:.7rem">
+        <button id="record-save">Сохранить выбор</button>
+        <button id="record-all">Выбрать все</button>
+        <button id="record-none">Снять все</button>
+      </div>
+      <div class="muted small" style="margin-top:.4rem">
+        Пустой выбор = запись всех камер. Изменения применяются при перезапуске камер/сервиса.
+      </div>
+    </section>
+    <section class="panel">
       <h3 class="section-title">Камеры</h3>
       <table class="table">
         <thead><tr>
@@ -1246,9 +1270,40 @@ async function renderSystem() {
     </p>
   `;
 
+  // Record-camera settings: pause auto-refresh while the user edits.
+  let recordDirty = false;
+  const recordStatus = document.getElementById('record-settings-status');
+  const checkedRecords = () => Array.from(document.querySelectorAll('[data-record-cam]:checked'))
+    .map((input) => input.dataset.recordCam);
+  const setAllRecords = (checked) => {
+    for (const input of document.querySelectorAll('[data-record-cam]')) input.checked = checked;
+    recordDirty = true;
+  };
+
+  document.getElementById('record-save').addEventListener('click', async () => {
+    try {
+      const result = await api('/api/settings/record-cameras', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cameras: checkedRecords() }),
+      });
+      recordDirty = false;
+      recordStatus.textContent = `Сохранено: ${result.cameras.length} из ${result.all.length} (источник: ${result.source})`;
+    } catch (error) {
+      recordStatus.textContent = `Ошибка сохранения: ${error.message}`;
+    }
+  });
+  document.getElementById('record-all').addEventListener('click', () => setAllRecords(true));
+  document.getElementById('record-none').addEventListener('click', () => setAllRecords(false));
+  for (const input of document.querySelectorAll('[data-record-cam]')) {
+    input.addEventListener('change', () => { recordDirty = true; });
+  }
+
   // Refresh host/camera metrics periodically while the page is open.
   if (refreshTimer) clearInterval(refreshTimer);
-  refreshTimer = setInterval(() => { if (location.hash.startsWith('#/system')) renderSystem(); }, 5000);
+  refreshTimer = setInterval(() => {
+    if (location.hash.startsWith('#/system') && !recordDirty) renderSystem();
+  }, 5000);
 }
 
 function escapeAttr(value) {

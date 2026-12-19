@@ -195,6 +195,11 @@ impl RecordDb {
                 config TEXT NOT NULL,
                 updated_at REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            );
             ",
         )?;
 
@@ -659,6 +664,32 @@ impl RecordDb {
                 })?
             ],
         )? > 0)
+    }
+
+    /// Generic settings store (JSON values) used by UI-configurable options.
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>, DbError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT value FROM settings WHERE key = ?1")?;
+        let mut rows = statement.query_map(params![key], |row| row.get::<_, String>(0))?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), DbError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs_f64())
+            .unwrap_or(0.0);
+        self.conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                                           updated_at = excluded.updated_at",
+            params![key, value, now],
+        )?;
+        Ok(())
     }
 
     /// Stored motion-config override for a camera (JSON) or `None`.
