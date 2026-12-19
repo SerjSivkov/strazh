@@ -102,7 +102,8 @@ fn escape_concat_path(path: &Path) -> String {
 /// `ffmpeg` arguments that remux the list into a fragmented MP4.
 ///
 /// `output = None` writes to stdout (`pipe:`), which lets the API stream a
-/// clip without a temporary file.
+/// clip without a temporary file. `-c copy` copies **all** streams, including
+/// audio, when the recorded segments carry an audio track (M13.2).
 pub fn clip_args(list: &Path, output: Option<&Path>) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         "-hide_banner",
@@ -362,6 +363,8 @@ mod tests {
 
         assert!(args.contains(&"concat".to_string()));
         assert!(args.contains(&"copy".to_string()));
+        // Audio must not be disabled: -c copy keeps any audio stream (M13.2).
+        assert!(!args.iter().any(|arg| arg == "-an"));
         assert_eq!(args.last().unwrap(), "pipe:");
     }
 

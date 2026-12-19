@@ -9,6 +9,8 @@
 ### Добавлено
 - M13.1: встроенная аутентификация API — `auth:` (basic auth и Bearer-токен),
   по умолчанию выключена. Тесты: disabled/basic/token/wrong-password.
+- M13.2: HTTP Range для `clip.mp4` (206/416, `Accept-Ranges`, `Content-Range`);
+  аудио сохраняется при remuxe `-c copy`, если есть в сегментах.
 
 ## [0.2.1] — 2026-12-19
 

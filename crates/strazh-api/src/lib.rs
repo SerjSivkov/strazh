@@ -11,7 +11,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{header, HeaderValue, Request, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
@@ -1736,19 +1736,66 @@ fn build_clip(
         .map_err(|error| ApiError::internal(format!("clip export failed: {error}")))
 }
 
-fn mp4_response(bytes: Vec<u8>) -> Response {
-    (
-        [
-            (header::CONTENT_TYPE, "video/mp4"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        bytes,
-    )
-        .into_response()
+/// Serve an MP4 with HTTP Range support (single `bytes=start-end` range).
+/// Returns 206 Partial Content with correct `Content-Range`, or 416 on an
+/// unsatisfiable range. `Accept-Ranges: bytes` is always advertised.
+fn mp4_response_with_range(range: Option<&str>, bytes: Vec<u8>) -> Response {
+    let total = bytes.len();
+    let mut response = if let Some(range) = range.and_then(parse_byte_range) {
+        let (start, end) = range;
+        if start >= total || start > end {
+            return (
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [(header::CONTENT_RANGE, format!("bytes */{total}"))],
+                Vec::new(),
+            )
+                .into_response();
+        }
+        let end = end.min(total - 1);
+        let slice = bytes[start..=end].to_vec();
+        let mut response = (StatusCode::PARTIAL_CONTENT, slice).into_response();
+        response.headers_mut().insert(
+            header::CONTENT_RANGE,
+            HeaderValue::from_str(&format!("bytes {start}-{end}/{total}"))
+                .unwrap_or_else(|_| HeaderValue::from_static("bytes 0-0/0")),
+        );
+        response
+    } else {
+        (StatusCode::OK, bytes).into_response()
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    response
+}
+
+/// Parse a single-range `Range: bytes=...` header. Supports `a-b`, `a-`, `-n`.
+fn parse_byte_range(value: &str) -> Option<(usize, usize)> {
+    let spec = value.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None; // multi-range not supported; serve full body
+    }
+    let (start, end) = spec.split_once('-')?;
+    if start.is_empty() {
+        let suffix = end.parse::<usize>().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        return Some((0, suffix - 1)); // caller clamps to actual size
+    }
+    let start = start.parse::<usize>().ok()?;
+    let end = if end.is_empty() {
+        usize::MAX
+    } else {
+        end.parse::<usize>().ok()?
+    };
+    Some((start, end))
 }
 
 async fn clip_handler(
     State(state): State<ApiState>,
+    headers: HeaderMap,
     AxumPath((camera, start, end)): AxumPath<(String, f64, f64)>,
 ) -> Result<Response, ApiError> {
     ensure_camera(&state, &camera)?;
@@ -1765,11 +1812,16 @@ async fn clip_handler(
             .await
             .map_err(|error| ApiError::internal(error.to_string()))??;
 
-    Ok(mp4_response(bytes))
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    Ok(mp4_response_with_range(range.as_deref(), bytes))
 }
 
 async fn event_clip_handler(
     State(state): State<ApiState>,
+    headers: HeaderMap,
     AxumPath(event_id): AxumPath<String>,
 ) -> Result<Response, ApiError> {
     let db_path = events_db(&state)?;
@@ -1793,7 +1845,11 @@ async fn event_clip_handler(
             .await
             .map_err(|error| ApiError::internal(error.to_string()))??;
 
-    Ok(mp4_response(bytes))
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    Ok(mp4_response_with_range(range.as_deref(), bytes))
 }
 
 fn is_safe_vod_file(name: &str) -> bool {
@@ -2051,6 +2107,58 @@ mod tests {
     async fn body_string(response: Response) -> String {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn parse_byte_range_cases() {
+        assert_eq!(parse_byte_range("bytes=0-9"), Some((0, 9)));
+        assert_eq!(parse_byte_range("bytes=10-"), Some((10, usize::MAX)));
+        assert_eq!(parse_byte_range("bytes=-5"), Some((0, 4)));
+        assert_eq!(parse_byte_range("bytes=0-1,3-4"), None);
+        assert_eq!(parse_byte_range("items=0-9"), None);
+    }
+
+    #[tokio::test]
+    async fn mp4_range_returns_partial_content() {
+        let bytes = b"0123456789".to_vec();
+        let response = mp4_response_with_range(Some("bytes=2-5"), bytes);
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            response.headers().get(header::CONTENT_RANGE).unwrap(),
+            "bytes 2-5/10"
+        );
+        assert_eq!(
+            response.headers().get(header::ACCEPT_RANGES).unwrap(),
+            "bytes"
+        );
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"2345");
+    }
+
+    #[tokio::test]
+    async fn mp4_unsatisfiable_range_returns_416() {
+        let response = mp4_response_with_range(Some("bytes=20-30"), b"short".to_vec());
+        assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(
+            response.headers().get(header::CONTENT_RANGE).unwrap(),
+            "bytes */5"
+        );
+    }
+
+    #[tokio::test]
+    async fn mp4_without_range_returns_full_body() {
+        let response = mp4_response_with_range(None, b"abcdef".to_vec());
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::ACCEPT_RANGES).unwrap(),
+            "bytes"
+        );
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"abcdef");
     }
 
     #[tokio::test]

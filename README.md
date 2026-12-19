@@ -23,8 +23,8 @@ Frigate, но не использует его код или процессы. �
   ONNX Runtime, OpenVINO, sidecar (Coral/Hailo/DeepX).
 - **События:** трекинг IoU+velocity, зоны, stationary/loitering, снапшоты,
   review-статусы, MQTT (`strazh/...`, префикс настраивается), bulk-операции.
-- **Запись:** сегменты в раскладке Frigate, SQLite-индекс, retention, clip.mp4,
-  VOD/HLS, preview-кадры 1 fps.
+- **Запись:** сегменты в раскладке Frigate, SQLite-индекс, retention, clip.mp4
+  с HTTP Range (перемотка) и сохранением аудиодорожки, VOD/HLS, preview-кадры 1 fps.
 - **Лица и номера:** YuNet + FaceNet/ArcFace, персоны с ID и галереей фото;
   LPR (YOLOv9 + PaddleOCR) с известными номерами.
 - **Расширения:** аудиодетекция, GenAI-описания и семантический поиск через

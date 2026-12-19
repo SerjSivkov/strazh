@@ -23,8 +23,8 @@ Frigate. It was started as a lower-CPU alternative to Frigate.
   tract-onnx, ONNX Runtime, OpenVINO, sidecar (Coral/Hailo/DeepX).
 - **Events:** IoU + velocity tracking, zones, stationary/loitering, snapshots,
   review status, MQTT (`strazh/...`, configurable prefix), bulk operations.
-- **Recording:** Frigate segment layout, SQLite index, retention, clip.mp4,
-  VOD/HLS, 1 fps preview frames.
+- **Recording:** Frigate segment layout, SQLite index, retention, clip.mp4
+  with HTTP Range seeking and audio preservation, VOD/HLS, 1 fps preview frames.
 - **Faces and plates:** YuNet + FaceNet/ArcFace, person identities with a photo
   gallery; LPR (YOLOv9 + PaddleOCR) with known plates.
 - **Extensions:** audio detection, GenAI descriptions and semantic search via

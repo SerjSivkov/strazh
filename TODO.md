@@ -262,8 +262,8 @@ axum. Аналог Frigate UI: камеры, события, записи, си�
 - [x] **M13.1** Встроенная аутентификация API: middleware в axum, `auth:`
       (basic auth и/или Bearer-токен), по умолчанию выключена. Тесты на
       disabled/basic/token/неверный пароль; README/SECURITY обновлены.
-- [ ] **M13.2** MP4-экспорт клипа события с аудио и HTTP Range (сейчас
-      clip.mp4 без Range, трекинг аудио отделён). Приблизит к Frigate.
+- [x] **M13.2** HTTP Range для clip.mp4 (206/416, Accept-Ranges, Content-Range);
+      аудио сохраняется при `-c copy`, если есть в сегментах. Тесты range.
 - [ ] **M13.3** Birdseye-вид: сейчас конфиг есть, рендера нет. Нужна
       мозаика кадров камер в отдельном потоке с низким fps.
 - [ ] **M13.4** Транскрипция аудио (Whisper/sherpa-onnx sidecar) и поиск
