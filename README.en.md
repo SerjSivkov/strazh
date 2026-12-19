@@ -48,8 +48,25 @@ the image.
 
 ## Quick start (Docker)
 
+Fastest path — the prebuilt image from GitHub Container Registry (no build
+needed):
+
 ```bash
-git clone https://github.com/serjsivkov/strazh.git
+mkdir -p strazh && cd strazh && mkdir -p config models media
+curl -sLO https://raw.githubusercontent.com/SerjSivkov/strazh/master/config/config.example.yml
+mv config.example.yml config/config.yml   # edit your cameras!
+docker run -d --name strazh --restart unless-stopped \
+  -p 5000:5000 \
+  -v "$PWD/config/config.yml:/config/config.yml:ro" \
+  -v "$PWD/media:/media/frigate" \
+  -v "$PWD/models:/models:ro" \
+  ghcr.io/serjsivkov/strazh:latest
+```
+
+Or build from source:
+
+```bash
+git clone https://github.com/SerjSivkov/strazh.git
 cd strazh
 cp config/config.example.yml config/config.yml   # edit your cameras!
 mkdir -p models media

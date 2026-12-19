@@ -46,8 +46,25 @@ Frigate, но не использует его код или процессы. �
 
 ## Быстрый старт (Docker)
 
+Самый быстрый путь — готовый образ из GitHub Container Registry (сборка не
+нужна):
+
 ```bash
-git clone https://github.com/serjsivkov/strazh.git
+mkdir -p strazh && cd strazh && mkdir -p config models media
+curl -sLO https://raw.githubusercontent.com/SerjSivkov/strazh/master/config/config.example.yml
+mv config.example.yml config/config.yml   # обязательно укажите свои камеры
+docker run -d --name strazh --restart unless-stopped \
+  -p 5000:5000 \
+  -v "$PWD/config/config.yml:/config/config.yml:ro" \
+  -v "$PWD/media:/media/frigate" \
+  -v "$PWD/models:/models:ro" \
+  ghcr.io/serjsivkov/strazh:latest
+```
+
+Или собрать из исходников:
+
+```bash
+git clone https://github.com/SerjSivkov/strazh.git
 cd strazh
 cp config/config.example.yml config/config.yml   # обязательно укажите свои камеры
 mkdir -p models media
