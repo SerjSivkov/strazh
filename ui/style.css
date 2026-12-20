@@ -197,6 +197,7 @@ button:hover { border-color: var(--accent); }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; }
 .section-title { font-size: 1rem; margin: 0 0 .6rem; }
 .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .8rem; }
+.birdseye-img { width: 100%; border: 1px solid var(--border); border-radius: 10px; background: #000; image-rendering: auto; }
 .metric { display: flex; flex-direction: column; gap: .2rem; padding: .7rem .9rem; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; }
 .metric-label { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .metric strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; word-break: break-all; }

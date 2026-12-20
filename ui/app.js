@@ -2,6 +2,7 @@ const app = document.getElementById('app');
 const statusPill = document.getElementById('service-status');
 
 let refreshTimer = null;
+let birdseyeTimer = null;
 let eventsPage = 0;
 const EVENTS_PER_PAGE = 24;
 const selectedEvents = new Set();
@@ -105,8 +106,10 @@ async function renderDashboard() {
 
   let cameras = [];
   let stats = { cameras: {} };
+  let birdseyeInfo = null;
   try {
     [cameras, stats] = await Promise.all([api('/api/cameras'), api('/api/stats')]);
+    try { birdseyeInfo = await api('/api/birdseye/info'); } catch (error) { /* not enabled */ }
   } catch (error) {
     app.innerHTML = `<div class="empty">Не удалось загрузить камеры: ${escapeHtml(error.message)}</div>`;
     return;
@@ -123,8 +126,34 @@ async function renderDashboard() {
       <div><strong>${Object.values(counters).reduce((sum, item) => sum + (item.detections || 0), 0)}</strong><span>детекций</span></div>
       <div><strong>${stats.uptime_seconds ? Math.floor(stats.uptime_seconds / 3600) : 0} ч</strong><span>uptime</span></div>
     </section>
+    ${birdseyeInfo ? `
+    <section class="panel" style="margin-bottom:1rem">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h3 class="section-title" style="margin:0">Birdseye · ${birdseyeInfo.cameras.length} камер</h3>
+        <button id="birdseye-toggle">Показать</button>
+      </div>
+      <div id="birdseye-wrap" style="display:none;margin-top:.8rem">
+        <img id="birdseye-img" class="birdseye-img" alt="Birdseye">
+      </div>
+    </section>` : ''}
     <section class="grid">${cameras.map((camera) => cameraCard(camera, counters)).join('')}</section>
   `;
+
+  if (birdseyeInfo) {
+    const wrap = document.getElementById('birdseye-wrap');
+    const img = document.getElementById('birdseye-img');
+    const toggle = document.getElementById('birdseye-toggle');
+    const refreshBirdseye = () => { img.src = `/api/birdseye/latest.jpg?t=${Date.now()}`; };
+    toggle.addEventListener('click', () => {
+      const show = wrap.style.display === 'none';
+      wrap.style.display = show ? 'block' : 'none';
+      toggle.textContent = show ? 'Скрыть' : 'Показать';
+      if (show) refreshBirdseye();
+    });
+    birdseyeTimer = setInterval(() => {
+      if (wrap.style.display !== 'none') refreshBirdseye();
+    }, 2000);
+  }
 
   updatePreviews();
   refreshTimer = setInterval(updatePreviews, 2000);
@@ -1584,6 +1613,10 @@ function route() {
   if (refreshTimer) {
     clearInterval(refreshTimer);
     refreshTimer = null;
+  }
+  if (birdseyeTimer) {
+    clearInterval(birdseyeTimer);
+    birdseyeTimer = null;
   }
   if (hlsPlayer) {
     hlsPlayer.destroy();
