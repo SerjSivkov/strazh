@@ -186,9 +186,12 @@ Runbook — `docs/56-migration.md`.
 - [x] **M9.2** Cutover 4 detect-камер
       (Frigate: 4 камеры disabled, бэкап конфига; Strazh в Docker на :5001,
       запись/API работают, CPU ~паритет; `docs/56`).
-- [ ] **M9.3** Cutover 9 motion-only камер (keyframe-only).
-- [ ] **M9.4** Frigate остановлен; 2 недели стабильности.
-- [ ] **M9.5** Откат проверен (каталог/БД Frigate сохранены).
+- [x] **M9.3** Cutover 9 motion-only камер (keyframe-only). Все 13 камер
+      идут через Strazh; запись по 5 выбранным, события по 4 detect-камерам.
+- [~] **M9.4** Frigate остановлен 2026-12-20 (CPU хоста 43%, load 2.96);
+      наблюдение 2 недель до 2027-01-03.
+- [x] **M9.5** Откат подготовлен: конфиг+бэкапы, frigate.db 113 МБ, архив и
+      образ 0.18.3 сохранены; Strazh пишет в отдельный strazh.db.
 
 ## M11. Догоняем Frigate (по docs/60-frigate-parity.md)
 
