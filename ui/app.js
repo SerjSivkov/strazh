@@ -8,6 +8,9 @@ const EVENTS_PER_PAGE = 24;
 const selectedEvents = new Set();
 const selectedMulti = new Set();
 let multiHls = [];
+// Rolling history for the System page sparklines (M14.6).
+const METRIC_HISTORY = 40;
+const metricHistory = { cpu: [], ram: [], disk: [] };
 
 /** Attach an HLS (or native fallback) source to a video element. Returns a
  *  destroy function; onStatus(msg) receives errors/status changes. */
@@ -1212,11 +1215,45 @@ function updateCameraPreview() {
   image.src = `/api/${encodeURIComponent(image.dataset.cameraPreview)}/latest.jpg?t=${Date.now()}`;
 }
 
+// Push a new value into a rolling metric series.
+function pushMetric(key, value) {
+  const series = metricHistory[key];
+  if (value == null || !Number.isFinite(Number(value))) return;
+  series.push(Number(value));
+  if (series.length > METRIC_HISTORY) series.shift();
+}
+
+// Inline SVG sparkline for a numeric series. Returns '' when too few points.
+function sparkline(key, color) {
+  const series = metricHistory[key];
+  if (!series || series.length < 2) return '';
+  const w = 200, h = 36, pad = 2;
+  const max = Math.max(...series, 1);
+  const min = Math.min(...series, 0);
+  const span = max - min || 1;
+  const stepX = (w - pad * 2) / (series.length - 1);
+  const points = series.map((v, i) => {
+    const x = pad + i * stepX;
+    const y = pad + (h - pad * 2) * (1 - (v - min) / span);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  const last = series[series.length - 1];
+  const lastY = pad + (h - pad * 2) * (1 - (last - min) / span);
+  return `<svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="graph">
+    <polyline points="${points}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${(w - pad).toFixed(1)}" cy="${lastY.toFixed(1)}" r="2.5" fill="${color}"/>
+  </svg>`;
+}
+
 function hostResourcesHtml(stats) {
   const sys = stats.system || {};
   const fmtPct = (v) => v == null ? '—' : `${Number(v).toFixed(1)}%`;
   const fmtMb = (v) => v == null ? '—' : `${Math.round(v)} МБ`;
   const fmtGb = (v) => v == null ? '—' : `${Number(v).toFixed(1)} ГБ`;
+  // Record a sample every time this block renders (initial load + refresh).
+  pushMetric('cpu', sys.cpu_percent);
+  pushMetric('ram', sys.ram_used_percent);
+  pushMetric('disk', sys.disk_used_percent);
   const containers = sys.containers || [];
   const containerRows = containers.length ? containers
     .slice()
@@ -1236,9 +1273,9 @@ function hostResourcesHtml(stats) {
   return `
     <h3 class="section-title">Ресурсы хоста</h3>
     <div class="metrics-grid">
-      <div class="metric"><span class="metric-label">CPU</span><strong>${fmtPct(sys.cpu_percent)}</strong><span class="muted small">загрузка процессора</span></div>
-      <div class="metric"><span class="metric-label">RAM</span><strong>${fmtPct(sys.ram_used_percent)}</strong><span class="muted small">${fmtMb(sys.ram_total_mb != null && sys.ram_available_mb != null ? sys.ram_total_mb - sys.ram_available_mb : null)} / ${fmtMb(sys.ram_total_mb)}</span></div>
-      <div class="metric"><span class="metric-label">Архивы</span><strong>${fmtPct(sys.disk_used_percent)}</strong><span class="muted small">${fmtGb(sys.disk_free_gb)} свободно из ${fmtGb(sys.disk_total_gb)}</span></div>
+      <div class="metric"><span class="metric-label">CPU</span><strong>${fmtPct(sys.cpu_percent)}</strong>${sparkline('cpu', '#4ea1ff')}<span class="muted small">загрузка процессора</span></div>
+      <div class="metric"><span class="metric-label">RAM</span><strong>${fmtPct(sys.ram_used_percent)}</strong>${sparkline('ram', '#7ad880')}<span class="muted small">${fmtMb(sys.ram_total_mb != null && sys.ram_available_mb != null ? sys.ram_total_mb - sys.ram_available_mb : null)} / ${fmtMb(sys.ram_total_mb)}</span></div>
+      <div class="metric"><span class="metric-label">Архивы</span><strong>${fmtPct(sys.disk_used_percent)}</strong>${sparkline('disk', '#f0a35e')}<span class="muted small">${fmtGb(sys.disk_free_gb)} свободно из ${fmtGb(sys.disk_total_gb)}</span></div>
       <div class="metric"><span class="metric-label">Диск</span><strong>${escapeHtml(sys.disk_path || '—')}</strong><span class="muted small">раздел с записями</span></div>
     </div>
     <h4 class="section-title">Потребление по контейнерам</h4>
