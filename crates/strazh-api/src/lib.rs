@@ -2769,8 +2769,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let json: serde_json::Value =
-            serde_json::from_str(&body_string(response).await).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(json["days"]["cam"], 1);
         assert_eq!(json["source"], "database");
     }
