@@ -106,7 +106,7 @@ strazh run --config /etc/strazh/config.yml \
 - Проверено: 4 камеры пишут сегменты в общую раскладку, `/api/stats` и
   `/api/{cam}/recordings/summary` отвечают, событие и снапшот создаются.
 - Публичный доступ: `https://strazh.example.com/` → Traefik (k3s) →
-  `192.168.0.29:5001`; сертификат Let's Encrypt, автопродление (docs/58).
+  `192.0.2.29:5001`; сертификат Let's Encrypt, автопродление (docs/58).
 
 CPU:
 

@@ -16,7 +16,7 @@ Traefik (k3s, svclb на 80/443)
 Service strazh:5001 (ClusterIP, без селектора)
    │
    ▼
-Endpoints 192.168.0.29:5001
+Endpoints 192.0.2.29:5001
    │
    ▼
 docker container strazh  (0.0.0.0:5001 → 5000)
@@ -24,13 +24,13 @@ docker container strazh  (0.0.0.0:5001 → 5000)
 
 - внутри контейнера API слушает **5000**;
 - на хосте опубликован **5001**;
-- Traefik проксирует на `192.168.0.29:5001` (внутренний IP ноды).
+- Traefik проксирует на `192.0.2.29:5001` (внутренний IP ноды).
 
 ## Манифесты
 
 `deploy/k8s/strazh.yaml`:
 
-- `Service strazh` + `Endpoints` на `192.168.0.29:5001`;
+- `Service strazh` + `Endpoints` на `192.0.2.29:5001`;
 - `Ingress strazh` — `websecure`, TLS-секрет `strazh-tls`;
 - `Ingress strazh-acme` — `web`, путь `/.well-known/acme-challenge`.
 
