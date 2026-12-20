@@ -24,6 +24,8 @@ pub struct Notification {
     pub camera: String,
     pub event_id: String,
     pub time: f64,
+    /// Optional GenAI description of the event (M13.5).
+    pub description: Option<String>,
 }
 
 pub struct TelegramNotifier {
@@ -73,25 +75,7 @@ fn worker(
             continue;
         }
 
-        let time = chrono::DateTime::from_timestamp(notification.time as i64, 0)
-            .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
-            .unwrap_or_default();
-
-        let mut text = format!(
-            "🚨 Обнаружена персона: <b>{}</b>\nКамера: {}\nВремя: {}",
-            escape_html(&notification.person),
-            escape_html(&notification.camera),
-            time
-        );
-
-        if let Some(base) = public_url {
-            text.push_str(&format!(
-                "\n<a href=\"{}/api/events/{}/snapshot.jpg\">Снапшот</a>",
-                base.trim_end_matches('/'),
-                urlencode(&notification.event_id)
-            ));
-        }
-
+        let text = format_message(&notification, public_url);
         let url = format!("https://api.telegram.org/bot{token}/sendMessage");
 
         for attempt in 0..2 {
@@ -122,6 +106,35 @@ fn worker(
             }
         }
     }
+}
+
+/// Build the HTML message body for a notification (M13.5).
+fn format_message(notification: &Notification, public_url: Option<&str>) -> String {
+    let time = chrono::DateTime::from_timestamp(notification.time as i64, 0)
+        .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+        .unwrap_or_default();
+
+    let mut text = format!(
+        "🚨 Обнаружена персона: <b>{}</b>\nКамера: {}\nВремя: {}",
+        escape_html(&notification.person),
+        escape_html(&notification.camera),
+        time
+    );
+    if let Some(description) = notification
+        .description
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    {
+        text.push_str(&format!("\n📝 {}", escape_html(description)));
+    }
+    if let Some(base) = public_url {
+        text.push_str(&format!(
+            "\n<a href=\"{}/api/events/{}/snapshot.jpg\">Снапшот</a>",
+            base.trim_end_matches('/'),
+            urlencode(&notification.event_id)
+        ));
+    }
+    text
 }
 
 fn escape_html(value: &str) -> String {
@@ -155,5 +168,32 @@ mod tests {
     #[test]
     fn urlencodes_event_id() {
         assert_eq!(urlencode("a b/c"), "a%20b%2Fc");
+    }
+
+    #[test]
+    fn message_includes_genai_description_escaped() {
+        let notification = Notification {
+            person: "Иван".into(),
+            camera: "cam1".into(),
+            event_id: "e1".into(),
+            time: 0.0,
+            description: Some("человек <b>в куртке</b>".into()),
+        };
+        let text = format_message(&notification, None);
+        assert!(text.contains("📝 человек &lt;b&gt;в куртке&lt;/b&gt;"));
+        assert!(text.contains("<b>Иван</b>"));
+        assert!(!text.contains("Снапшот"));
+    }
+
+    #[test]
+    fn message_without_description_has_no_genai_line() {
+        let notification = Notification {
+            person: "Иван".into(),
+            camera: "cam1".into(),
+            event_id: "e1".into(),
+            time: 0.0,
+            description: None,
+        };
+        assert!(!format_message(&notification, None).contains("📝"));
     }
 }

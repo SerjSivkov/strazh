@@ -314,11 +314,23 @@ fn apply_face_results(
                         .map(|duration| duration.as_secs_f64())
                         .unwrap_or(0.0)
                 });
+            // Include the GenAI description from the event attributes when
+            // available (M13.5). The sidecar writes it to `data.genai`.
+            let description = event_db
+                .as_ref()
+                .and_then(|db| db.event(&event_id).ok().flatten())
+                .and_then(|row| {
+                    row.data
+                        .get("genai")
+                        .and_then(|value| value.as_str())
+                        .map(str::to_string)
+                });
             notifier.notify(Notification {
                 person: name.clone(),
                 camera: camera.to_string(),
                 event_id: event_id.clone(),
                 time: start_time,
+                description,
             });
         }
 
