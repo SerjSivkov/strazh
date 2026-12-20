@@ -2066,7 +2066,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "strazh-api"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "axum",
  "base64",
@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-audio"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "base64",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-capture"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "strazh-core",
@@ -2112,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-cli"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2137,7 +2137,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-core"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "serde",
  "serde_yaml",
@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-detect"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "openvino",
  "ort",
@@ -2159,7 +2159,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-events"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "jpeg-encoder",
  "rumqttc",
@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-face"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "image",
  "libc",
@@ -2187,7 +2187,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-lpr"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "ort",
@@ -2200,7 +2200,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-motion"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "serde_json",
  "strazh-core",
@@ -2209,7 +2209,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-record"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "jpeg-encoder",
@@ -2224,7 +2224,7 @@ dependencies = [
 
 [[package]]
 name = "strazh-track"
-version = "0.2.0"
+version = "0.4.2"
 dependencies = [
  "serde_yaml",
  "strazh-core",
