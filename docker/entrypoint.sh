@@ -11,6 +11,7 @@ SNAPSHOT_DIR="${STRAZH_SNAPSHOT_DIR:-/media/frigate/strazh/snapshots}"
 PREVIEW_DIR="${STRAZH_PREVIEW_DIR:-$CACHE_DIR/preview}"
 VOD_DIR="${STRAZH_VOD_DIR:-$CACHE_DIR/vod}"
 FACES_DIR="${STRAZH_FACES_DIR:-/media/frigate/strazh/faces}"
+BIRDSEYE_DIR="${STRAZH_BIRDSEYE_DIR:-}"
 API_ADDR="${STRAZH_API_ADDR:-0.0.0.0:5000}"
 RETAIN_DAYS="${STRAZH_RETAIN_DAYS:-3}"
 RECORD="${STRAZH_RECORD:-1}"
@@ -60,6 +61,11 @@ set -- "$@" \
     --snapshot-dir "$SNAPSHOT_DIR" \
     --preview-dir "$PREVIEW_DIR" \
     --vod-dir "$VOD_DIR"
+
+if [ -n "$BIRDSEYE_DIR" ]; then
+    mkdir -p "$BIRDSEYE_DIR"
+    set -- "$@" --birdseye-dir "$BIRDSEYE_DIR"
+fi
 
 if [ -n "${STRAZH_CAMERAS:-}" ]; then
     old_ifs=$IFS
