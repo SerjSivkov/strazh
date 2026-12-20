@@ -364,3 +364,71 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   margin: .35rem 0 .2rem;
   opacity: .85;
 }
+
+/* M14.1 — responsive shell and loading/error states */
+.topbar {
+  flex-wrap: wrap;
+  row-gap: .35rem;
+  max-width: 100vw;
+  box-sizing: border-box;
+}
+.topbar nav {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+  min-width: 0;
+  flex-shrink: 1;
+  scrollbar-width: thin;
+}
+.topbar nav a {
+  white-space: nowrap;
+}
+
+/* Horizontal scroll for wide tables on narrow screens. */
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.table-scroll .table { border: 0; border-radius: 0; }
+
+/* Skeleton placeholder shown while a page loads. */
+.skeleton {
+  padding: 1.2rem;
+  display: grid;
+  gap: .8rem;
+}
+.skeleton-line {
+  height: .9rem;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--panel-2) 25%, var(--border) 50%, var(--panel-2) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+.skeleton-line.wide { width: 85%; height: 1.2rem; }
+.skeleton-line.mid { width: 60%; }
+.skeleton-line.short { width: 35%; }
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.error-state {
+  color: var(--err);
+  padding: 1.5rem;
+  text-align: center;
+  border: 1px solid var(--err);
+  border-radius: 10px;
+  background: rgba(242, 85, 90, .08);
+}
+
+@media (max-width: 720px) {
+  .topbar { padding: .5rem .7rem; gap: .3rem; }
+  .topbar nav { order: 3; width: 100%; }
+  .app { padding: .7rem; }
+  .metrics-grid { grid-template-columns: 1fr; }
+  .container-metrics, .table { font-size: .78rem; }
+  .event-card { min-width: 0; }
+  .events-grid, .persons-grid { grid-template-columns: 1fr !important; }
+}

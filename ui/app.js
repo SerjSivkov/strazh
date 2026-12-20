@@ -62,6 +62,28 @@ function escapeHtml(value) {
   }[ch]));
 }
 
+// Unified loading skeleton and error card (M14.1).
+function loadingHtml(label = 'Загрузка…') {
+  return `<div class="skeleton" role="status" aria-live="polite">
+    <div class="skeleton-line wide"></div>
+    <div class="skeleton-line mid"></div>
+    <div class="skeleton-line"></div>
+    <div class="skeleton-line short"></div>
+    <span class="muted small">${escapeHtml(label)}</span>
+  </div>`;
+}
+
+function errorHtml(message, retryLabel = null) {
+  const retry = retryLabel
+    ? `<div style="margin-top:.8rem"><button type="button" onclick="location.reload()">${escapeHtml(retryLabel)}</button></div>`
+    : '';
+  return `<div class="error-state" role="alert">
+    <strong>Не удалось загрузить данные</strong>
+    <div class="small">${escapeHtml(message)}</div>
+    ${retry}
+  </div>`;
+}
+
 function formatTime(seconds) {
   if (!seconds) return '—';
   return new Date(seconds * 1000).toLocaleString();
@@ -105,7 +127,7 @@ function cameraCard(camera, counters) {
 }
 
 async function renderDashboard() {
-  app.innerHTML = '<div class="empty">Загрузка камер…</div>';
+  app.innerHTML = loadingHtml('Загрузка камер…');
 
   let cameras = [];
   let stats = { cameras: {} };
@@ -315,7 +337,7 @@ async function renderEvents() {
 async function loadEventSummary() {
   const section = document.getElementById('events-summary');
   section.style.display = 'block';
-  section.innerHTML = '<div class="empty">Загрузка сводки…</div>';
+  section.innerHTML = loadingHtml('Загрузка сводки…');
 
   const params = periodParams();
 
@@ -397,7 +419,7 @@ async function runSemanticSearch() {
 async function loadEvents() {
   const list = document.getElementById('events-list');
   const count = document.getElementById('events-count');
-  list.innerHTML = '<div class="empty">Загрузка…</div>';
+  list.innerHTML = loadingHtml();
 
   const params = periodParams();
   params.set('limit', String(EVENTS_PER_PAGE));
@@ -613,13 +635,13 @@ async function openEvent(id) {
  *  shared archive period, and download a ZIP of clips for the period. */
 async function renderMultiView() {
   destroyMultiHls();
-  app.innerHTML = '<div class="empty">Загрузка…</div>';
+  app.innerHTML = loadingHtml();
 
   let cameras = [];
   try {
     cameras = await api('/api/cameras');
   } catch (error) {
-    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    app.innerHTML = errorHtml(error.message, 'Повторить');
     return;
   }
 
@@ -853,7 +875,7 @@ async function loadRecordings() {
   const list = document.getElementById('recordings-list');
   const status = document.getElementById('rec-status');
   const camera = document.getElementById('rec-camera').value;
-  list.innerHTML = '<div class="empty">Загрузка…</div>';
+  list.innerHTML = loadingHtml();
 
   try {
     const days = await api(`/api/${encodeURIComponent(camera)}/recordings/summary`);
@@ -923,7 +945,7 @@ function playHour(camera, start, duration, label) {
 }
 
 async function renderCamera(name) {
-  app.innerHTML = '<div class="empty">Загрузка камеры…</div>';
+  app.innerHTML = loadingHtml('Загрузка камеры…');
 
   let camera;
   let counters = {};
@@ -938,7 +960,7 @@ async function renderCamera(name) {
     counters = stats.cameras?.[name] || {};
     events = recent;
   } catch (error) {
-    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    app.innerHTML = errorHtml(error.message, 'Повторить');
     return;
   }
 
@@ -1287,7 +1309,7 @@ function hostResourcesHtml(stats) {
 }
 
 async function renderSystem() {
-  app.innerHTML = '<div class="empty">Загрузка…</div>';
+  app.innerHTML = loadingHtml();
 
   let stats;
   let version;
@@ -1300,7 +1322,7 @@ async function renderSystem() {
       api('/api/settings/retention'), api('/api/settings/retention/cameras'),
     ]);
   } catch (error) {
-    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    app.innerHTML = errorHtml(error.message, 'Повторить');
     return;
   }
 
@@ -1375,13 +1397,15 @@ async function renderSystem() {
     </section>
     <section class="panel">
       <h3 class="section-title">Камеры</h3>
-      <table class="table">
-        <thead><tr>
-          <th>Камера</th><th>fps</th><th>Кадры</th><th>Детекции</th>
-          <th>Треки</th><th>События</th><th>Снапшоты</th><th>Read wait</th><th>Пул</th>
-        </tr></thead>
-        <tbody>${rows || '<tr><td colspan="9" class="muted">Нет данных</td></tr>'}</tbody>
-      </table>
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr>
+            <th>Камера</th><th>fps</th><th>Кадры</th><th>Детекции</th>
+            <th>Треки</th><th>События</th><th>Снапшоты</th><th>Read wait</th><th>Пул</th>
+          </tr></thead>
+          <tbody>${rows || '<tr><td colspan="9" class="muted">Нет данных</td></tr>'}</tbody>
+        </table>
+      </div>
     </section>
     <p class="muted small">
       API: <a href="/api/version">version</a> ·
@@ -1525,13 +1549,13 @@ async function renderLog(camera = null, personId = null, personName = null) {
 }
 
 async function renderTimeline() {
-  app.innerHTML = '<div class="empty">Загрузка таймлайна…</div>';
+  app.innerHTML = loadingHtml('Загрузка таймлайна…');
 
   let entries;
   try {
     entries = await api('/api/timeline?limit=200');
   } catch (error) {
-    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    app.innerHTML = errorHtml(error.message, 'Повторить');
     return;
   }
 
@@ -1563,13 +1587,13 @@ async function renderTimeline() {
 }
 
 async function renderPersons() {
-  app.innerHTML = '<div class="empty">Загрузка персон…</div>';
+  app.innerHTML = loadingHtml('Загрузка персон…');
 
   let persons;
   try {
     persons = await api('/api/persons');
   } catch (error) {
-    app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
+    app.innerHTML = errorHtml(error.message, 'Повторить');
     return;
   }
 
