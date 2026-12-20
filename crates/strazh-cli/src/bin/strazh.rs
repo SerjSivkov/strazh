@@ -410,6 +410,10 @@ enum Command {
         #[arg(long)]
         preview_dir: Option<String>,
 
+        /// Directory for birdseye mosaic JPEG. Omit to disable.
+        #[arg(long)]
+        birdseye_dir: Option<String>,
+
         /// Preview frames per second.
         #[arg(long, default_value_t = 1.0)]
         preview_fps: f32,
@@ -522,6 +526,10 @@ enum Command {
         /// Preview frames directory.
         #[arg(long)]
         preview_dir: Option<String>,
+
+        /// Birdseye mosaic directory.
+        #[arg(long)]
+        birdseye_dir: Option<String>,
 
         /// Event snapshots directory.
         #[arg(long)]
@@ -645,6 +653,7 @@ fn main() -> Result<()> {
             retain_days,
             snapshot_dir,
             preview_dir,
+            birdseye_dir,
             preview_fps,
             debug_dir,
             debug_every,
@@ -715,6 +724,10 @@ fn main() -> Result<()> {
                 },
             };
 
+            let birdseye = birdseye_dir
+                .as_ref()
+                .map(|dir| Arc::new(strazh_record::Birdseye::new(PathBuf::from(dir), 320, 3)));
+
             run(
                 &config,
                 duration,
@@ -729,6 +742,7 @@ fn main() -> Result<()> {
                     retain_days,
                     snapshot_dir: snapshot_dir.map(PathBuf::from),
                     preview_dir: preview_dir.map(PathBuf::from),
+                    birdseye,
                     preview_fps,
                     debug_dir: debug_dir.map(PathBuf::from),
                     debug_every,
@@ -757,6 +771,7 @@ fn main() -> Result<()> {
             addr,
             db_path,
             preview_dir,
+            birdseye_dir,
             snapshot_dir,
             vod_dir,
             faces_dir,
@@ -767,6 +782,7 @@ fn main() -> Result<()> {
             &addr,
             db_path,
             preview_dir,
+            birdseye_dir,
             snapshot_dir,
             vod_dir,
             faces_dir,
@@ -880,6 +896,7 @@ fn serve_api(
     addr: &str,
     db_path: Option<String>,
     preview_dir: Option<String>,
+    birdseye_dir: Option<String>,
     snapshot_dir: Option<String>,
     vod_dir: Option<String>,
     faces_dir: Option<String>,
@@ -898,6 +915,8 @@ fn serve_api(
     state.face_db_path = faces_dir.map(|dir| PathBuf::from(dir).join("faces.db"));
     state.live_url = live_url;
     state.ffmpeg = PathBuf::from(ffmpeg);
+    state.birdseye =
+        birdseye_dir.map(|dir| Arc::new(strazh_record::Birdseye::new(PathBuf::from(dir), 320, 3)));
 
     let addr: SocketAddr = addr
         .parse()
@@ -1002,6 +1021,7 @@ struct RunOptions {
     retain_days: u32,
     snapshot_dir: Option<PathBuf>,
     preview_dir: Option<PathBuf>,
+    birdseye: Option<Arc<strazh_record::Birdseye>>,
     preview_fps: f32,
     debug_dir: Option<PathBuf>,
     debug_every: u64,
@@ -1328,6 +1348,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         state.ffmpeg = PathBuf::from(&options.ffmpeg);
         state.record_cameras = options.record_cameras.clone();
         state.retention_days = options.retain_days;
+        state.birdseye = options.birdseye.clone();
 
         let addr: SocketAddr = addr
             .parse()
@@ -2280,6 +2301,7 @@ fn run_camera_once(
         )
     });
     let mut last_preview_cleanup: Option<Instant> = None;
+    let mut last_birdseye: Option<Instant> = None;
 
     let event_db = options
         .db_path
@@ -2316,6 +2338,22 @@ fn run_camera_once(
             break;
         };
         last_frame_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
+
+        // Birdseye: feed one downscaled frame per second per camera.
+        if let Some(birdseye) = &options.birdseye {
+            if last_birdseye
+                .map(|last| last.elapsed() >= Duration::from_secs(1))
+                .unwrap_or(true)
+            {
+                if let Ok((rgb, width, height)) =
+                    crop_yuv_to_rgb(&frame, Rect::new(0, 0, frame.width, frame.height))
+                {
+                    birdseye.update(&camera.name, &rgb, width as u32, height as u32);
+                    let _ = birdseye.render();
+                }
+                last_birdseye = Some(Instant::now());
+            }
+        }
 
         let t0 = Instant::now();
         let result = motion_detector.detect(&frame);

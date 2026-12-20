@@ -1,6 +1,7 @@
 //! Recording management: segment moving, SQLite index, retention, previews
 //! and clip building.
 
+pub mod birdseye;
 pub mod db;
 pub mod extract;
 pub mod manager;
@@ -10,6 +11,7 @@ pub mod retention;
 pub mod segment;
 pub mod vod;
 
+pub use birdseye::{Birdseye, BirdseyeError, BirdseyeInfo};
 pub use db::{
     DaySummary, DbError, EventRow, EventSummaryDay, EventSummaryLabel, EventsQuery, HourSummary,
     NewRecording, RecordDb, RecordingRow,

@@ -270,6 +270,8 @@ pub struct ApiState {
     pub record_cameras: Vec<String>,
     /// Retention in days from env/CLI.
     pub retention_days: u32,
+    /// Shared birdseye mosaic state (when enabled).
+    pub birdseye: Option<Arc<strazh_record::Birdseye>>,
     /// Previous /proc/stat sample for system CPU usage.
     cpu_prev: Arc<Mutex<Option<[u64; 8]>>>,
 }
@@ -291,6 +293,7 @@ impl ApiState {
             ffmpeg: PathBuf::from("ffmpeg"),
             record_cameras: Vec::new(),
             retention_days: 3,
+            birdseye: None,
             cpu_prev: Arc::new(Mutex::new(None)),
         }
     }
@@ -354,6 +357,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/assets/favicon.svg", get(ui_favicon_handler))
         .route("/status", get(index_handler))
         .route("/api/cameras", get(cameras_handler))
+        .route("/api/birdseye/latest.jpg", get(birdseye_handler))
+        .route("/api/birdseye/info", get(birdseye_info_handler))
         .route(
             "/api/settings/record-cameras",
             get(record_cameras_handler).put(record_cameras_update_handler),
@@ -511,6 +516,41 @@ struct CameraInfo {
     motion_mask_count: usize,
     /// go2rtc HLS URL for live view (when configured).
     live_url: Option<String>,
+}
+
+async fn birdseye_handler(State(state): State<ApiState>) -> Result<Response, ApiError> {
+    let birdseye = state
+        .birdseye
+        .ok_or_else(|| ApiError::unavailable("birdseye is not enabled"))?;
+    let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
+        let path = birdseye.jpeg_path();
+        if !path.exists() {
+            birdseye
+                .render()
+                .map_err(|error| ApiError::internal(error.to_string()))?;
+        }
+        std::fs::read(&path).map_err(|error| ApiError::internal(error.to_string()))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg")),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+async fn birdseye_info_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<strazh_record::BirdseyeInfo>, ApiError> {
+    let birdseye = state
+        .birdseye
+        .ok_or_else(|| ApiError::unavailable("birdseye is not enabled"))?;
+    Ok(Json(birdseye.info()))
 }
 
 async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>> {
