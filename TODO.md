@@ -304,8 +304,8 @@ axum. Аналог Frigate UI: камеры, события, записи, си�
       (`loadingHtml`/`errorHtml`). Проверено на 390 px: без переполнения.
 - [ ] **M14.2** Локализация (i18n): сейчас RU-тексты захардкожены в app.js,
       нужен словарь и переключатель RU/EN.
-- [ ] **M14.3** PWA: manifest + service worker, установка как приложения,
-      офлайн-оболочка UI.
+- [x] **M14.3** PWA: `manifest.webmanifest` + service worker, офлайн-оболочка
+      UI (API/медиа не кэшируются), установка как standalone-приложения.
 - [x] **M14.4** Dark/light тема: переключатель в topbar, светлые переменные
       через `[data-theme="light"]`, выбор сохраняется в localStorage.
 - [ ] **M14.5** drag&drop вершин масок в motion tuner (сейчас только

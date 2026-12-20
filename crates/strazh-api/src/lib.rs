@@ -35,6 +35,8 @@ const UI_APP_JS: &str = include_str!("../../../ui/app.js");
 const UI_STYLE_CSS: &str = include_str!("../../../ui/style.css");
 const UI_HLS_JS: &str = include_str!("../../../ui/hls.min.js");
 const UI_FAVICON: &str = include_str!("../../../ui/assets/favicon.svg");
+const UI_MANIFEST: &str = include_str!("../../../ui/manifest.webmanifest");
+const UI_SW: &str = include_str!("../../../ui/sw.js");
 
 /// JSON error in Frigate's `{"success": false, "message": ...}` shape.
 #[derive(Debug)]
@@ -361,6 +363,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/assets/style.css", get(ui_css_handler))
         .route("/assets/hls.min.js", get(ui_hls_handler))
         .route("/assets/favicon.svg", get(ui_favicon_handler))
+        .route("/manifest.webmanifest", get(ui_manifest_handler))
+        .route("/sw.js", get(ui_sw_handler))
         .route("/status", get(index_handler))
         .route("/api/cameras", get(cameras_handler))
         .route("/api/birdseye/latest.jpg", get(birdseye_handler))
@@ -501,6 +505,31 @@ async fn ui_hls_handler() -> Response {
             "application/javascript; charset=utf-8",
         )],
         UI_HLS_JS,
+    )
+        .into_response()
+}
+
+async fn ui_manifest_handler() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "application/manifest+json"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        UI_MANIFEST,
+    )
+        .into_response()
+}
+
+async fn ui_sw_handler() -> Response {
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        UI_SW,
     )
         .into_response()
 }
@@ -3019,6 +3048,43 @@ mod tests {
         assert_eq!(json["cameras"]["cam"]["snapshots"], 1);
         assert_eq!(json["cameras"]["cam"]["preview_frames"], 1);
         assert!(json["uptime_seconds"].as_f64().unwrap() >= 0.0);
+    }
+
+    #[tokio::test]
+    async fn pwa_assets_are_served() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/manifest.webmanifest")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/manifest+json"
+        );
+        let body = body_string(response).await;
+        assert!(body.contains("\"name\": \"Strazh NVR\""));
+
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/sw.js")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/javascript; charset=utf-8"
+        );
+        let body = body_string(response).await;
+        assert!(body.contains("service worker"));
     }
 
     #[tokio::test]

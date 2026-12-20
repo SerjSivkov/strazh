@@ -1839,6 +1839,12 @@ function route() {
 }
 
 window.addEventListener('hashchange', route);
+// Register the PWA service worker (M14.3); failures are non-fatal.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => { /* offline shell is optional */ });
+  });
+}
 initTheme();
 refreshStatus();
 setInterval(refreshStatus, 30000);
