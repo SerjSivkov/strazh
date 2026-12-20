@@ -1210,6 +1210,21 @@ function updateCameraPreview() {
   image.src = `/api/${encodeURIComponent(image.dataset.cameraPreview)}/latest.jpg?t=${Date.now()}`;
 }
 
+function hostResourcesHtml(stats) {
+  const sys = stats.system || {};
+  const fmtPct = (v) => v == null ? '—' : `${Number(v).toFixed(1)}%`;
+  const fmtMb = (v) => v == null ? '—' : `${Math.round(v)} МБ`;
+  const fmtGb = (v) => v == null ? '—' : `${Number(v).toFixed(1)} ГБ`;
+  return `
+    <h3 class="section-title">Ресурсы хоста</h3>
+    <div class="metrics-grid">
+      <div class="metric"><span class="metric-label">CPU</span><strong>${fmtPct(sys.cpu_percent)}</strong><span class="muted small">загрузка процессора</span></div>
+      <div class="metric"><span class="metric-label">RAM</span><strong>${fmtPct(sys.ram_used_percent)}</strong><span class="muted small">${fmtMb(sys.ram_total_mb != null && sys.ram_available_mb != null ? sys.ram_total_mb - sys.ram_available_mb : null)} / ${fmtMb(sys.ram_total_mb)}</span></div>
+      <div class="metric"><span class="metric-label">Архивы</span><strong>${fmtPct(sys.disk_used_percent)}</strong><span class="muted small">${fmtGb(sys.disk_free_gb)} свободно из ${fmtGb(sys.disk_total_gb)}</span></div>
+      <div class="metric"><span class="metric-label">Диск</span><strong>${escapeHtml(sys.disk_path || '—')}</strong><span class="muted small">раздел с записями</span></div>
+    </div>`;
+}
+
 async function renderSystem() {
   app.innerHTML = '<div class="empty">Загрузка…</div>';
 
@@ -1242,11 +1257,6 @@ async function renderSystem() {
       <td>${counters.pool_available ?? '—'}/${counters.pool_capacity ?? '—'}</td>
     </tr>`).join('');
 
-  const sys = stats.system || {};
-  const fmtPct = (v) => v == null ? '—' : `${Number(v).toFixed(1)}%`;
-  const fmtMb = (v) => v == null ? '—' : `${Math.round(v)} МБ`;
-  const fmtGb = (v) => v == null ? '—' : `${Number(v).toFixed(1)} ГБ`;
-
   app.innerHTML = `
     <section class="summary">
       <div><strong>v${escapeHtml(version.version)}</strong><span>${escapeHtml(version.service)}</span></div>
@@ -1254,14 +1264,8 @@ async function renderSystem() {
       <div><strong>${Object.keys(cameras).length}</strong><span>камер в stats</span></div>
       <div><strong><a href="/api/config">config</a></strong><span>YAML (basic auth)</span></div>
     </section>
-    <section class="panel">
-      <h3 class="section-title">Ресурсы хоста</h3>
-      <div class="metrics-grid">
-        <div class="metric"><span class="metric-label">CPU</span><strong>${fmtPct(sys.cpu_percent)}</strong><span class="muted small">загрузка процессора</span></div>
-        <div class="metric"><span class="metric-label">RAM</span><strong>${fmtPct(sys.ram_used_percent)}</strong><span class="muted small">${fmtMb(sys.ram_total_mb != null && sys.ram_available_mb != null ? sys.ram_total_mb - sys.ram_available_mb : null)} / ${fmtMb(sys.ram_total_mb)}</span></div>
-        <div class="metric"><span class="metric-label">Архивы</span><strong>${fmtPct(sys.disk_used_percent)}</strong><span class="muted small">${fmtGb(sys.disk_free_gb)} свободно из ${fmtGb(sys.disk_total_gb)}</span></div>
-        <div class="metric"><span class="metric-label">Диск</span><strong>${escapeHtml(sys.disk_path || '—')}</strong><span class="muted small">раздел с записями</span></div>
-      </div>
+    <section class="panel" id="host-resources">
+      ${hostResourcesHtml(stats)}
     </section>
     <section class="panel">
       <h3 class="section-title">Настройки записи на диск</h3>
@@ -1327,13 +1331,11 @@ async function renderSystem() {
   `;
 
   // Record-camera settings: pause auto-refresh while the user edits.
-  let recordDirty = false;
   const recordStatus = document.getElementById('record-settings-status');
   const checkedRecords = () => Array.from(document.querySelectorAll('[data-record-cam]:checked'))
     .map((input) => input.dataset.recordCam);
   const setAllRecords = (checked) => {
     for (const input of document.querySelectorAll('[data-record-cam]')) input.checked = checked;
-    recordDirty = true;
   };
 
   document.getElementById('record-save').addEventListener('click', async () => {
@@ -1343,7 +1345,6 @@ async function renderSystem() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cameras: checkedRecords() }),
       });
-      recordDirty = false;
       recordStatus.textContent = `Сохранено: ${result.cameras.length} из ${result.all.length} (источник: ${result.source})`;
     } catch (error) {
       recordStatus.textContent = `Ошибка сохранения: ${error.message}`;
@@ -1352,10 +1353,8 @@ async function renderSystem() {
   document.getElementById('record-all').addEventListener('click', () => setAllRecords(true));
   document.getElementById('record-none').addEventListener('click', () => setAllRecords(false));
   for (const input of document.querySelectorAll('[data-record-cam]')) {
-    input.addEventListener('change', () => { recordDirty = true; });
   }
 
-  document.getElementById('retention-days').addEventListener('input', () => { recordDirty = true; });
   document.getElementById('retention-save').addEventListener('click', async () => {
     const days = Number(document.getElementById('retention-days').value);
     if (!days || days < 1 || days > 365) { alert('Дней должно быть от 1 до 365'); return; }
@@ -1365,7 +1364,6 @@ async function renderSystem() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ days }),
       });
-      recordDirty = false;
       document.getElementById('retention-status').textContent = `Сохранено: ${result.days} дней (источник: ${result.source})`;
       const est = retention.estimated_bytes_per_day;
       if (est != null) {
@@ -1392,7 +1390,6 @@ async function renderSystem() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ days }),
       });
-      recordDirty = false;
       document.getElementById('retention-status').textContent =
         `Сроки камер сохранены: ${Object.keys(result.days).length} (общий: ${result.default_days} дн.)`;
     } catch (error) {
@@ -1400,13 +1397,17 @@ async function renderSystem() {
     }
   });
   for (const input of document.querySelectorAll('[data-ret-cam]')) {
-    input.addEventListener('input', () => { recordDirty = true; });
   }
 
-  // Refresh host/camera metrics periodically while the page is open.
+  // Only the "Ресурсы хоста" block refreshes; settings inputs stay untouched.
   if (refreshTimer) clearInterval(refreshTimer);
-  refreshTimer = setInterval(() => {
-    if (location.hash.startsWith('#/system') && !recordDirty) renderSystem();
+  refreshTimer = setInterval(async () => {
+    if (!location.hash.startsWith('#/system')) return;
+    try {
+      const fresh = await api('/api/stats');
+      const host = document.getElementById('host-resources');
+      if (host) host.innerHTML = hostResourcesHtml(fresh);
+    } catch (error) { /* keep the last known values */ }
   }, 5000);
 }
 
