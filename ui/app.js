@@ -65,6 +65,26 @@ async function saveConfigYaml(text) {
   return body;
 }
 
+// Theme toggle (M14.4) — persisted in localStorage, defaults to dark.
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === 'light') root.setAttribute('data-theme', 'light');
+  else root.removeAttribute('data-theme');
+  const toggle = document.getElementById('theme-toggle');
+  if (toggle) toggle.textContent = theme === 'light' ? '☀️' : '🌙';
+}
+
+function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem('strazh-theme'); } catch { /* storage may be blocked */ }
+  applyTheme(saved === 'light' ? 'light' : 'dark');
+  document.getElementById('theme-toggle')?.addEventListener('click', () => {
+    const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    applyTheme(next);
+    try { localStorage.setItem('strazh-theme', next); } catch { /* ignore */ }
+  });
+}
+
 async function refreshStatus() {
   try {
     const version = await api('/api/version');
@@ -1819,6 +1839,7 @@ function route() {
 }
 
 window.addEventListener('hashchange', route);
+initTheme();
 refreshStatus();
 setInterval(refreshStatus, 30000);
 route();

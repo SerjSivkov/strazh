@@ -11,6 +11,21 @@
   --err: #f2555a;
   --border: #2a2f3a;
 }
+
+/* M14.4 — light theme overrides; dark remains the default. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fa;
+  --panel: #ffffff;
+  --panel-2: #eef1f6;
+  --text: #1b2130;
+  --muted: #5d6779;
+  --accent: #1f6feb;
+  --ok: #1a8f5a;
+  --warn: #b26a00;
+  --err: #c62828;
+  --border: #d3d9e3;
+}
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -449,3 +464,24 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   white-space: pre;
   overflow: auto;
 }
+
+/* Light theme: text panes should not stay dark (M14.4). */
+:root[data-theme="light"] .log-output,
+:root[data-theme="light"] .config-editor {
+  background: #ffffff;
+  color: #1b2130;
+}
+:root[data-theme="light"] .log-output a { color: var(--accent); }
+
+.theme-toggle {
+  margin-left: auto;
+  padding: .25rem .5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 1rem;
+  cursor: pointer;
+  line-height: 1;
+}
+.theme-toggle:hover { border-color: var(--accent); }
