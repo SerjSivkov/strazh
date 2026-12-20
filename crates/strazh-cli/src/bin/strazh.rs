@@ -1327,6 +1327,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         state.live_url = options.live_url.clone();
         state.ffmpeg = PathBuf::from(&options.ffmpeg);
         state.record_cameras = options.record_cameras.clone();
+        state.retention_days = options.retain_days;
 
         let addr: SocketAddr = addr
             .parse()
@@ -1556,8 +1557,31 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                     "recording index started"
                 );
 
+                let retention_fallback_days = options.retain_days;
+                let db_path_for_retention = options.db_path.clone();
                 std::thread::spawn(move || {
-                    let retain_days = options.retain_days;
+                    let retention_from_db = move || -> (u32, Option<u64>) {
+                        let Some(path) = &db_path_for_retention else {
+                            return (retention_fallback_days, None);
+                        };
+                        let Ok(db) = strazh_record::RecordDb::open(path) else {
+                            return (retention_fallback_days, None);
+                        };
+                        let Ok(Some(json)) = db.get_setting("retention") else {
+                            return (retention_fallback_days, None);
+                        };
+                        let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) else {
+                            return (retention_fallback_days, None);
+                        };
+                        (
+                            value
+                                .get("days")
+                                .and_then(|v| v.as_u64())
+                                .map(|v| v as u32)
+                                .unwrap_or(retention_fallback_days),
+                            value.get("max_bytes").and_then(|v| v.as_u64()),
+                        )
+                    };
                     let mut last_cleanup: Option<Instant> = None;
 
                     while !STOP.load(Ordering::Relaxed) {
@@ -1569,9 +1593,10 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                             .map_or(true, |last| last.elapsed() >= Duration::from_secs(3600));
 
                         if should_cleanup {
+                            let (retain_days, max_bytes) = retention_from_db();
                             if let Some(result) = manager.cleanup(&RetentionConfig {
                                 days: retain_days,
-                                max_bytes: None,
+                                max_bytes,
                             }) {
                                 match result {
                                     Ok(stats) => tracing::info!(

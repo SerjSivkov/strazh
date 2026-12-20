@@ -268,6 +268,8 @@ pub struct ApiState {
     pub ffmpeg: PathBuf,
     /// Cameras allowed to write segments (from env/CLI).
     pub record_cameras: Vec<String>,
+    /// Retention in days from env/CLI.
+    pub retention_days: u32,
     /// Previous /proc/stat sample for system CPU usage.
     cpu_prev: Arc<Mutex<Option<[u64; 8]>>>,
 }
@@ -288,6 +290,7 @@ impl ApiState {
             live_url: None,
             ffmpeg: PathBuf::from("ffmpeg"),
             record_cameras: Vec::new(),
+            retention_days: 3,
             cpu_prev: Arc::new(Mutex::new(None)),
         }
     }
@@ -364,6 +367,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
         .route("/api/config", get(config_handler))
+        .route(
+            "/api/settings/retention",
+            get(retention_settings_handler).put(retention_settings_update_handler),
+        )
         .route("/api/stats", get(stats_handler))
         .route(
             "/api/:camera/recordings/summary",
@@ -796,6 +803,100 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
     let mut guard = state.cpu_prev.lock().unwrap_or_else(|e| e.into_inner());
     *guard = Some(now);
     Json(state.stats.snapshot_json(sys))
+}
+
+#[derive(Debug, Serialize)]
+struct RetentionSettingsResponse {
+    days: u32,
+    max_bytes: Option<u64>,
+    source: String,
+    /// Estimated bytes of recordings per day for the selected cameras.
+    estimated_bytes_per_day: Option<u64>,
+    cameras: Vec<String>,
+}
+
+async fn retention_settings_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<RetentionSettingsResponse>, ApiError> {
+    let db_path = events_db(&state)?;
+    let stored = tokio::task::spawn_blocking(move || -> Result<Option<String>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.get_setting("retention")?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    let (days, max_bytes, source) = match stored {
+        Some(json) => {
+            let value: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+            (
+                value.get("days").and_then(|v| v.as_u64()).unwrap_or(3) as u32,
+                value.get("max_bytes").and_then(|v| v.as_u64()),
+                "database".to_string(),
+            )
+        }
+        None => (state.retention_days, None, "environment".to_string()),
+    };
+
+    // Estimate size per day from existing recordings grouped by local_date.
+    let cameras = state.record_cameras.clone();
+    let estimate_db = events_db(&state)?;
+    let estimate = tokio::task::spawn_blocking(move || -> Result<Option<u64>, ApiError> {
+        let db = RecordDb::open(&estimate_db)?;
+        let rows = db.all_recordings()?;
+        let mut per_day: std::collections::BTreeMap<String, u64> = Default::default();
+        for row in rows {
+            if !cameras.is_empty() && !cameras.contains(&row.camera) {
+                continue;
+            }
+            let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
+            *per_day.entry(row.local_date).or_default() += size;
+        }
+        if per_day.is_empty() {
+            return Ok(None);
+        }
+        let total: u64 = per_day.values().sum();
+        Ok(Some(total / per_day.len() as u64))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(RetentionSettingsResponse {
+        days,
+        max_bytes,
+        source,
+        estimated_bytes_per_day: estimate,
+        cameras: state.record_cameras.clone(),
+    }))
+}
+
+async fn retention_settings_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<RetentionSettingsResponse>, ApiError> {
+    let days = body
+        .get("days")
+        .and_then(|v| v.as_u64())
+        .filter(|v| *v > 0 && *v <= 365)
+        .ok_or_else(|| ApiError::bad_request("days must be 1..365"))? as u32;
+    let max_bytes = body.get("max_bytes").and_then(|v| v.as_u64());
+    let value = serde_json::json!({ "days": days, "max_bytes": max_bytes }).to_string();
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        db.set_setting("retention", &value)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(RetentionSettingsResponse {
+        days,
+        max_bytes,
+        source: "database".to_string(),
+        estimated_bytes_per_day: None,
+        cameras: state.record_cameras.clone(),
+    }))
 }
 
 #[derive(Debug, Serialize)]
@@ -2525,10 +2626,9 @@ mod tests {
     #[tokio::test]
     async fn record_cameras_settings_roundtrip() {
         let mut state = test_state();
-        state.db_path = Some(std::env::temp_dir().join(format!(
-            "strazh-record-settings-{}.db",
-            std::process::id()
-        )));
+        state.db_path = Some(
+            std::env::temp_dir().join(format!("strazh-record-settings-{}.db", std::process::id())),
+        );
         let response = router(state.clone())
             .oneshot(
                 Request::builder()
@@ -2552,8 +2652,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        let json: serde_json::Value =
-            serde_json::from_str(&body_string(response).await).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(json["cameras"][0], "cam");
         assert_eq!(json["source"], "database");
     }

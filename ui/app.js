@@ -1187,9 +1187,11 @@ async function renderSystem() {
   let stats;
   let version;
   let recSettings;
+  let retention;
   try {
-    [stats, version, recSettings] = await Promise.all([
+    [stats, version, recSettings, retention] = await Promise.all([
       api('/api/stats'), api('/api/version'), api('/api/settings/record-cameras'),
+      api('/api/settings/retention'),
     ]);
   } catch (error) {
     app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
@@ -1253,6 +1255,19 @@ async function renderSystem() {
       </div>
     </section>
     <section class="panel">
+      <h3 class="section-title">Хранение архивов</h3>
+      <div class="row" style="align-items:center;flex-wrap:wrap">
+        <label>Хранить дней: <input type="number" id="retention-days" min="1" max="365" value="${retention.days}" style="width:5rem"></label>
+        <button id="retention-save">Сохранить</button>
+        <span class="muted small" id="retention-status">Источник: ${escapeHtml(retention.source)}</span>
+      </div>
+      <div class="muted small" style="margin-top:.5rem" id="retention-estimate">
+        ${retention.estimated_bytes_per_day != null
+          ? `Оценка архива: ~${(retention.estimated_bytes_per_day / 1024 / 1024 / 1024).toFixed(1)} ГБ/день для ${retention.cameras.length || 'всех'} камер; при ${retention.days} днях ~${(retention.estimated_bytes_per_day * retention.days / 1024 / 1024 / 1024).toFixed(1)} ГБ`
+          : 'Оценка появится после появления записей'}
+      </div>
+    </section>
+    <section class="panel">
       <h3 class="section-title">Камеры</h3>
       <table class="table">
         <thead><tr>
@@ -1298,6 +1313,28 @@ async function renderSystem() {
   for (const input of document.querySelectorAll('[data-record-cam]')) {
     input.addEventListener('change', () => { recordDirty = true; });
   }
+
+  document.getElementById('retention-days').addEventListener('input', () => { recordDirty = true; });
+  document.getElementById('retention-save').addEventListener('click', async () => {
+    const days = Number(document.getElementById('retention-days').value);
+    if (!days || days < 1 || days > 365) { alert('Дней должно быть от 1 до 365'); return; }
+    try {
+      const result = await api('/api/settings/retention', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ days }),
+      });
+      recordDirty = false;
+      document.getElementById('retention-status').textContent = `Сохранено: ${result.days} дней (источник: ${result.source})`;
+      const est = retention.estimated_bytes_per_day;
+      if (est != null) {
+        document.getElementById('retention-estimate').textContent =
+          `Оценка архива: ~${(est / 1024 / 1024 / 1024).toFixed(1)} ГБ/день; при ${result.days} днях ~${(est * result.days / 1024 / 1024 / 1024).toFixed(1)} ГБ`;
+      }
+    } catch (error) {
+      document.getElementById('retention-status').textContent = `Ошибка: ${error.message}`;
+    }
+  });
 
   // Refresh host/camera metrics periodically while the page is open.
   if (refreshTimer) clearInterval(refreshTimer);
