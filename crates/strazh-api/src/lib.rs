@@ -251,6 +251,8 @@ pub struct ApiState {
     pub config: Arc<NvrConfig>,
     /// Original YAML, returned verbatim by `/api/config` like Frigate.
     pub config_yaml: Arc<String>,
+    /// Path to the config file on disk (for the PUT editor, if writable).
+    pub config_path: Option<PathBuf>,
     pub stats: Arc<Stats>,
     pub events: EventBus,
     pub db_path: Option<PathBuf>,
@@ -283,6 +285,7 @@ impl ApiState {
         Self {
             config: Arc::new(config),
             config_yaml: Arc::new(config_yaml.into()),
+            config_path: None,
             stats: Arc::new(Stats::new()),
             events: EventBus::default(),
             db_path: None,
@@ -374,7 +377,10 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
-        .route("/api/config", get(config_handler))
+        .route(
+            "/api/config",
+            get(config_handler).put(config_update_handler),
+        )
         .route(
             "/api/settings/retention",
             get(retention_settings_handler).put(retention_settings_update_handler),
@@ -837,6 +843,48 @@ async fn config_handler(State(state): State<ApiState>) -> Response {
         state.config_yaml.as_str().to_string(),
     )
         .into_response()
+}
+
+/// Validate and save edited YAML (M13.6). The running process keeps its
+/// in-memory config until restart; a timestamped backup is written first.
+async fn config_update_handler(
+    State(state): State<ApiState>,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let path = state
+        .config_path
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("config file path is not configured"))?;
+    let yaml = std::str::from_utf8(&body)
+        .map_err(|error| ApiError::bad_request(format!("config is not UTF-8: {error}")))?
+        .to_string();
+    // Validate before writing anything to disk.
+    NvrConfig::from_yaml_str(&yaml)
+        .map_err(|error| ApiError::bad_request(format!("invalid config: {error}")))?;
+
+    let result = tokio::task::spawn_blocking(move || -> Result<String, ApiError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let backup = path.with_extension(format!("yaml.bak-{now}"));
+        std::fs::copy(&path, &backup)
+            .map_err(|error| ApiError::internal(format!("backup failed: {error}")))?;
+        let temp = path.with_extension("yaml.tmp");
+        std::fs::write(&temp, yaml)
+            .map_err(|error| ApiError::internal(format!("write failed: {error}")))?;
+        std::fs::rename(&temp, &path)
+            .map_err(|error| ApiError::internal(format!("rename failed: {error}")))?;
+        Ok(backup.display().to_string())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "message": "config saved; restart Strazh to apply",
+        "backup": result,
+    })))
 }
 
 async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
@@ -2854,6 +2902,93 @@ mod tests {
             "text/yaml; charset=utf-8"
         );
         assert_eq!(body_string(response).await, expected);
+    }
+
+    fn temp_config_path(name: &str) -> std::path::PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("strazh-config-{}-{}.yml", std::process::id(), name));
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(
+            &path,
+            "cameras:\n  cam:\n    ffmpeg:\n      inputs:\n        - path: /tmp/x.mp4\n",
+        )
+        .unwrap();
+        path
+    }
+
+    #[tokio::test]
+    async fn config_update_saves_with_backup() {
+        let path = temp_config_path("save");
+        let yaml = "cameras:\n  cam:\n    ffmpeg:\n      inputs:\n        - path: /tmp/y.mp4\n";
+        let mut state = test_state();
+        state.config_path = Some(path.clone());
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/config")
+                    .header("Content-Type", "text/yaml")
+                    .body(Body::from(yaml.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["success"], true);
+        assert!(json["backup"].as_str().unwrap().contains("bak-"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), yaml);
+        // Clean up the config and its backup.
+        let _ = std::fs::remove_file(&path);
+        for entry in std::fs::read_dir(std::env::temp_dir()).unwrap().flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with(&format!(
+                "strazh-config-{}-save.yml.bak-",
+                std::process::id()
+            )) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn config_update_rejects_invalid_yaml() {
+        let path = temp_config_path("invalid");
+        let mut state = test_state();
+        state.config_path = Some(path.clone());
+        let original = std::fs::read_to_string(&path).unwrap();
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/config")
+                    .header("Content-Type", "text/yaml")
+                    .body(Body::from("cameras: [not a map\n".to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn config_update_requires_path() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/config")
+                    .header("Content-Type", "text/yaml")
+                    .body(Body::from("cameras: {}\n"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]

@@ -432,3 +432,20 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   .event-card { min-width: 0; }
   .events-grid, .persons-grid { grid-template-columns: 1fr !important; }
 }
+
+.config-editor {
+  display: block;
+  width: 100%;
+  min-height: 260px;
+  margin-top: .6rem;
+  padding: .7rem;
+  box-sizing: border-box;
+  background: #0b0d11;
+  color: #c7d1e0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical;
+  white-space: pre;
+  overflow: auto;
+}

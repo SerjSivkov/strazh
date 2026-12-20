@@ -908,6 +908,7 @@ fn serve_api(
     let config = NvrConfig::from_yaml_str(&yaml)?;
 
     let mut state = ApiState::new(config, yaml);
+    state.config_path = Some(PathBuf::from(config_path));
     state.db_path = db_path.map(PathBuf::from);
     state.preview_dir = preview_dir.map(PathBuf::from);
     state.snapshot_dir = snapshot_dir.map(PathBuf::from);

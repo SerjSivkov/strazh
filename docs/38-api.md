@@ -28,7 +28,28 @@ strazh run --config /etc/strazh/config.yml \
 | --- | --- |
 | `GET /api/version` | `{"service":"strazh","version":"0.1.0"}` |
 | `GET /api/config` | исходный YAML, `text/yaml; charset=utf-8` |
+| `PUT /api/config` | сохранить YAML (валидация + бэкап, M13.6) |
 | `GET /api/stats` | счётчики по камерам + uptime |
+
+### Редактирование конфига (M13.6)
+
+`PUT /api/config` принимает `text/yaml` в теле запроса. Сервер:
+
+1. Проверяет YAML через `NvrConfig::from_yaml_str` (невалидный → `400`,
+   файл не меняется).
+2. Делает бэкап текущего файла как `<config>.yaml.bak-<unix-ts>`.
+3. Пишет новый файл atomically (`.yaml.tmp` → rename).
+
+Ответ:
+
+```json
+{"success":true,"message":"config saved; restart Strazh to apply","backup":"/config/config.yml.bak-176..."}
+```
+
+Работающий процесс продолжает использовать загруженный при старте конфиг —
+для применения изменений нужен перезапуск. В UI редактор доступен на странице
+«Система». Файл конфига должен быть смонтирован в контейнер **read-write**
+(в проде монт `/config/config.yml` изменён с `:ro` на `:rw`).
 
 `/api/stats`:
 

@@ -47,6 +47,24 @@ async function api(path, options) {
   return response.json();
 }
 
+// Config editor helpers (M13.6): /api/config is YAML, not JSON.
+async function loadConfigYaml() {
+  const response = await fetch('/api/config', { headers: { Accept: 'text/yaml' } });
+  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+  return response.text();
+}
+
+async function saveConfigYaml(text) {
+  const response = await fetch('/api/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'text/yaml; charset=utf-8', Accept: 'application/json' },
+    body: text,
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.message || `${response.status} ${response.statusText}`);
+  return body;
+}
+
 async function refreshStatus() {
   try {
     const version = await api('/api/version');
@@ -1396,6 +1414,19 @@ async function renderSystem() {
       </div>
     </section>
     <section class="panel">
+      <h3 class="section-title">Редактор конфига (YAML)</h3>
+      <div class="muted small" id="config-editor-status">
+        Изменения проверяются и сохраняются с бэкапом; применяются после перезапуска Strazh.
+      </div>
+      <textarea id="config-editor" class="config-editor" spellcheck="false"
+                aria-label="Конфиг YAML" placeholder="Нажмите «Загрузить»…"></textarea>
+      <div class="row" style="margin-top:.6rem">
+        <button id="config-load">Загрузить</button>
+        <button id="config-save" class="danger">Сохранить</button>
+        <a class="button" href="/api/config" target="_blank" rel="noopener">Открыть YAML</a>
+      </div>
+    </section>
+    <section class="panel">
       <h3 class="section-title">Камеры</h3>
       <div class="table-scroll">
         <table class="table">
@@ -1481,8 +1512,30 @@ async function renderSystem() {
       document.getElementById('retention-status').textContent = `Ошибка сохранения сроков: ${error.message}`;
     }
   });
-  for (const input of document.querySelectorAll('[data-ret-cam]')) {
-  }
+  // Config editor (M13.6): load/save YAML with validation and backup.
+  const configEditor = document.getElementById('config-editor');
+  const configStatus = document.getElementById('config-editor-status');
+  document.getElementById('config-load').addEventListener('click', async () => {
+    configStatus.textContent = 'Загрузка конфига…';
+    try {
+      configEditor.value = await loadConfigYaml();
+      configStatus.textContent = 'Конфиг загружен. Внесите изменения и нажмите «Сохранить».';
+    } catch (error) {
+      configStatus.textContent = `Ошибка загрузки: ${error.message}`;
+    }
+  });
+  document.getElementById('config-save').addEventListener('click', async () => {
+    const text = configEditor.value;
+    if (!text.trim()) { configStatus.textContent = 'Конфиг пуст — сначала загрузите.'; return; }
+    if (!confirm('Сохранить конфиг? Будет создан бэкап; изменения применятся после перезапуска Strazh.')) return;
+    configStatus.textContent = 'Проверка и сохранение…';
+    try {
+      const result = await saveConfigYaml(text);
+      configStatus.textContent = `Сохранено. Бэкап: ${result.backup || 'создан'}. Перезапустите Strazh для применения.`;
+    } catch (error) {
+      configStatus.textContent = `Ошибка сохранения: ${error.message}`;
+    }
+  });
 
   // Only the "Ресурсы хоста" block refreshes; settings inputs stay untouched.
   if (refreshTimer) clearInterval(refreshTimer);
