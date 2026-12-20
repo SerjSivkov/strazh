@@ -27,7 +27,8 @@ Frigate. It was started as a lower-CPU alternative to Frigate.
   with HTTP Range seeking and audio preservation, VOD/HLS, 1 fps preview frames.
 - **Faces and plates:** YuNet + FaceNet/ArcFace, person identities with a photo
   gallery; LPR (YOLOv9 + PaddleOCR) with known plates.
-- **Extensions:** audio detection, GenAI descriptions and semantic search via
+- **Extensions:** audio detection, speech transcription (Whisper/sherpa-onnx)
+  with conversation search, GenAI descriptions and semantic search via
   optional HTTP sidecars.
 - **UI:** cameras (with go2rtc Live), events, recordings, multiview (up to 9
   cameras at once + ZIP download), persons, timeline, logs, system, motion

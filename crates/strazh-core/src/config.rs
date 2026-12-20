@@ -606,6 +606,36 @@ impl Default for SemanticSearchConfig {
     }
 }
 
+/// Audio transcription settings (M13.4). Optional HTTP sidecar (Whisper,
+/// sherpa-onnx, faster-whisper, ...) that turns audio event PCM into text.
+/// The text is stored in `events.data.transcript` and embedded for semantic
+/// search when `semantic_search` is enabled.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TranscriptionConfig {
+    pub enabled: bool,
+    /// POST JSON {audio_base64, sample_rate, language, event_id, camera} →
+    /// {"text": "..."} or a bare {"transcript": "..."}.
+    pub url: String,
+    /// Language hint passed to the sidecar (empty = auto-detect).
+    pub language: String,
+    /// Only transcribe events with these labels; empty = all labels.
+    pub labels: Vec<String>,
+    pub timeout_secs: u64,
+}
+
+impl Default for TranscriptionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            url: String::new(),
+            language: String::new(),
+            labels: Vec::new(),
+            timeout_secs: 30,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AuthConfig {
@@ -757,6 +787,7 @@ pub struct NvrConfig {
     pub face_recognition: FaceRecognitionConfig,
     pub lpr: LprConfig,
     pub audio: AudioConfig,
+    pub transcription: TranscriptionConfig,
     pub genai: GenAiConfig,
     pub semantic_search: SemanticSearchConfig,
     pub live: LiveConfig,

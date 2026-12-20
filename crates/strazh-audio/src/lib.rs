@@ -9,10 +9,12 @@
 pub mod capture;
 pub mod classifier;
 pub mod events;
+pub mod transcribe;
 
 pub use capture::{AudioCapture, AudioCaptureConfig};
 pub use classifier::HttpClassifier;
 pub use events::{AudioEventChange, AudioEventTracker};
+pub use transcribe::TranscriptBuffer;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,6 +32,9 @@ pub struct AudioEventData {
     pub top_score: f32,
     pub rms: f32,
     pub dbfs: f32,
+    /// Raw s16 PCM accumulated since the event started (for transcription).
+    /// Empty on `Started`/`Updated`, filled on `Ended`.
+    pub pcm: Vec<u8>,
 }
 
 /// Callback invoked for every audio event change. The CLI uses this to
@@ -50,6 +55,9 @@ pub fn run_audio_loop(
     // Per-label state used to fill stable ids/scores and end times.
     let mut states: std::collections::HashMap<String, (f64, f32)> =
         std::collections::HashMap::new();
+    // PCM accumulated per active label, for transcription on event end.
+    let mut pcm_buffers: std::collections::HashMap<String, Vec<u8>> =
+        std::collections::HashMap::new();
 
     while !stop.load(Ordering::Relaxed) {
         let Some(chunk) = capture.next_chunk()? else {
@@ -57,6 +65,14 @@ pub fn run_audio_loop(
         };
         let time = now_secs();
         let (levels, detections) = analyze_chunk(&chunk, config, classifier);
+        // Append raw PCM to every label that is currently active, so the
+        // buffer contains the whole utterance when the event ends.
+        for label in tracker.active_labels() {
+            pcm_buffers
+                .entry(label.to_string())
+                .or_default()
+                .extend_from_slice(&chunk);
+        }
 
         for detection in &detections {
             states
@@ -66,6 +82,12 @@ pub fn run_audio_loop(
         }
 
         for change in tracker.update(time, &detections) {
+            let label = change.label().to_string();
+            let pcm = if change.is_end() {
+                pcm_buffers.remove(&label).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             emit_change(
                 &change,
                 time,
@@ -73,6 +95,7 @@ pub fn run_audio_loop(
                 levels.dbfs,
                 camera,
                 &mut states,
+                pcm,
                 sink,
             );
         }
@@ -81,7 +104,9 @@ pub fn run_audio_loop(
     // On EOF/shutdown, close any labels still active so no event is orphaned.
     let time = now_secs();
     for change in tracker.flush(time) {
-        emit_change(&change, time, 0.0, 0.0, camera, &mut states, sink);
+        let label = change.label().to_string();
+        let pcm = pcm_buffers.remove(&label).unwrap_or_default();
+        emit_change(&change, time, 0.0, 0.0, camera, &mut states, pcm, sink);
     }
 
     Ok(())
@@ -95,6 +120,7 @@ fn emit_change(
     dbfs: f32,
     camera: &str,
     states: &mut std::collections::HashMap<String, (f64, f32)>,
+    pcm: Vec<u8>,
     sink: &AudioEventSink,
 ) {
     let label = change.label().to_string();
@@ -122,6 +148,7 @@ fn emit_change(
         top_score,
         rms,
         dbfs,
+        pcm,
     });
 }
 

@@ -188,6 +188,7 @@ function eventCard(event, variant = 'grid') {
         <div class="event-title">${escapeHtml(event.label)} <span class="muted">· ${escapeHtml(event.camera)}</span></div>
         <div class="muted small">${escapeHtml(formatTime(event.start_time))}</div>
         <div class="badges">${flags}</div>
+        ${event.data?.transcript ? `<div class="event-transcript" title="Распознанная речь">«${escapeHtml(event.data.transcript)}»</div>` : ''}
         <div class="row event-review" style="margin-top:.4rem">
           <button class="review-alert" title="Alert">!</button>
           <button class="review-detection" title="Detection">?</button>
@@ -501,6 +502,7 @@ async function openEvent(id) {
           <dt>Зоны</dt><dd>${escapeHtml((event.zones || []).join(', ') || '—')}</dd>
           <dt>Score</dt><dd>${escapeHtml(event.data?.score ?? '—')}</dd>
           ${event.data?.type === 'audio' ? `<dt>RMS / dBFS</dt><dd>${Math.round(event.data?.rms ?? 0)} / ${escapeHtml((event.data?.dbfs ?? 0).toFixed?.(1) ?? '—')}</dd>` : ''}
+          ${event.data?.transcript ? `<dt>Распознанная речь</dt><dd class="transcript-text">«${escapeHtml(event.data.transcript)}»</dd>` : ''}
           <dt>False positive</dt><dd>${event.false_positive ? 'да' : 'нет'}</dd>
           <dt>Классификация</dt><dd>${escapeHtml(JSON.stringify(event.data?.classification || {}))}</dd>
         </dl>

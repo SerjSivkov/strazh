@@ -2093,6 +2093,7 @@ name = "strazh-audio"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "base64",
  "serde",
  "serde_json",
  "strazh-core",

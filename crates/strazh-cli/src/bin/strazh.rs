@@ -1914,8 +1914,24 @@ fn run_audio(
     let events = options.events.clone();
     let mqtt_for_events = mqtt.clone();
     let camera_name = camera.name.clone();
+    let transcription = config.transcription.clone();
+    let semantic = config.semantic_search.clone();
 
     let sink = move |audio_event: strazh_audio::AudioEventData| {
+        // Transcribe the finished event once. The sidecar is optional; a
+        // failure never blocks persisting/publishing the event itself.
+        let transcript = if audio_event.end_time.is_some() && !audio_event.pcm.is_empty() {
+            let mut buffer = strazh_audio::TranscriptBuffer::new();
+            buffer.push(&audio_event.pcm);
+            buffer.transcribe(
+                &transcription,
+                &audio_event.camera,
+                &audio_event.label,
+                &audio_event.event_id,
+            )
+        } else {
+            None
+        };
         let event = strazh_events::Event {
             id: audio_event.event_id,
             camera: audio_event.camera,
@@ -1950,9 +1966,26 @@ fn run_audio(
                         "top_score": audio_event.top_score,
                         "rms": audio_event.rms,
                         "dbfs": audio_event.dbfs,
+                        "transcript": transcript,
                     });
                     if let Err(error) = db.upsert_event(&row) {
                         tracing::warn!(event_id = %event.id, error = %error, "failed to persist audio event");
+                    }
+                    // Make spoken words discoverable by the text search sidecar.
+                    if let Some(text) = transcript.as_deref() {
+                        if semantic.enabled && !semantic.url.trim().is_empty() {
+                            if let Some(embedding) = strazh_events::embed_text(&semantic, text) {
+                                if let Err(error) =
+                                    db.set_embedding(&event.id, &embedding, "semantic")
+                                {
+                                    tracing::warn!(
+                                        event_id = %event.id,
+                                        error = %error,
+                                        "failed to index transcript embedding"
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
                 Err(error) => tracing::warn!(error = %error, "failed to open audio event db"),

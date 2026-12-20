@@ -34,6 +34,11 @@ impl AudioEventChange {
             | Self::Ended { label, .. } => label,
         }
     }
+
+    /// True when this change closes an audio event.
+    pub fn is_end(&self) -> bool {
+        matches!(self, Self::Ended { .. })
+    }
 }
 
 #[derive(Debug, Clone)]

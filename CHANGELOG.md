@@ -7,6 +7,9 @@
 ## [Unreleased]
 
 ### Добавлено
+- M13.4: транскрипция аудио — `transcription:` HTTP-сайдкар (Whisper/
+  sherpa-onnx), PCM завершённого аудиособытия → `events.data.transcript`,
+  отображение в UI и индексация текста в семантическом поиске (docs/73).
 - M13.1: встроенная аутентификация API — `auth:` (basic auth и Bearer-токен),
   по умолчанию выключена. Тесты: disabled/basic/token/wrong-password.
 - M13.2: HTTP Range для `clip.mp4` (206/416, `Accept-Ranges`, `Content-Range`);

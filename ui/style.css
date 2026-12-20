@@ -341,3 +341,18 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   color: var(--accent);
   font-weight: 600;
 }
+
+.event-transcript {
+  margin-top: .35rem;
+  font-size: .82rem;
+  font-style: italic;
+  color: #9fd0ff;
+  line-height: 1.35;
+  border-left: 2px solid var(--accent);
+  padding-left: .5rem;
+}
+.details dd.transcript-text {
+  font-style: italic;
+  color: #9fd0ff;
+  white-space: pre-wrap;
+}
