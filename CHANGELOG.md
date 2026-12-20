@@ -14,6 +14,9 @@
 - M13.9: страница «Мультивью» — до 9 камер одновременно (Live или архив за
   период), синхронное play/pause/seek, ZIP-скачивание клипов
   (`GET /api/vod/download`), docs/71.
+- Индивидуальный срок хранения архива по камерам: API
+  `GET/PUT /api/settings/retention/cameras`, поля в UI «Хранение архивов»,
+  clean-up учитывает переопределения (пусто = общий срок).
 - M13.3: Birdseye — мозаика кадров всех камер (1 fps), API
   `/api/birdseye/latest.jpg` и `/api/birdseye/info`, панель на дашборде с
   переключателем и автообновлением (`--birdseye-dir`, `STRAZH_BIRDSEYE_DIR`).

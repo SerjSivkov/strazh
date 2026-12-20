@@ -1,5 +1,6 @@
 //! Retention and disk guard for recordings.
 
+use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use thiserror::Error;
@@ -75,6 +76,34 @@ pub fn cleanup_at(
     }
 
     Ok(stats)
+}
+
+/// Cleanup with per-camera retention overrides (M13.14). Cameras not present
+/// in `per_camera` use `default_days`.
+pub fn cleanup_per_camera(
+    db: &RecordDb,
+    default_days: u32,
+    per_camera: &BTreeMap<String, u32>,
+) -> Result<CleanupStats, RetentionError> {
+    cleanup_per_camera_at(db, default_days, per_camera, now())
+}
+
+pub fn cleanup_per_camera_at(
+    db: &RecordDb,
+    default_days: u32,
+    per_camera: &BTreeMap<String, u32>,
+    now: f64,
+) -> Result<CleanupStats, RetentionError> {
+    let rows = db.all_recordings()?;
+    let mut to_delete = Vec::new();
+    for row in rows {
+        let days = per_camera.get(&row.camera).copied().unwrap_or(default_days);
+        let cutoff = now - days as f64 * 86_400.0;
+        if row.start_time < cutoff {
+            to_delete.push(row);
+        }
+    }
+    remove_rows(db, &to_delete)
 }
 
 fn remove_rows(db: &RecordDb, rows: &[RecordingRow]) -> Result<CleanupStats, RetentionError> {

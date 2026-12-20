@@ -1217,10 +1217,11 @@ async function renderSystem() {
   let version;
   let recSettings;
   let retention;
+  let retentionCameras;
   try {
-    [stats, version, recSettings, retention] = await Promise.all([
+    [stats, version, recSettings, retention, retentionCameras] = await Promise.all([
       api('/api/stats'), api('/api/version'), api('/api/settings/record-cameras'),
-      api('/api/settings/retention'),
+      api('/api/settings/retention'), api('/api/settings/retention/cameras'),
     ]);
   } catch (error) {
     app.innerHTML = `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
@@ -1295,6 +1296,17 @@ async function renderSystem() {
           ? `Оценка архива: ~${(retention.estimated_bytes_per_day / 1024 / 1024 / 1024).toFixed(1)} ГБ/день для ${retention.cameras.length || 'всех'} камер; при ${retention.days} днях ~${(retention.estimated_bytes_per_day * retention.days / 1024 / 1024 / 1024).toFixed(1)} ГБ`
           : 'Оценка появится после появления записей'}
       </div>
+      <div class="muted small" style="margin-top:.8rem">Индивидуальный срок для камер (пусто = общий):</div>
+      <div class="multi-cameras" style="margin-top:.4rem">
+        ${retentionCameras.all.map((name) => `
+          <label class="multi-cam" style="gap:.3rem">
+            <span>${escapeHtml(name)}</span>
+            <input type="number" min="1" max="365" placeholder="${retentionCameras.default_days}" data-ret-cam="${escapeAttr(name)}" value="${retentionCameras.days[name] || ''}" style="width:4rem">
+          </label>`).join('')}
+      </div>
+      <div class="row" style="margin-top:.6rem">
+        <button id="retention-cam-save">Сохранить сроки камер</button>
+      </div>
     </section>
     <section class="panel">
       <h3 class="section-title">Камеры</h3>
@@ -1364,6 +1376,32 @@ async function renderSystem() {
       document.getElementById('retention-status').textContent = `Ошибка: ${error.message}`;
     }
   });
+
+  document.getElementById('retention-cam-save').addEventListener('click', async () => {
+    const days = {};
+    for (const input of document.querySelectorAll('[data-ret-cam]')) {
+      const value = input.value.trim();
+      if (!value) continue;
+      const n = Number(value);
+      if (!n || n < 1 || n > 365) { alert(`Некорректный срок для ${input.dataset.retCam}`); return; }
+      days[input.dataset.retCam] = n;
+    }
+    try {
+      const result = await api('/api/settings/retention/cameras', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ days }),
+      });
+      recordDirty = false;
+      document.getElementById('retention-status').textContent =
+        `Сроки камер сохранены: ${Object.keys(result.days).length} (общий: ${result.default_days} дн.)`;
+    } catch (error) {
+      document.getElementById('retention-status').textContent = `Ошибка сохранения сроков: ${error.message}`;
+    }
+  });
+  for (const input of document.querySelectorAll('[data-ret-cam]')) {
+    input.addEventListener('input', () => { recordDirty = true; });
+  }
 
   // Refresh host/camera metrics periodically while the page is open.
   if (refreshTimer) clearInterval(refreshTimer);

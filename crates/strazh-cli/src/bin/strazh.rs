@@ -1580,6 +1580,7 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
 
                 let retention_fallback_days = options.retain_days;
                 let db_path_for_retention = options.db_path.clone();
+                let db_path_for_per_camera = options.db_path.clone();
                 std::thread::spawn(move || {
                     let retention_from_db = move || -> (u32, Option<u64>) {
                         let Some(path) = &db_path_for_retention else {
@@ -1603,6 +1604,18 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
                             value.get("max_bytes").and_then(|v| v.as_u64()),
                         )
                     };
+                    let per_camera_from_db = move || -> std::collections::BTreeMap<String, u32> {
+                        let Some(path) = &db_path_for_per_camera else {
+                            return Default::default();
+                        };
+                        let Ok(db) = strazh_record::RecordDb::open(path) else {
+                            return Default::default();
+                        };
+                        let Ok(Some(json)) = db.get_setting("retention_cameras") else {
+                            return Default::default();
+                        };
+                        serde_json::from_str(&json).unwrap_or_default()
+                    };
                     let mut last_cleanup: Option<Instant> = None;
 
                     while !STOP.load(Ordering::Relaxed) {
@@ -1615,10 +1628,16 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
 
                         if should_cleanup {
                             let (retain_days, max_bytes) = retention_from_db();
-                            if let Some(result) = manager.cleanup(&RetentionConfig {
-                                days: retain_days,
-                                max_bytes,
-                            }) {
+                            let per_camera = per_camera_from_db();
+                            let result = if per_camera.is_empty() {
+                                manager.cleanup(&RetentionConfig {
+                                    days: retain_days,
+                                    max_bytes,
+                                })
+                            } else {
+                                manager.cleanup_per_camera(retain_days, &per_camera)
+                            };
+                            if let Some(result) = result {
                                 match result {
                                     Ok(stats) => tracing::info!(
                                         recordings = stats.recordings,

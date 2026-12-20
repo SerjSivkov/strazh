@@ -23,7 +23,10 @@ pub use preview::{
     cleanup as cleanup_previews, frame_path, latest_frame, list_frames, resize_rgb,
     sanitize_camera, PreviewConfig, PreviewError, PreviewFrame, PreviewWriter,
 };
-pub use retention::{cleanup, cleanup_at, CleanupStats, RetentionConfig, RetentionError};
+pub use retention::{
+    cleanup, cleanup_at, cleanup_per_camera, cleanup_per_camera_at, CleanupStats, RetentionConfig,
+    RetentionError,
+};
 pub use segment::{move_segment, parse_segment_name, scan_cache, target_path, Segment};
 pub use vod::{
     build_concat_list, clip_args, export_clip, export_hls, hls_args, load_segments, remux_clip,

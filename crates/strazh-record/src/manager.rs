@@ -57,6 +57,17 @@ impl RecordManager {
             .map(|db| crate::retention::cleanup(db, config))
     }
 
+    /// Run retention with per-camera overrides when a database is attached.
+    pub fn cleanup_per_camera(
+        &self,
+        default_days: u32,
+        per_camera: &std::collections::BTreeMap<String, u32>,
+    ) -> Option<Result<crate::retention::CleanupStats, crate::retention::RetentionError>> {
+        self.db
+            .as_ref()
+            .map(|db| crate::retention::cleanup_per_camera(db, default_days, per_camera))
+    }
+
     pub fn cache_dir(&self) -> &Path {
         &self.cache_dir
     }

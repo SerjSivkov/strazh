@@ -376,6 +376,10 @@ pub fn router(state: ApiState) -> Router {
             "/api/settings/retention",
             get(retention_settings_handler).put(retention_settings_update_handler),
         )
+        .route(
+            "/api/settings/retention/cameras",
+            get(retention_cameras_handler).put(retention_cameras_update_handler),
+        )
         .route("/api/stats", get(stats_handler))
         .route(
             "/api/:camera/recordings/summary",
@@ -936,6 +940,79 @@ async fn retention_settings_update_handler(
         source: "database".to_string(),
         estimated_bytes_per_day: None,
         cameras: state.record_cameras.clone(),
+    }))
+}
+
+#[derive(Debug, Serialize)]
+struct RetentionCamerasResponse {
+    days: std::collections::BTreeMap<String, u32>,
+    default_days: u32,
+    source: String,
+    all: Vec<String>,
+}
+
+async fn retention_cameras_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<RetentionCamerasResponse>, ApiError> {
+    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let db_path = events_db(&state)?;
+    let stored = tokio::task::spawn_blocking(move || -> Result<Option<String>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.get_setting("retention_cameras")?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    let days = match stored {
+        Some(json) => serde_json::from_str::<std::collections::BTreeMap<String, u32>>(&json)
+            .unwrap_or_default(),
+        None => std::collections::BTreeMap::new(),
+    };
+    let source = if days.is_empty() {
+        "none".to_string()
+    } else {
+        "database".to_string()
+    };
+    Ok(Json(RetentionCamerasResponse {
+        days,
+        default_days: state.retention_days,
+        source,
+        all,
+    }))
+}
+
+async fn retention_cameras_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<RetentionCamerasResponse>, ApiError> {
+    let mut days: std::collections::BTreeMap<String, u32> = Default::default();
+    if let Some(object) = body.get("days").and_then(|value| value.as_object()) {
+        for (camera, value) in object {
+            ensure_camera(&state, camera)?;
+            let value = value
+                .as_u64()
+                .filter(|days| *days > 0 && *days <= 365)
+                .ok_or_else(|| ApiError::bad_request("days must be 1..365"))?;
+            days.insert(camera.clone(), value as u32);
+        }
+    }
+    let json =
+        serde_json::to_string(&days).map_err(|error| ApiError::internal(error.to_string()))?;
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        db.set_setting("retention_cameras", &json)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    let all = state.config.cameras.keys().cloned().collect();
+    Ok(Json(RetentionCamerasResponse {
+        days,
+        default_days: state.retention_days,
+        source: "database".to_string(),
+        all,
     }))
 }
 
@@ -2661,6 +2738,41 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn retention_cameras_roundtrip() {
+        let mut state = test_state();
+        state.db_path = Some(std::env::temp_dir().join(format!(
+            "strazh-retention-cameras-{}.db",
+            std::process::id()
+        )));
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/retention/cameras")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"days":{"cam":1}}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/settings/retention/cameras")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["days"]["cam"], 1);
+        assert_eq!(json["source"], "database");
     }
 
     #[tokio::test]
