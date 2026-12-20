@@ -274,6 +274,8 @@ pub struct ApiState {
     pub birdseye: Option<Arc<strazh_record::Birdseye>>,
     /// Previous /proc/stat sample for system CPU usage.
     cpu_prev: Arc<Mutex<Option<[u64; 8]>>>,
+    /// Previous Docker cgroup sample for per-container CPU usage.
+    cgroup_prev: Arc<Mutex<Option<system::CgroupSample>>>,
 }
 
 impl ApiState {
@@ -295,6 +297,7 @@ impl ApiState {
             retention_days: 3,
             birdseye: None,
             cpu_prev: Arc::new(Mutex::new(None)),
+            cgroup_prev: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -843,9 +846,14 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
         .and_then(|path| path.parent())
         .map(std::path::Path::to_path_buf);
     let prev = *state.cpu_prev.lock().unwrap_or_else(|e| e.into_inner());
-    let (sys, now) = system::collect(prev, disk_path.as_deref());
-    let mut guard = state.cpu_prev.lock().unwrap_or_else(|e| e.into_inner());
-    *guard = Some(now);
+    let cgroup_prev = state
+        .cgroup_prev
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let (sys, now, cgroup_now) = system::collect(prev, disk_path.as_deref(), cgroup_prev.as_ref());
+    *state.cpu_prev.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+    *state.cgroup_prev.lock().unwrap_or_else(|e| e.into_inner()) = cgroup_now;
     Json(state.stats.snapshot_json(sys))
 }
 

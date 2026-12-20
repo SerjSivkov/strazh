@@ -1215,6 +1215,22 @@ function hostResourcesHtml(stats) {
   const fmtPct = (v) => v == null ? '—' : `${Number(v).toFixed(1)}%`;
   const fmtMb = (v) => v == null ? '—' : `${Math.round(v)} МБ`;
   const fmtGb = (v) => v == null ? '—' : `${Number(v).toFixed(1)} ГБ`;
+  const containers = sys.containers || [];
+  const containerRows = containers.length ? containers
+    .slice()
+    .sort((a, b) => (b.cpu_percent || 0) - (a.cpu_percent || 0))
+    .map((c) => {
+      const share = sys.ram_total_mb && c.ram_mb
+        ? `${((c.ram_mb / sys.ram_total_mb) * 100).toFixed(1)}% от хоста`
+        : '';
+      const cls = c.name === 'strazh' || c.name === 'frigate' ? ' class="highlight"' : '';
+      return `<tr${cls}>
+        <td>${escapeHtml(c.name)}</td>
+        <td>${fmtPct(c.cpu_percent)}</td>
+        <td>${fmtMb(c.ram_mb)}</td>
+        <td class="muted small">${share}</td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="4" class="muted">Нет данных cgroup хоста</td></tr>';
   return `
     <h3 class="section-title">Ресурсы хоста</h3>
     <div class="metrics-grid">
@@ -1222,7 +1238,13 @@ function hostResourcesHtml(stats) {
       <div class="metric"><span class="metric-label">RAM</span><strong>${fmtPct(sys.ram_used_percent)}</strong><span class="muted small">${fmtMb(sys.ram_total_mb != null && sys.ram_available_mb != null ? sys.ram_total_mb - sys.ram_available_mb : null)} / ${fmtMb(sys.ram_total_mb)}</span></div>
       <div class="metric"><span class="metric-label">Архивы</span><strong>${fmtPct(sys.disk_used_percent)}</strong><span class="muted small">${fmtGb(sys.disk_free_gb)} свободно из ${fmtGb(sys.disk_total_gb)}</span></div>
       <div class="metric"><span class="metric-label">Диск</span><strong>${escapeHtml(sys.disk_path || '—')}</strong><span class="muted small">раздел с записями</span></div>
-    </div>`;
+    </div>
+    <h4 class="section-title">Потребление по контейнерам</h4>
+    <table class="container-metrics">
+      <thead><tr><th>Контейнер</th><th>CPU</th><th>RAM</th><th>Доля RAM</th></tr></thead>
+      <tbody>${containerRows}</tbody>
+    </table>
+    <p class="muted small">CPU указан в процентах от одного ядра; RAM — текущее потребление контейнера.</p>`;
 }
 
 async function renderSystem() {

@@ -318,3 +318,26 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   background: #000;
 }
 .person-photos img:hover { border-color: var(--accent); }
+
+.container-metrics {
+  width: 100%;
+  border-collapse: collapse;
+  margin: .5rem 0 .3rem;
+  font-size: .9rem;
+}
+.container-metrics th,
+.container-metrics td {
+  padding: .35rem .6rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.container-metrics th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: .8rem;
+  text-transform: uppercase;
+}
+.container-metrics tr.highlight td {
+  color: var(--accent);
+  font-weight: 600;
+}

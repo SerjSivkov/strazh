@@ -4,9 +4,20 @@
 //! `statvfs(2)` for the recordings filesystem. On non-Linux hosts the fields
 //! are `None` and the UI simply hides them.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Serialize;
+
+/// CPU/RAM attributed to one Docker container (read from host cgroups).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ContainerMetrics {
+    pub name: String,
+    /// CPU percent of a single core (0..=100*cores), between two samples.
+    pub cpu_percent: Option<f64>,
+    /// Current RSS+cache usage in MiB.
+    pub ram_mb: Option<u64>,
+}
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct SystemMetrics {
@@ -21,6 +32,88 @@ pub struct SystemMetrics {
     pub disk_total_gb: Option<f64>,
     pub disk_free_gb: Option<f64>,
     pub disk_used_percent: Option<f64>,
+    /// Per-container CPU/RAM, sorted by name. Empty when host cgroups are not mounted.
+    pub containers: Vec<ContainerMetrics>,
+}
+
+/// A point-in-time snapshot of cumulative CPU nanoseconds and RSS bytes per container.
+#[derive(Clone)]
+pub struct CgroupSample {
+    pub at: std::time::Instant,
+    pub usage: BTreeMap<String, (u64, u64)>,
+}
+
+/// Read the cumulative CPU time and memory usage for all Docker containers.
+/// Paths come from the host cgroup mounts; names from Docker's config.v2.json.
+#[cfg(target_os = "linux")]
+fn cgroup_sample() -> CgroupSample {
+    const CPU: &str = "/sys/fs/cgroup/cpu,cpuacct/docker";
+    const MEM: &str = "/sys/fs/cgroup/memory/docker";
+    const CFG: &str = "/var/lib/docker/containers";
+    let mut usage = BTreeMap::new();
+
+    let Ok(entries) = std::fs::read_dir(CPU) else {
+        return CgroupSample {
+            at: std::time::Instant::now(),
+            usage,
+        };
+    };
+    for entry in entries.flatten() {
+        let id = entry.file_name().to_string_lossy().to_string();
+        if id == "buildkit" {
+            continue;
+        }
+        let cpu = std::fs::read_to_string(CPU.to_string() + "/" + &id + "/cpuacct.usage")
+            .ok()
+            .and_then(|text| text.trim().parse::<u64>().ok());
+        let Some(cpu) = cpu else { continue };
+        let ram = std::fs::read_to_string(MEM.to_string() + "/" + &id + "/memory.usage_in_bytes")
+            .ok()
+            .and_then(|text| text.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let name = std::fs::read_to_string(CFG.to_string() + "/" + &id + "/config.v2.json")
+            .ok()
+            .and_then(|text| {
+                // Avoid pulling in serde_json just for one field: the Name is
+                // near the start and always a simple string.
+                let marker = "\"Name\":\"";
+                let start = text.find(marker)? + marker.len();
+                let rest = &text[start..];
+                let end = rest.find('"')?;
+                Some(rest[..end].trim_start_matches('/').to_string())
+            })
+            .unwrap_or_else(|| id.chars().take(12).collect());
+        usage.insert(name, (cpu, ram));
+    }
+    CgroupSample {
+        at: std::time::Instant::now(),
+        usage,
+    }
+}
+
+/// CPU percent per container between two cgroup samples (100% = one full core).
+#[cfg(target_os = "linux")]
+fn cgroup_metrics(prev: Option<&CgroupSample>, now: &CgroupSample) -> Vec<ContainerMetrics> {
+    let mut out = Vec::with_capacity(now.usage.len());
+    let seconds = prev
+        .map(|p| now.at.duration_since(p.at).as_secs_f64())
+        .unwrap_or(0.0);
+    for (name, (cpu_now, ram_now)) in &now.usage {
+        let cpu_percent = prev.and_then(|p| {
+            let (cpu_prev, _) = p.usage.get(name)?;
+            let delta_ns = cpu_now.saturating_sub(*cpu_prev);
+            if seconds <= 0.0 {
+                return None;
+            }
+            Some((delta_ns as f64 / seconds / 1_000_000_000.0) * 100.0)
+        });
+        out.push(ContainerMetrics {
+            name: name.clone(),
+            cpu_percent,
+            ram_mb: Some(*ram_now / 1024 / 1024),
+        });
+    }
+    out
 }
 
 /// Read CPU times (user, nice, system, idle, iowait, irq, softirq, steal).
@@ -83,13 +176,19 @@ fn filesystem_usage(path: &Path) -> Option<(u64, u64, u64)> {
 }
 
 /// Collect a metrics snapshot. `cpu_prev` is the previous `/proc/stat` sample;
-/// pass `None` on the first call.
-pub fn collect(cpu_prev: Option<[u64; 8]>, disk_path: Option<&Path>) -> (SystemMetrics, [u64; 8]) {
+/// `cgroup_prev` is the previous container cgroup sample. Pass `None` on first call.
+pub fn collect(
+    cpu_prev: Option<[u64; 8]>,
+    disk_path: Option<&Path>,
+    cgroup_prev: Option<&CgroupSample>,
+) -> (SystemMetrics, [u64; 8], Option<CgroupSample>) {
     #[cfg(target_os = "linux")]
     {
         let mut metrics = SystemMetrics::default();
         let now = cpu_times().unwrap_or([0; 8]);
         metrics.cpu_percent = cpu_prev.map(|prev| cpu_usage(prev, now));
+        let cgroup_now = cgroup_sample();
+        metrics.containers = cgroup_metrics(cgroup_prev, &cgroup_now);
         if let Some((total_kb, available_kb)) = memory_info() {
             metrics.ram_total_mb = Some(total_kb / 1024);
             metrics.ram_available_mb = Some(available_kb / 1024);
@@ -108,14 +207,14 @@ pub fn collect(cpu_prev: Option<[u64; 8]>, disk_path: Option<&Path>) -> (SystemM
                 }
             }
         }
-        (metrics, now)
+        (metrics, now, Some(cgroup_now))
     }
 
     #[cfg(not(target_os = "linux"))]
     {
         let metrics = SystemMetrics::default();
-        let _ = (cpu_prev, disk_path);
-        (metrics, [0; 8])
+        let _ = (cpu_prev, disk_path, cgroup_prev);
+        (metrics, [0; 8], None)
     }
 }
 
@@ -133,10 +232,26 @@ mod tests {
 
     #[test]
     fn collect_uses_proc() {
-        let (metrics, _) = collect(None, Some(Path::new("/tmp")));
+        let (metrics, _, _) = collect(None, Some(Path::new("/tmp")), None);
         // On Linux /proc is present; allow None only in restricted CI.
         if metrics.cpu_percent.is_some() {
             assert!(metrics.ram_total_mb.is_some());
         }
+    }
+
+    #[test]
+    fn cgroup_cpu_percent_uses_sample_interval() {
+        let now = CgroupSample {
+            at: std::time::Instant::now(),
+            usage: [("cam".to_string(), (2_000_000_000, 0))]
+                .into_iter()
+                .collect(),
+        };
+        let mut prev = now.clone();
+        prev.at = now.at - std::time::Duration::from_secs(2);
+        prev.usage.insert("cam".to_string(), (1_000_000_000, 0));
+        let metrics = cgroup_metrics(Some(&prev), &now);
+        assert_eq!(metrics.len(), 1);
+        assert!((metrics[0].cpu_percent.unwrap() - 50.0).abs() < 0.01);
     }
 }
