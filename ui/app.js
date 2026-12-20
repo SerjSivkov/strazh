@@ -7,6 +7,7 @@ let eventsPage = 0;
 const EVENTS_PER_PAGE = 24;
 const selectedEvents = new Set();
 const selectedMulti = new Set();
+const selectedPersons = new Set();
 let multiHls = [];
 // Rolling history for the System page sparklines (M14.6).
 const METRIC_HISTORY = 40;
@@ -1675,13 +1676,20 @@ async function renderPersons() {
 
   const card = (person) => `
     <article class="card person-card" data-person="${escapeHtml(person.id)}">
+      <label class="person-select" onclick="event.stopPropagation()">
+        <input type="checkbox" data-select-person="${escapeHtml(person.id)}" ${selectedPersons.has(person.id) ? 'checked' : ''}>
+      </label>
       <div class="card-head">
         <h3>${escapeHtml(person.name)}</h3>
         <span class="meta">${person.event_count} событий · ${person.embedding_count} силуэтов</span>
       </div>
       <div class="card-body">
+        ${person.snapshots.length
+          ? `<img class="person-cover" src="${escapeAttr(person.snapshots[0])}" alt="${escapeHtml(person.name)}" data-person-photo="${escapeAttr(person.snapshots[0])}" data-event-id="${escapeAttr(person.events[0] || '')}" title="Открыть события персоны">`
+          : '<div class="person-cover person-cover-empty">нет фото</div>'}
         <div class="badges">
           ${person.known ? '<span class="badge on">known</span>' : '<span class="badge off">unknown</span>'}
+          <span class="badge score">${person.embedding_count} силуэтов</span>
         </div>
         <div class="muted small">ID: ${escapeHtml(person.id)} · <a class="person-log" data-person-id="${escapeHtml(person.id)}">лог</a></div>
         <div class="muted small" style="margin:.5rem 0">
@@ -1716,11 +1724,91 @@ async function renderPersons() {
       <div><strong>${unknown.length}</strong><span>неизвестных</span></div>
       <div><strong>${persons.length}</strong><span>всего персон</span></div>
     </section>
+    <section class="panel">
+      <div class="row" style="gap:.6rem; flex-wrap:wrap; align-items:center">
+        <label class="field-wrap">Фильтр:
+          <select id="person-filter" aria-label="Фильтр персон">
+            <option value="all">Все</option>
+            <option value="known">Подтверждённые</option>
+            <option value="unknown">Неизвестные</option>
+          </select>
+        </label>
+        <label class="field-wrap">Мин. силуэтов:
+          <input id="person-min-emb" type="number" min="0" value="0" style="width:5rem" aria-label="Минимум силуэтов">
+        </label>
+        <button id="person-select-all">Выбрать все</button>
+        <button id="person-clear-all">Снять выбор</button>
+        <span class="muted small" id="person-bulk-count">Выбрано: ${selectedPersons.size}</span>
+        <button id="person-bulk-confirm" class="danger">Подтвердить выбранных</button>
+        <button id="person-bulk-delete" class="danger">Удалить выбранных</button>
+      </div>
+    </section>
     <h3 class="section-title">Подтверждённые</h3>
     <section class="grid">${known.length ? known.map(card).join('') : '<div class="empty">Нет подтверждённых персон</div>'}</section>
     <h3 class="section-title" style="margin-top:1rem">Неизвестные (найденные силуэты)</h3>
     <section class="grid">${unknown.length ? unknown.map(card).join('') : '<div class="empty">Нет неизвестных персон</div>'}</section>
   `;
+
+  // Gallery filters (M14.7): visibility only, no reflow of other settings.
+  const applyPersonFilter = () => {
+    const mode = document.getElementById('person-filter')?.value || 'all';
+    const minEmb = Number(document.getElementById('person-min-emb')?.value || 0);
+    for (const element of app.querySelectorAll('[data-person]')) {
+      const person = persons.find((item) => item.id === element.dataset.person);
+      const modeOk = mode === 'all' || (mode === 'known' ? person.known : !person.known);
+      element.style.display = modeOk && person.embedding_count >= minEmb ? '' : 'none';
+    }
+  };
+  document.getElementById('person-filter')?.addEventListener('change', applyPersonFilter);
+  document.getElementById('person-min-emb')?.addEventListener('input', applyPersonFilter);
+
+  const updateBulkCount = () => {
+    const el = document.getElementById('person-bulk-count');
+    if (el) el.textContent = `Выбрано: ${selectedPersons.size}`;
+  };
+  const refreshSelection = () => {
+    for (const input of app.querySelectorAll('[data-select-person]')) {
+      input.checked = selectedPersons.has(input.dataset.selectPerson);
+    }
+    updateBulkCount();
+  };
+  document.getElementById('person-select-all')?.addEventListener('click', () => {
+    for (const person of persons) selectedPersons.add(person.id);
+    refreshSelection();
+  });
+  document.getElementById('person-clear-all')?.addEventListener('click', () => {
+    selectedPersons.clear();
+    refreshSelection();
+  });
+  for (const input of app.querySelectorAll('[data-select-person]')) {
+    input.addEventListener('change', () => {
+      if (input.checked) selectedPersons.add(input.dataset.selectPerson);
+      else selectedPersons.delete(input.dataset.selectPerson);
+      updateBulkCount();
+    });
+  }
+
+  const bulkAction = async (action) => {
+    if (!selectedPersons.size) return;
+    if (!confirm(`${action === 'delete' ? 'Удалить' : 'Подтвердить'} ${selectedPersons.size} персон?`)) return;
+    try {
+      for (const id of selectedPersons) {
+        if (action === 'delete') {
+          await api(`/api/persons/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        } else {
+          await api(`/api/persons/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ known: true }),
+          });
+        }
+      }
+      selectedPersons.clear();
+      renderPersons();
+    } catch (error) { alert(`Ошибка: ${error.message}`); }
+  };
+  document.getElementById('person-bulk-confirm')?.addEventListener('click', () => bulkAction('confirm'));
+  document.getElementById('person-bulk-delete')?.addEventListener('click', () => bulkAction('delete'));
 
   for (const element of app.querySelectorAll('[data-person]')) {
     const id = element.dataset.person;

@@ -485,3 +485,33 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   line-height: 1;
 }
 .theme-toggle:hover { border-color: var(--accent); }
+
+/* M14.7 — person gallery */
+.person-card { position: relative; }
+.person-select {
+  position: absolute;
+  top: .5rem;
+  right: .5rem;
+  z-index: 2;
+  cursor: pointer;
+}
+.person-select input { width: 1.1rem; height: 1.1rem; cursor: pointer; }
+.person-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #000;
+  cursor: zoom-in;
+  margin-bottom: .5rem;
+}
+.person-cover-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: .85rem;
+  cursor: default;
+}
