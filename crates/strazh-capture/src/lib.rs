@@ -239,7 +239,10 @@ impl FfmpegSource {
     ///
     /// Returns `Ok(None)` on a clean end of stream.
     pub fn next_frame(&mut self) -> Result<Option<Frame>> {
-        let mut buffer = self.pool.acquire();
+        // P0.5: never block forever if a frame is leaked downstream.
+        let Some(mut buffer) = self.pool.acquire_timeout(std::time::Duration::from_secs(5)) else {
+            anyhow::bail!("frame pool exhausted: no buffer available for 5s");
+        };
         let read_started = Instant::now();
 
         match self.stdout.read_exact(buffer.as_mut_slice()) {

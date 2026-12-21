@@ -6,7 +6,9 @@
 //! `Arc` is dropped. See `architecture/adr-0006-frame-pool.md`.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use thiserror::Error;
 
@@ -113,6 +115,8 @@ struct PoolInner {
     available: Condvar,
     frame_size: usize,
     capacity: usize,
+    /// P0.5: number of times acquire timed out with an exhausted pool.
+    exhaustions: AtomicU64,
 }
 
 /// Snapshot of pool usage.
@@ -120,6 +124,8 @@ struct PoolInner {
 pub struct PoolStats {
     pub capacity: usize,
     pub available: usize,
+    /// Cumulative count of acquisition timeouts (pool exhaustion).
+    pub exhausted: u64,
 }
 
 /// Fixed-size buffer pool shared by one capture source.
@@ -142,6 +148,7 @@ impl FramePool {
                 available: Condvar::new(),
                 frame_size,
                 capacity,
+                exhaustions: AtomicU64::new(0),
             }),
         }
     }
@@ -153,6 +160,7 @@ impl FramePool {
         PoolStats {
             capacity: self.inner.capacity,
             available: free.len(),
+            exhausted: self.inner.exhaustions.load(Ordering::Relaxed),
         }
     }
 
@@ -173,6 +181,38 @@ impl FramePool {
                 .available
                 .wait(free)
                 .expect("frame pool mutex poisoned");
+        }
+    }
+
+    /// P0.5: take a buffer with a bounded wait. Returns `None` (and records an
+    /// exhaustion) when no buffer becomes available within `timeout`, so a
+    /// leaked frame degrades to a dropped frame instead of hanging the camera.
+    pub fn acquire_timeout(&self, timeout: Duration) -> Option<FrameBuffer> {
+        let mut free = self.inner.free.lock().expect("frame pool mutex poisoned");
+        let deadline = std::time::Instant::now() + timeout;
+
+        loop {
+            if let Some(data) = free.pop() {
+                return Some(FrameBuffer {
+                    inner: Some(Arc::clone(&self.inner)),
+                    data: Some(data),
+                });
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                self.inner.exhaustions.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+            let (guard, wait_result) = self
+                .inner
+                .available
+                .wait_timeout(free, remaining)
+                .expect("frame pool mutex poisoned");
+            free = guard;
+            if wait_result.timed_out() {
+                self.inner.exhaustions.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
         }
     }
 
@@ -378,7 +418,8 @@ mod tests {
             pool.stats(),
             PoolStats {
                 capacity: 2,
-                available: 2
+                available: 2,
+                exhausted: 0,
             }
         );
 
@@ -388,6 +429,20 @@ mod tests {
 
         drop(buffer);
         assert_eq!(pool.stats().available, 2);
+    }
+
+    #[test]
+    fn acquire_timeout_reports_exhaustion_and_recovers() {
+        let pool = FramePool::new(4, 1);
+        let held = pool.acquire();
+        assert!(pool
+            .acquire_timeout(std::time::Duration::from_millis(30))
+            .is_none());
+        assert_eq!(pool.stats().exhausted, 1);
+        drop(held);
+        assert!(pool
+            .acquire_timeout(std::time::Duration::from_secs(1))
+            .is_some());
     }
 
     #[test]
