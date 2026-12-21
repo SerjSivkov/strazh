@@ -11,7 +11,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{header, HeaderMap, HeaderValue, Request, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
@@ -310,6 +310,37 @@ impl ApiState {
     }
 }
 
+/// P1.11: reject cross-origin state-changing requests (CSRF) when an Origin
+/// header is present and does not match the request's Host. Requests without
+/// Origin (curl, same-origin fetch, server-to-server) pass through.
+pub async fn csrf_middleware(request: Request<axum::body::Body>, next: Next) -> Response {
+    let method = request.method().clone();
+    if matches!(method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return next.run(request).await;
+    }
+    if let Some(origin) = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+    {
+        let host = request
+            .headers()
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        let origin_host = origin
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .split('/')
+            .next()
+            .unwrap_or("");
+        if !host.is_empty() && !origin_host.eq_ignore_ascii_case(host) {
+            return (StatusCode::FORBIDDEN, "cross-origin request rejected").into_response();
+        }
+    }
+    next.run(request).await
+}
+
 /// Optional authentication middleware. When `auth.enabled` is false the
 /// request passes through unchanged (backwards compatible). When enabled it
 /// accepts either `Authorization: Bearer <token>` (if configured) or HTTP
@@ -496,6 +527,10 @@ pub fn router(state: ApiState) -> Router {
             state.clone(),
             auth_middleware,
         ))
+        // P1.11: cross-origin mutating requests are rejected when they carry
+        // an Origin header that does not match the request's Host (basic auth
+        // is sent automatically by browsers, so CSRF needs an explicit guard).
+        .layer(axum::middleware::from_fn(csrf_middleware))
         .with_state(state)
 }
 
@@ -1570,9 +1605,9 @@ async fn log_handler(
         let persons = PersonStore::open(&persons_path)
             .map_err(|error| ApiError::internal(error.to_string()))?;
 
-        // P1.5: still validate that the person exists, but pass the filter to
-        // SQL so LIMIT applies AFTER filtering (not before).
-        if let Some(id) = &person_id {
+        // P1.5: resolve the person's event IDs first, then filter in SQL so
+        // LIMIT applies AFTER filtering (not before).
+        let event_ids_json = if let Some(id) = &person_id {
             if persons
                 .person(id)
                 .map_err(|error| ApiError::internal(error.to_string()))?
@@ -1580,10 +1615,22 @@ async fn log_handler(
             {
                 return Err(ApiError::not_found("person not found"));
             }
-        }
+            let ids = persons
+                .event_ids(id)
+                .map_err(|error| ApiError::internal(error.to_string()))?;
+            Some(serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into()))
+        } else {
+            None
+        };
 
         let mut events = db
-            .timeline(camera.as_deref(), None, after, limit, person_id.as_deref())?
+            .timeline(
+                camera.as_deref(),
+                None,
+                after,
+                limit,
+                event_ids_json.as_deref(),
+            )?
             .into_iter()
             .map(|(event, _)| event)
             .collect::<Vec<_>>();
@@ -2858,7 +2905,7 @@ mod tests {
         let response = router(auth_state())
             .oneshot(
                 Request::builder()
-                    .uri("/api/version")
+                    .uri("/api/events")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -2889,7 +2936,7 @@ mod tests {
         let response = router(auth_state())
             .oneshot(
                 Request::builder()
-                    .uri("/api/version")
+                    .uri("/api/config")
                     .header("authorization", format!("Basic {encoded}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -2906,7 +2953,7 @@ mod tests {
         let response = router(auth_state())
             .oneshot(
                 Request::builder()
-                    .uri("/api/version")
+                    .uri("/api/events")
                     .header("authorization", format!("Basic {encoded}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -2930,6 +2977,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn csrf_rejects_cross_origin_mutation() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/config")
+                    .header("host", "strazh.local")
+                    .header("origin", "https://evil.example")
+                    .header("content-type", "text/yaml")
+                    .body(Body::from("cameras: {}\n"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn csrf_allows_same_origin_mutation() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/config")
+                    .header("host", "strazh.local")
+                    .header("origin", "https://strazh.local")
+                    .header("content-type", "text/yaml")
+                    .body(Body::from("cameras: {}\n"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(response.status(), StatusCode::FORBIDDEN);
     }
 
     async fn body_string(response: Response) -> String {
@@ -3236,8 +3319,11 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(json["success"], true);
         assert!(json["backup"].as_str().unwrap().contains("bak-"));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), yaml);
-        // Clean up the config and its backup.
+        let saved: serde_yaml::Value =
+            serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let expected: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(saved, expected); // P0.1: re-serialization may change indentation
+                                     // Clean up the config and its backup.
         let _ = std::fs::remove_file(&path);
         for entry in std::fs::read_dir(std::env::temp_dir()).unwrap().flatten() {
             let name = entry.file_name().to_string_lossy().to_string();

@@ -497,7 +497,7 @@ impl RecordDb {
         status: Option<&str>,
         after: Option<f64>,
         limit: usize,
-        person_id: Option<&str>,
+        event_ids_json: Option<&str>,
     ) -> Result<Vec<(EventRow, Option<String>)>, DbError> {
         // P1.5: person filter lives in SQL (before LIMIT) so pagination is
         // correct even when the person's events are older than the newest N.
@@ -510,15 +510,13 @@ impl RecordDb {
              WHERE (?1 IS NULL OR e.camera = ?1)
                AND (?2 IS NULL OR r.status = ?2)
                AND (?3 IS NULL OR e.start_time >= ?3)
-               AND (?5 IS NULL OR EXISTS (
-                    SELECT 1 FROM event_persons ep WHERE ep.event_id = e.id AND ep.person_id = ?5
-               ))
+               AND (?5 IS NULL OR e.id IN (SELECT value FROM json_each(?5)))
              ORDER BY e.start_time DESC
              LIMIT ?4",
         )?;
 
         let rows = statement.query_map(
-            params![camera, status, after, limit as i64, person_id],
+            params![camera, status, after, limit as i64, event_ids_json],
             |row| {
                 let event = EventRow {
                     id: row.get(0)?,
