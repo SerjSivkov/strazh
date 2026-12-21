@@ -1066,7 +1066,19 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    let (sys, now, cgroup_now) = system::collect(prev, disk_path.as_deref(), cgroup_prev.as_ref());
+    // P1.8: /proc, statvfs and cgroup reads are blocking I/O — keep them off
+    // the tokio worker like every DB handler does.
+    let (sys, now, cgroup_now) = match tokio::task::spawn_blocking(move || {
+        system::collect(prev, disk_path.as_deref(), cgroup_prev.as_ref())
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => {
+            tracing::warn!(error = %error, "system metrics collection failed");
+            (system::SystemMetrics::default(), [0; 8], None)
+        }
+    };
     *state.cpu_prev.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
     *state.cgroup_prev.lock().unwrap_or_else(|e| e.into_inner()) = cgroup_now;
     Json(state.stats.snapshot_json(sys))
