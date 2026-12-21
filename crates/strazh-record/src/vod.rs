@@ -163,15 +163,19 @@ pub fn export_clip(
     let list_path = work_dir.join(format!("clip-{}.txt", unique_suffix()));
     std::fs::write(&list_path, build_concat_list(segments, start, end))?;
 
-    let status = Command::new(ffmpeg)
-        .args(clip_args(&list_path, Some(output)))
-        .status();
+    // P1.10: CLI export must obey the same ffmpeg timeout as other paths.
+    let mut command = Command::new(ffmpeg);
+    command.args(clip_args(&list_path, Some(output)));
+    let result = crate::ffmpeg_timeout::output_with_timeout(
+        &mut command,
+        crate::ffmpeg_timeout::FFMPEG_TIMEOUT,
+    );
 
     let _ = std::fs::remove_file(&list_path);
 
-    match status {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(VodError::Ffmpeg(format!("exit status {status}"))),
+    match result {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => Err(VodError::Ffmpeg(format!("exit status {}", output.status))),
         Err(error) => Err(VodError::Io(error)),
     }
 }
