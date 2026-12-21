@@ -50,8 +50,15 @@ a:hover { text-decoration: underline; }
 .topbar nav { display: flex; gap: 1rem; }
 .topbar nav a { color: var(--muted); }
 .topbar nav a.active { color: var(--text); }
+.topbar-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-shrink: 0;
+}
 .pill {
-  margin-left: .5rem;
+  margin-left: 0;
   padding: .15rem .6rem;
   border-radius: 999px;
   background: var(--panel-2);
@@ -474,7 +481,7 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
 :root[data-theme="light"] .log-output a { color: var(--accent); }
 
 .theme-toggle {
-  margin-left: auto;
+  margin-left: 0;
   padding: .25rem .5rem;
   border: 1px solid var(--border);
   border-radius: 8px;

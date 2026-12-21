@@ -429,6 +429,10 @@ pub fn router(state: ApiState) -> Router {
             get(record_cameras_handler).put(record_cameras_update_handler),
         )
         .route(
+            "/api/settings/camera-order",
+            get(camera_order_handler).put(camera_order_update_handler),
+        )
+        .route(
             "/api/cameras/:camera/motion",
             get(camera_motion_handler)
                 .patch(camera_motion_update_handler)
@@ -1365,6 +1369,80 @@ async fn record_cameras_update_handler(
         cameras: effective,
         source: "database".to_string(),
         all,
+    }))
+}
+
+/// Camera display order (M14.8). Persisted as a JSON array in `settings`.
+#[derive(Debug, Serialize)]
+struct CameraOrderResponse {
+    cameras: Vec<String>,
+    source: String,
+}
+
+async fn camera_order_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<CameraOrderResponse>, ApiError> {
+    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let db_path = events_db(&state)?;
+    let stored = tokio::task::spawn_blocking(move || -> Result<Option<String>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.get_setting("camera_order")?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    let (cameras, source) = match stored {
+        Some(json) => (
+            serde_json::from_str::<Vec<String>>(&json).unwrap_or_else(|_| all.clone()),
+            "database".to_string(),
+        ),
+        None => (all, "config".to_string()),
+    };
+    Ok(Json(CameraOrderResponse { cameras, source }))
+}
+
+async fn camera_order_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<CameraOrderResponse>, ApiError> {
+    let cameras: Vec<String> = body
+        .get("cameras")
+        .and_then(|value| value.as_array())
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(|value| value.as_str())
+                .map(str::to_string)
+                .collect()
+        })
+        .ok_or_else(|| ApiError::bad_request("cameras must be an array"))?;
+
+    // Validate: every configured camera appears exactly once, no unknown ones.
+    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let mut sorted = cameras.clone();
+    sorted.sort();
+    let mut expected = all.clone();
+    expected.sort();
+    if sorted != expected {
+        return Err(ApiError::bad_request(
+            "camera order must contain each configured camera exactly once",
+        ));
+    }
+
+    let value =
+        serde_json::to_string(&cameras).map_err(|error| ApiError::internal(error.to_string()))?;
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        db.set_setting("camera_order", &value)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(CameraOrderResponse {
+        cameras,
+        source: "database".to_string(),
     }))
 }
 
@@ -3187,6 +3265,59 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(json["days"]["cam"], 1);
         assert_eq!(json["source"], "database");
+    }
+
+    #[tokio::test]
+    async fn camera_order_roundtrip_and_validation() {
+        let mut state = test_state();
+        state.db_path = Some(
+            std::env::temp_dir().join(format!("strazh-camera-order-{}.db", std::process::id())),
+        );
+        let _ = std::fs::remove_file(state.db_path.as_ref().unwrap());
+
+        // PUT a valid order.
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/camera-order")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"cameras":["cam"]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // GET returns the stored order.
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/settings/camera-order")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["cameras"][0], "cam");
+        assert_eq!(json["source"], "database");
+
+        // Unknown camera is rejected.
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/camera-order")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"cameras":["bogus"]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let _ = std::fs::remove_file(format!("strazh-camera-order-{}.db", std::process::id()));
     }
 
     #[tokio::test]
