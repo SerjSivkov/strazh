@@ -2204,10 +2204,34 @@ struct StallWatchdog {
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
+/// P0.4: read a process's start time from /proc/<pid>/stat (field 22).
+/// Combined with the PID this identifies a specific process instance and
+/// prevents killing an unrelated process after PID reuse.
+#[cfg(target_os = "linux")]
+fn proc_start_time(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // Field 2 (comm) is parenthesized and may contain spaces — split after ')'.
+    let rest = stat
+        .rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    // After ')' the fields start at state (field 3); starttime is field 22 → index 19.
+    rest.get(19)?.parse().ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn proc_start_time(_pid: u32) -> Option<u64> {
+    None
+}
+
 impl StallWatchdog {
     fn spawn(pid: u32, start: Instant, timeout: Duration, last_frame: Arc<AtomicU64>) -> Self {
         let done = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&done);
+        let start_time = proc_start_time(pid);
+        #[cfg(not(target_os = "linux"))]
+        let _ = start_time; // used only in the Linux kill guard
 
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::Relaxed) && !STOP.load(Ordering::Relaxed) {
@@ -2216,6 +2240,20 @@ impl StallWatchdog {
                 let elapsed_ms = start.elapsed().as_millis() as u64;
                 let last = last_frame.load(Ordering::Relaxed);
                 if elapsed_ms.saturating_sub(last) >= timeout.as_millis() as u64 {
+                    // P0.4: on Linux, verify the PID still refers to the same
+                    // process we started. Without this, a recycled PID could
+                    // make us SIGTERM an unrelated process.
+                    #[cfg(target_os = "linux")]
+                    if let Some(expected) = start_time {
+                        match proc_start_time(pid) {
+                            Some(current) if current == expected => {}
+                            _ => {
+                                tracing::warn!(pid, "ffmpeg already exited; skipping kill");
+                                break;
+                            }
+                        }
+                    }
+
                     tracing::warn!(
                         pid,
                         timeout_s = timeout.as_secs(),
