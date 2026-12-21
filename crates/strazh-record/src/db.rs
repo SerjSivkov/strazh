@@ -4,7 +4,7 @@
 //! with indexes on camera/time. WAL is enabled so the API can read while the
 //! recorder writes.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -115,6 +115,11 @@ pub struct RecordDb {
     conn: Connection,
 }
 
+/// P1.8: paths whose schema has already been initialized in this process.
+/// Avoids re-running PRAGMAs and `CREATE TABLE IF NOT EXISTS` on every open.
+static INITIALIZED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<PathBuf>>> =
+    std::sync::OnceLock::new();
+
 impl RecordDb {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DbError> {
         let path = path.as_ref();
@@ -124,7 +129,30 @@ impl RecordDb {
 
         let conn = Connection::open(path)?;
         let db = Self { conn };
-        db.init()?;
+        let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let set =
+            INITIALIZED.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let already = set
+            .lock()
+            .map(|guard| guard.contains(&key))
+            .unwrap_or(false);
+        let schema_ok = if already {
+            db.conn
+                .query_row(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'",
+                    [],
+                    |_| Ok(()),
+                )
+                .is_ok()
+        } else {
+            false
+        };
+        if !schema_ok {
+            db.init()?;
+            if let Ok(mut guard) = set.lock() {
+                guard.insert(key);
+            }
+        }
         Ok(db)
     }
 
