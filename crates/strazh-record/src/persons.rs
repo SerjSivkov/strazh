@@ -64,7 +64,30 @@ impl PersonStore {
     /// Attach identity tables to an existing connection by opening the same
     /// database file. Used by the API (the main `RecordDb` owns the WAL).
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, PersonError> {
+        // P1.7: avoid re-running DDL/WAL PRAGMAs on every request.
+        static INITIALIZED: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>,
+        > = std::sync::OnceLock::new();
+        let key =
+            std::fs::canonicalize(path.as_ref()).unwrap_or_else(|_| path.as_ref().to_path_buf());
         let conn = Connection::open(path)?;
+        let set =
+            INITIALIZED.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let mut guard = set
+            .lock()
+            .map_err(|_| PersonError::Sqlite(rusqlite::Error::ExecuteReturnedResults))?;
+        let schema_ok = guard.contains(&key)
+            && conn
+                .query_row(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='persons'",
+                    [],
+                    |_| Ok(()),
+                )
+                .is_ok();
+        if schema_ok {
+            drop(guard);
+            return Ok(Self { conn });
+        }
         conn.execute_batch(
             "
             PRAGMA journal_mode=WAL;
@@ -94,6 +117,7 @@ impl PersonStore {
                 ON event_persons(person_id);
             ",
         )?;
+        guard.insert(key);
 
         Ok(Self { conn })
     }

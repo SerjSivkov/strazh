@@ -40,9 +40,22 @@ impl FaceLibrary {
             std::fs::create_dir_all(parent).map_err(|error| FaceError::Db(error.to_string()))?;
         }
 
+        // P1.7: avoid repeating DDL/WAL PRAGMAs for the same library path.
+        static INITIALIZED: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>,
+        > = std::sync::OnceLock::new();
+        let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let set =
+            INITIALIZED.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let fresh = set
+            .lock()
+            .map(|mut guard| guard.insert(key))
+            .unwrap_or(true);
         let conn = Connection::open(path).map_err(db)?;
         let library = Self { conn };
-        library.init()?;
+        if fresh {
+            library.init()?;
+        }
         Ok(library)
     }
 
