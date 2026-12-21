@@ -522,3 +522,11 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   font-size: .85rem;
   cursor: default;
 }
+
+/* M14.8 — camera reorder mode */
+.grid.reordering .card[data-camera] {
+  cursor: grab;
+  border-style: dashed;
+  border-color: var(--accent);
+}
+.grid.reordering .card[data-camera]:active { cursor: grabbing; opacity: .85; }

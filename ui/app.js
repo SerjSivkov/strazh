@@ -86,6 +86,20 @@ function initTheme() {
   });
 }
 
+// Camera display order (M14.8).
+async function getCameraOrder() {
+  const data = await api('/api/settings/camera-order');
+  return data.cameras || [];
+}
+
+async function saveCameraOrder(order) {
+  return api('/api/settings/camera-order', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cameras: order }),
+  });
+}
+
 async function refreshStatus() {
   try {
     const version = await api('/api/version');
@@ -171,14 +185,26 @@ async function renderDashboard() {
   let cameras = [];
   let stats = { cameras: {} };
   let birdseyeInfo = null;
+  let cameraOrder = [];
   try {
-    [cameras, stats] = await Promise.all([api('/api/cameras'), api('/api/stats')]);
+    [cameras, stats, cameraOrder] = await Promise.all([
+      api('/api/cameras'), api('/api/stats'), getCameraOrder(),
+    ]);
     try { birdseyeInfo = await api('/api/birdseye/info'); } catch (error) { /* not enabled */ }
   } catch (error) {
     app.innerHTML = `<div class="empty">Не удалось загрузить камеры: ${escapeHtml(error.message)}</div>`;
     return;
   }
 
+  // M14.8: apply saved display order (unknown cameras keep config order at end).
+  if (cameraOrder.length) {
+    const positions = new Map(cameraOrder.map((name, index) => [name, index]));
+    cameras = cameras.slice().sort((a, b) => {
+      const pa = positions.has(a.name) ? positions.get(a.name) : Number.MAX_SAFE_INTEGER;
+      const pb = positions.has(b.name) ? positions.get(b.name) : Number.MAX_SAFE_INTEGER;
+      return pa - pb;
+    });
+  }
   const visible = cameras.filter((camera) => camera.enabled);
   const counters = stats.cameras || {};
   const totalEvents = Object.values(counters).reduce((sum, item) => sum + (item.events || 0), 0);
@@ -200,8 +226,82 @@ async function renderDashboard() {
         <img id="birdseye-img" class="birdseye-img" alt="Birdseye">
       </div>
     </section>` : ''}
-    <section class="grid">${cameras.map((camera) => cameraCard(camera, counters)).join('')}</section>
+    <section class="panel" style="margin-bottom:1rem">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <div>
+          <h3 class="section-title" style="margin:0">Порядок камер</h3>
+          <span class="muted small" id="camera-order-status">Порядок на странице «Камеры»</span>
+        </div>
+        <div class="row" id="camera-order-controls">
+          <button id="camera-order-edit">Изменить порядок</button>
+        </div>
+      </div>
+    </section>
+    <section class="grid" id="cameras-grid">${cameras.map((camera) => cameraCard(camera, counters)).join('')}</section>
   `;
+
+  // M14.8: drag-and-drop reordering of camera cards.
+  const grid = document.getElementById('cameras-grid');
+  const editBtn = document.getElementById('camera-order-edit');
+  const orderStatus = document.getElementById('camera-order-status');
+  const controls = document.getElementById('camera-order-controls');
+  let reordering = false;
+  let dragged = null;
+
+  const orderedNames = () => Array.from(grid.querySelectorAll('.card[data-camera]'))
+    .map((card) => card.dataset.camera);
+
+  editBtn.addEventListener('click', () => {
+    reordering = !reordering;
+    grid.classList.toggle('reordering', reordering);
+    for (const card of grid.querySelectorAll('.card[data-camera]')) {
+      card.draggable = reordering;
+    }
+    if (reordering) {
+      controls.innerHTML = '<button id="camera-order-save">Сохранить</button><button id="camera-order-cancel">Отмена</button>';
+      orderStatus.textContent = 'Перетащите камеры мышью, затем нажмите «Сохранить»';
+      document.getElementById('camera-order-save').addEventListener('click', async () => {
+        const order = orderedNames();
+        try {
+          await saveCameraOrder(order);
+          reordering = false;
+          grid.classList.remove('reordering');
+          for (const card of grid.querySelectorAll('.card[data-camera]')) card.draggable = false;
+          controls.innerHTML = '<button id="camera-order-edit">Изменить порядок</button>';
+          orderStatus.textContent = 'Порядок сохранён';
+          document.getElementById('camera-order-edit').addEventListener('click', () => location.reload());
+        } catch (error) {
+          orderStatus.textContent = `Ошибка сохранения: ${error.message}`;
+        }
+      });
+      document.getElementById('camera-order-cancel').addEventListener('click', () => location.reload());
+    } else {
+      controls.innerHTML = '<button id="camera-order-edit">Изменить порядок</button>';
+      orderStatus.textContent = 'Порядок на странице «Камеры»';
+    }
+  });
+
+  grid.addEventListener('dragstart', (event) => {
+    if (!reordering) return;
+    dragged = event.target.closest('.card[data-camera]');
+    if (dragged) event.dataTransfer.effectAllowed = 'move';
+  });
+  grid.addEventListener('dragover', (event) => {
+    if (!reordering || !dragged) return;
+    event.preventDefault();
+    const target = event.target.closest('.card[data-camera]');
+    if (target && target !== dragged) {
+      const rect = target.getBoundingClientRect();
+      const after = event.clientX > rect.left + rect.width / 2;
+      grid.insertBefore(dragged, after ? target.nextSibling : target);
+    }
+  });
+  grid.addEventListener('drop', (event) => {
+    if (!reordering) return;
+    event.preventDefault();
+    dragged = null;
+  });
+  grid.addEventListener('dragend', () => { dragged = null; });
 
   if (birdseyeInfo) {
     const wrap = document.getElementById('birdseye-wrap');
