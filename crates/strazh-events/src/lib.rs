@@ -8,6 +8,7 @@ pub mod event;
 pub mod genai;
 pub mod mqtt;
 pub mod semantic;
+pub mod sidecar_http;
 pub mod snapshot;
 
 pub use event::{Event, EventChange, EventChangeKind, EventConfig, EventData, EventManager};

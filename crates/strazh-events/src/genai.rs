@@ -4,8 +4,6 @@
 //! description in `events.data.genai`. Failures are logged and never block
 //! event processing.
 
-use std::time::Duration;
-
 use serde_json::{json, Value};
 use strazh_core::GenAiConfig;
 
@@ -34,16 +32,9 @@ pub fn enrich_event(config: &GenAiConfig, event: &Event) -> Option<Value> {
         "start_time": event.start_time,
     });
 
-    let response = ureq::post(&config.url)
-        .timeout(Duration::from_secs(config.timeout_secs.max(1)))
-        .set("Content-Type", "application/json")
-        .send_string(&body.to_string());
-
-    let value = match response {
-        Ok(response) => response
-            .into_string()
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok()),
+    let value = match crate::sidecar_http::post_json_capped(&config.url, &body, config.timeout_secs)
+    {
+        Ok(value) => Some(value),
         Err(error) => {
             tracing::warn!(error = %error, "genai enrichment request failed");
             return None;

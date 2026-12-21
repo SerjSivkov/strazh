@@ -3,8 +3,6 @@
 //! Talks to an optional HTTP sidecar that turns text or an image URL into a
 //! float vector. The vector is stored in SQLite and ranked by cosine similarity.
 
-use std::time::Duration;
-
 use serde_json::{json, Value};
 use strazh_core::SemanticSearchConfig;
 
@@ -15,25 +13,9 @@ pub fn request_embedding(config: &SemanticSearchConfig, body: Value) -> Option<V
         return None;
     }
 
-    let response = ureq::post(&config.url)
-        .timeout(Duration::from_secs(config.timeout_secs.max(1)))
-        .set("Content-Type", "application/json")
-        .send_string(&body.to_string());
-
-    let value = match response {
-        Ok(response) => match response.into_string() {
-            Ok(text) => match serde_json::from_str::<Value>(&text) {
-                Ok(value) => value,
-                Err(error) => {
-                    tracing::warn!(error = %error, "semantic search invalid JSON");
-                    return None;
-                }
-            },
-            Err(error) => {
-                tracing::warn!(error = %error, "semantic search response error");
-                return None;
-            }
-        },
+    let value = match crate::sidecar_http::post_json_capped(&config.url, &body, config.timeout_secs)
+    {
+        Ok(value) => value,
         Err(error) => {
             tracing::warn!(error = %error, "semantic search request failed");
             return None;
