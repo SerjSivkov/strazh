@@ -280,6 +280,8 @@ pub struct ApiState {
     cpu_prev: Arc<Mutex<Option<[u64; 8]>>>,
     /// Previous Docker cgroup sample for per-container CPU usage.
     cgroup_prev: Arc<Mutex<Option<system::CgroupSample>>>,
+    /// P0.5: serializes config writes so concurrent PUTs cannot collide.
+    config_write_lock: Arc<Mutex<()>>,
 }
 
 impl ApiState {
@@ -303,6 +305,7 @@ impl ApiState {
             birdseye: None,
             cpu_prev: Arc::new(Mutex::new(None)),
             cgroup_prev: Arc::new(Mutex::new(None)),
+            config_write_lock: Arc::new(Mutex::new(())),
         }
     }
 }
@@ -938,15 +941,21 @@ async fn config_update_handler(
     NvrConfig::from_yaml_str(&yaml)
         .map_err(|error| ApiError::bad_request(format!("invalid config: {error}")))?;
 
+    let write_lock = Arc::clone(&state.config_write_lock);
     let result = tokio::task::spawn_blocking(move || -> Result<String, ApiError> {
-        let now = std::time::SystemTime::now()
+        // P0.5: serialize writers and use unique names for backup/temp.
+        let _guard = write_lock
+            .lock()
+            .map_err(|error| ApiError::internal(format!("config lock poisoned: {error}")))?;
+        let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
+            .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let backup = path.with_extension(format!("yaml.bak-{now}"));
+        let unique = format!("{}-{stamp}", std::process::id());
+        let backup = path.with_extension(format!("yaml.bak-{unique}"));
         std::fs::copy(&path, &backup)
             .map_err(|error| ApiError::internal(format!("backup failed: {error}")))?;
-        let temp = path.with_extension("yaml.tmp");
+        let temp = path.with_extension(format!("yaml.tmp-{unique}"));
         std::fs::write(&temp, yaml)
             .map_err(|error| ApiError::internal(format!("write failed: {error}")))?;
         std::fs::rename(&temp, &path)
