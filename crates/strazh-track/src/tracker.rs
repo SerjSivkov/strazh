@@ -122,11 +122,13 @@ impl Tracker {
 
     /// Match detections to tracks and return all active tracks (including
     /// tracks coasting through a missed detection).
+    /// P1.9: return a borrowed slice instead of cloning every tracked object
+    /// (including position history) on every frame.
     pub fn update(
         &mut self,
         frame_time: f64,
         detections: Vec<ScoredDetection>,
-    ) -> Vec<TrackedObject> {
+    ) -> &[TrackedObject] {
         let mut matched_tracks = vec![false; self.tracks.len()];
         let mut matched_detections = vec![false; detections.len()];
 
@@ -208,7 +210,7 @@ impl Tracker {
         self.tracks
             .retain(|track| track.disappeared <= self.config.max_disappeared);
 
-        self.tracks.clone()
+        &self.tracks
     }
 }
 

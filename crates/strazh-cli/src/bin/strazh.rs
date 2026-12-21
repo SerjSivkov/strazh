@@ -2552,15 +2552,16 @@ fn run_camera_once(
                 detections_total += detections.len() as u64;
                 options.stats.add_detections(&camera.name, detections.len());
 
+                let stationary_threshold = tracker.config().stationary_threshold;
                 let tracks = tracker.update(frame_time, detections);
                 tracks_total += tracks.len() as u64;
                 options.stats.add_tracks(&camera.name, tracks.len());
                 stationary_total += tracks
                     .iter()
-                    .filter(|track| track.is_stationary(tracker.config().stationary_threshold))
+                    .filter(|track| track.is_stationary(stationary_threshold))
                     .count() as u64;
 
-                let zone_updates = zone_tracker.update(&tracks);
+                let zone_updates = zone_tracker.update(tracks);
                 zone_entries_total += zone_updates
                     .iter()
                     .filter(|update| update.new_zone_entered)
@@ -2570,7 +2571,7 @@ fn run_camera_once(
                     .filter(|update| !update.loitering_zones.is_empty())
                     .count() as u64;
 
-                let event_changes = event_manager.update(frame_time, &tracks, &zone_updates);
+                let event_changes = event_manager.update(frame_time, tracks, &zone_updates);
                 for change in &event_changes {
                     if let Some(mqtt) = mqtt {
                         mqtt.publish_event(change.kind, &change.event);
