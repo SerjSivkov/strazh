@@ -24,6 +24,21 @@ use crate::tensor::{DType, InputSpec, Layout, ModelPixelFormat, Tensor, TensorDa
 const MAGIC: &[u8; 4] = b"NVRD";
 const VERSION: u8 = 1;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+/// P0.3: cap untrusted length fields from the sidecar at 1 MiB so a faulty or
+/// hostile sidecar cannot force a multi-gigabyte allocation and process abort.
+const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+
+/// P0.3: validate a wire length before allocating a buffer for it.
+fn checked_len(length: u32) -> Result<usize, DetectorError> {
+    let length = length as usize;
+    if length > MAX_MESSAGE_BYTES {
+        Err(DetectorError::Inference(format!(
+            "sidecar message too large: {length} bytes (max {MAX_MESSAGE_BYTES})"
+        )))
+    } else {
+        Ok(length)
+    }
+}
 
 pub struct SidecarDetector {
     socket: PathBuf,
@@ -160,10 +175,10 @@ impl Detector for SidecarDetector {
 
         let status = read_array::<1>(&mut stream)
             .map_err(|error| DetectorError::Inference(format!("sidecar read: {error}")))?[0];
-        let length = u32::from_le_bytes(
+        let length = checked_len(u32::from_le_bytes(
             read_array::<4>(&mut stream)
                 .map_err(|error| DetectorError::Inference(format!("sidecar read: {error}")))?,
-        ) as usize;
+        ))?;
 
         let mut body = vec![0u8; length];
         stream
@@ -207,6 +222,18 @@ fn read_array<const N: usize>(stream: &mut UnixStream) -> std::io::Result<[u8; N
 mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn checked_len_accepts_bounded_and_rejects_huge() {
+        assert_eq!(checked_len(0).unwrap(), 0);
+        assert_eq!(checked_len(4096).unwrap(), 4096);
+        assert_eq!(
+            checked_len(MAX_MESSAGE_BYTES as u32).unwrap(),
+            MAX_MESSAGE_BYTES
+        );
+        assert!(checked_len(MAX_MESSAGE_BYTES as u32 + 1).is_err());
+        assert!(checked_len(u32::MAX).is_err());
+    }
 
     fn spec() -> InputSpec {
         InputSpec {
