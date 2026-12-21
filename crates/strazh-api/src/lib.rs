@@ -973,8 +973,18 @@ async fn config_update_handler(
         let temp = path.with_extension(format!("yaml.tmp-{unique}"));
         std::fs::write(&temp, yaml)
             .map_err(|error| ApiError::internal(format!("write failed: {error}")))?;
-        std::fs::rename(&temp, &path)
-            .map_err(|error| ApiError::internal(format!("rename failed: {error}")))?;
+        // A bind-mounted config file cannot be renamed over (EBUSY). Fall
+        // back to an in-place write in that case; the backup is already made.
+        if let Err(error) = std::fs::rename(&temp, &path) {
+            if error.raw_os_error() == Some(16) {
+                std::fs::write(&path, &yaml).map_err(|error| {
+                    ApiError::internal(format!("in-place write failed: {error}"))
+                })?;
+                let _ = std::fs::remove_file(&temp);
+            } else {
+                return Err(ApiError::internal(format!("rename failed: {error}")));
+            }
+        }
         Ok(backup.display().to_string())
     })
     .await
