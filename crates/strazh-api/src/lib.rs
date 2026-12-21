@@ -2469,9 +2469,22 @@ async fn live_proxy_handler(
             format!("/api/live/{camera}/hls"),
         )
     } else {
+        // P2.2: percent-encode query values so '&'/'=' inside a value are not
+        // reinterpreted as separate parameters by the upstream.
+        fn urlencode(value: &str) -> String {
+            value
+                .bytes()
+                .map(|byte| match byte {
+                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                        (byte as char).to_string()
+                    }
+                    other => format!("%{other:02X}"),
+                })
+                .collect()
+        }
         let query_string = query
             .iter()
-            .map(|(key, value)| format!("{key}={value}"))
+            .map(|(key, value)| format!("{}={}", urlencode(key), urlencode(value)))
             .collect::<Vec<_>>()
             .join("&");
         let separator = if query_string.is_empty() { "" } else { "?" };
