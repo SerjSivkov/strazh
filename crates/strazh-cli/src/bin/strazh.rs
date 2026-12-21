@@ -1349,6 +1349,9 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
     if let Some(addr) = &options.api_addr {
         let yaml = std::fs::read_to_string(config_path).unwrap_or_default();
         let mut state = ApiState::new((*config).clone(), yaml);
+        // P0.2: expose the config path so PUT /api/config works in the normal
+        // runner (not only in the standalone `serve` subcommand).
+        state.config_path = Some(PathBuf::from(config_path));
         state.stats = Arc::clone(&options.stats);
         state.events = options.events.clone();
         state.db_path = options.db_path.clone();
