@@ -884,29 +884,75 @@ async fn version_handler() -> Json<VersionResponse> {
     })
 }
 
+/// P0.1: placeholder used in `/api/config` output instead of secret values.
+const REDACTED: &str = "********";
+/// Credential-like keys whose values are redacted on GET and restored on PUT.
+const SECRET_KEYS: &[&str] = &[
+    "password",
+    "token",
+    "bot_token",
+    "secret",
+    "api_key",
+    "webhook_url",
+];
+
+fn is_secret_key(name: &str) -> bool {
+    SECRET_KEYS
+        .iter()
+        .any(|secret| name.eq_ignore_ascii_case(secret))
+}
+
+/// P0.1: restore secret values from the on-disk config when the editor saves
+/// redacted YAML. Without this, a Save would replace credentials with the
+/// literal `********` and silently break auth/MQTT/Telegram.
+fn merge_redacted_secrets(new_yaml: &str, old_yaml: &str) -> String {
+    let mut new_value: serde_yaml::Value = match serde_yaml::from_str(new_yaml) {
+        Ok(value) => value,
+        Err(_) => return new_yaml.to_string(),
+    };
+    let old_value: serde_yaml::Value = match serde_yaml::from_str(old_yaml) {
+        Ok(value) => value,
+        Err(_) => return new_yaml.to_string(),
+    };
+
+    fn merge(new: &mut serde_yaml::Value, old: &serde_yaml::Value) {
+        if let (serde_yaml::Value::Mapping(new_map), serde_yaml::Value::Mapping(old_map)) =
+            (new, old)
+        {
+            for (key, child) in new_map.iter_mut() {
+                if let serde_yaml::Value::String(name) = key {
+                    if is_secret_key(name) {
+                        let is_placeholder =
+                            matches!(child, serde_yaml::Value::String(s) if s == REDACTED);
+                        if is_placeholder {
+                            if let Some(old_child) = old_map.get(key) {
+                                *child = old_child.clone();
+                            }
+                        }
+                        continue;
+                    }
+                }
+                if let Some(old_child) = old_map.get(key) {
+                    merge(child, old_child);
+                }
+            }
+        }
+    }
+
+    merge(&mut new_value, &old_value);
+    serde_yaml::to_string(&new_value).unwrap_or_else(|_| new_yaml.to_string())
+}
+
 /// P0.1: redact credential-like keys from the YAML served by `/api/config`.
 /// The editor still reads the raw file through its own authenticated path;
 /// this endpoint is safe to expose even when API auth is disabled.
 fn redact_config_yaml(yaml: &str) -> String {
-    const REDACTED: &str = "********";
-    const SECRET_KEYS: &[&str] = &[
-        "password",
-        "token",
-        "bot_token",
-        "secret",
-        "api_key",
-        "webhook_url",
-    ];
-
     fn redact_value(value: &mut serde_yaml::Value) {
         match value {
             serde_yaml::Value::Mapping(map) => {
                 for (key, child) in map.iter_mut() {
                     if let serde_yaml::Value::String(name) = key {
-                        if SECRET_KEYS
-                            .iter()
-                            .any(|secret| name.eq_ignore_ascii_case(secret))
-                        {
+                        if is_secret_key(name) {
                             *child = serde_yaml::Value::String(REDACTED.to_string());
                             continue;
                         }
@@ -952,6 +998,11 @@ async fn config_update_handler(
     let yaml = std::str::from_utf8(&body)
         .map_err(|error| ApiError::bad_request(format!("config is not UTF-8: {error}")))?
         .to_string();
+    // P0.1: the editor loads a redacted YAML; restore secrets from disk before
+    // validating/writing so Save never overwrites credentials with ********.
+    let current = std::fs::read_to_string(&path)
+        .map_err(|error| ApiError::internal(format!("read config: {error}")))?;
+    let yaml = merge_redacted_secrets(&yaml, &current);
     // Validate before writing anything to disk.
     NvrConfig::from_yaml_str(&yaml)
         .map_err(|error| ApiError::bad_request(format!("invalid config: {error}")))?;
@@ -3099,6 +3150,13 @@ mod tests {
         assert!(!redacted.contains("123:XYZ"));
         assert!(redacted.contains("admin")); // non-secret stays
         assert!(redacted.contains("********"));
+
+        // P0.1: saving a redacted YAML must restore the original secrets.
+        let restored = merge_redacted_secrets(&redacted, yaml);
+        assert!(restored.contains("super-secret"));
+        assert!(restored.contains("abc123"));
+        assert!(restored.contains("123:XYZ"));
+        assert!(!restored.contains("********"));
     }
 
     fn temp_config_path(name: &str) -> std::path::PathBuf {
