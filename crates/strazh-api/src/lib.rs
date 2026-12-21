@@ -320,6 +320,12 @@ pub async fn auth_middleware(
     next: Next,
 ) -> Response {
     let auth = &state.config.auth;
+    // P0.2: liveness endpoints must stay public so the Docker HEALTHCHECK and
+    // basic readiness probes work even when auth is enabled.
+    let path = request.uri().path();
+    if path == "/api/version" || path == "/status" || path == "/" {
+        return next.run(request).await;
+    }
     if !auth.configured() {
         return next.run(request).await;
     }
@@ -2797,6 +2803,18 @@ mod tests {
     }
 
     #[tokio::test]
+    #[tokio::test]
+    async fn healthcheck_endpoints_are_public_with_auth_enabled() {
+        // P0.2: Docker HEALTHCHECK hits /api/version without credentials.
+        for path in ["/api/version", "/status"] {
+            let response = router(auth_state())
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "path {path}");
+        }
+    }
+
     async fn auth_disabled_by_default() {
         let response = router(test_state())
             .oneshot(
