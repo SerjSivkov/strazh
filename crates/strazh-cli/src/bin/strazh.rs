@@ -45,6 +45,10 @@ use strazh_record::{
 };
 use strazh_track::{TrackConfig, Tracker, ZoneTracker};
 
+#[path = "../enrichment_mod.rs"]
+mod enrichment;
+use enrichment::{EnrichmentJob, EnrichmentWorker};
+
 #[cfg(feature = "ort-dynamic")]
 #[path = "../telegram_mod.rs"]
 mod telegram;
@@ -1566,6 +1570,15 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         public_url: config.telegram.public_url.clone(),
     }));
 
+    // P0.4: sidecar enrichment runs on a dedicated worker, never on the
+    // per-frame camera loop. db_path may be set later by recording setup, so
+    // pass a clone of the configured path (if any).
+    let enrichment = Arc::new(EnrichmentWorker::new(
+        config.genai.clone(),
+        config.semantic_search.clone(),
+        options.db_path.clone(),
+    ));
+
     let mqtt = MqttPublisher::new(&config.mqtt, "strazh").map(Arc::new);
     if let Some(mqtt) = &mqtt {
         mqtt.publish_availability(true);
@@ -1734,11 +1747,27 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
             run_audio(audio_camera, audio_config, audio_options, audio_mqtt);
         }));
 
+        let enrichment_for_camera = enrichment.clone();
         handles.push(std::thread::spawn(move || {
             #[cfg(feature = "ort-dynamic")]
-            run_camera(camera, config, options, detector, mqtt, telegram_for_camera);
+            run_camera(
+                camera,
+                config,
+                options,
+                detector,
+                mqtt,
+                enrichment_for_camera,
+                telegram_for_camera,
+            );
             #[cfg(not(feature = "ort-dynamic"))]
-            run_camera(camera, config, options, detector, mqtt);
+            run_camera(
+                camera,
+                config,
+                options,
+                detector,
+                mqtt,
+                enrichment_for_camera,
+            );
         }));
     }
 
@@ -2126,6 +2155,7 @@ fn run_camera(
     options: RunOptions,
     detector: Option<Arc<DetectorShared>>,
     mqtt: Option<Arc<MqttPublisher>>,
+    enrichment: Arc<EnrichmentWorker>,
     #[cfg(feature = "ort-dynamic")] telegram: Arc<TelegramNotifier>,
 ) {
     let mut backoff = 1u64;
@@ -2139,6 +2169,7 @@ fn run_camera(
             &options,
             detector.as_deref(),
             mqtt.as_deref(),
+            Some(enrichment.as_ref()),
             #[cfg(feature = "ort-dynamic")]
             Some(telegram.as_ref()),
         ) {
@@ -2220,6 +2251,7 @@ fn run_camera_once(
     options: &RunOptions,
     detector: Option<&DetectorShared>,
     mqtt: Option<&MqttPublisher>,
+    enrichment: Option<&EnrichmentWorker>,
     #[cfg(feature = "ort-dynamic")] telegram: Option<&TelegramNotifier>,
 ) -> Result<()> {
     let input = camera
@@ -2628,44 +2660,16 @@ fn run_camera_once(
                                 );
                             }
 
-                            // GenAI enrichment: optional sidecar adds a text
-                            // description to the event data (never blocks on error).
-                            if config.genai.enabled {
-                                if let Some(description) =
-                                    strazh_events::enrich_event(&config.genai, &change.event)
-                                {
-                                    if let Some(db) = &event_db {
-                                        let mut attributes = serde_json::Map::new();
-                                        attributes.insert("genai".into(), description);
-                                        if let Err(error) = db.set_event_attributes(
-                                            &change.event.id,
-                                            &serde_json::Value::Object(attributes),
-                                        ) {
-                                            tracing::warn!(error = %error, "failed to persist genai enrichment");
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Semantic search: embed the snapshot so the event
-                            // can be found later by a natural-language query.
-                            if config.semantic_search.enabled {
-                                if let Some(path) = &change.event.snapshot_path {
-                                    let url = format!("file://{path}");
-                                    if let Some(embedding) =
-                                        strazh_events::embed_snapshot(&config.semantic_search, &url)
-                                    {
-                                        if let Some(db) = &event_db {
-                                            if let Err(error) = db.set_embedding(
-                                                &change.event.id,
-                                                &embedding,
-                                                "semantic",
-                                            ) {
-                                                tracing::warn!(error = %error, "failed to persist event embedding");
-                                            }
-                                        }
-                                    }
-                                }
+                            // P0.4: queue enrichment to a dedicated worker so
+                            // slow sidecars never block the camera loop.
+                            if let Some(worker) = enrichment {
+                                worker.enqueue(EnrichmentJob {
+                                    event_id: change.event.id.clone(),
+                                    camera: change.event.camera.clone(),
+                                    label: change.event.label.clone(),
+                                    start_time: change.event.start_time,
+                                    snapshot_path: change.event.snapshot_path.clone(),
+                                });
                             }
 
                             // LPR: accumulate recognition across frames of the
