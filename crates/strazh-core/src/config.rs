@@ -651,7 +651,8 @@ pub struct AuthConfig {
 
 impl AuthConfig {
     pub fn configured(&self) -> bool {
-        self.enabled && (!self.user.is_empty() || !self.token.is_empty())
+        self.enabled
+            && (!self.token.is_empty() || (!self.user.is_empty() && !self.password.is_empty()))
     }
 }
 
@@ -860,6 +861,14 @@ impl NvrConfig {
             }
         }
 
+        // P0.3: enabled auth with no usable credentials would silently leave
+        // the API wide open on 0.0.0.0. Refuse to start in that state.
+        if self.auth.enabled && !self.auth.configured() {
+            return Err(ConfigError::Invalid(
+                "auth.enabled=true but no bearer token or user/password pair is configured".into(),
+            ));
+        }
+
         Ok(())
     }
 }
@@ -1046,6 +1055,33 @@ cameras:
 "#;
         let err = NvrConfig::from_yaml_str(yaml).unwrap_err();
         assert!(matches!(err, ConfigError::Invalid(_)));
+    }
+
+    #[test]
+    fn auth_enabled_without_credentials_is_rejected() {
+        let yaml = r#"
+auth:
+  enabled: true
+cameras:
+  cam:
+    input: rtsp://example.invalid/cam
+"#;
+        let err = NvrConfig::from_yaml_str(yaml).unwrap_err();
+        assert!(matches!(err, ConfigError::Invalid(_)));
+        assert!(err.to_string().contains("auth"));
+    }
+
+    #[test]
+    fn auth_enabled_with_token_is_accepted() {
+        let yaml = r#"
+auth:
+  enabled: true
+  token: secret-token
+cameras:
+  cam:
+    input: rtsp://example.invalid/cam
+"#;
+        assert!(NvrConfig::from_yaml_str(yaml).is_ok());
     }
 
     #[test]
