@@ -834,25 +834,25 @@ impl RecordDb {
             Ok((id, blob))
         })?;
 
+        // P1.9: precompute the query norm once and skip wrong-sized blobs
+        // before decoding them — avoids deserializing every stored vector.
+        let expected_bytes = query.len() * 4;
+        let q_norm: f32 = query.iter().map(|value| value * value).sum();
+        let q_len = q_norm.sqrt();
         let mut results: Vec<(String, f32)> = Vec::new();
         for row in rows {
             let (id, blob) = row?;
-            let stored: Vec<f32> = blob
-                .chunks_exact(4)
-                .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
-                .collect();
-            if stored.len() != query.len() {
+            if blob.len() != expected_bytes || q_len == 0.0 {
                 continue;
             }
             let mut dot = 0.0f32;
-            let mut q_norm = 0.0f32;
             let mut s_norm = 0.0f32;
-            for (a, b) in query.iter().zip(stored.iter()) {
+            for (chunk, a) in blob.chunks_exact(4).zip(query.iter()) {
+                let b = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                 dot += a * b;
-                q_norm += a * a;
                 s_norm += b * b;
             }
-            let denom = q_norm.sqrt() * s_norm.sqrt();
+            let denom = q_len * s_norm.sqrt();
             if denom > 0.0 {
                 results.push((id, dot / denom));
             }
