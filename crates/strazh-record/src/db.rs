@@ -617,12 +617,24 @@ impl RecordDb {
     }
 
     /// Delete an event row; returns `true` when it existed.
-    pub fn delete_event(&self, id: &str) -> Result<bool, DbError> {
-        let rows = self
-            .conn
-            .execute("DELETE FROM events WHERE id = ?1", params![id])?;
-
+    /// P0.6: delete an event and all dependent rows in one transaction.
+    fn delete_event_cascade(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<bool, DbError> {
+        let rows = tx.execute("DELETE FROM events WHERE id = ?1", params![id])?;
+        if rows > 0 {
+            tx.execute("DELETE FROM review WHERE event_id = ?1", params![id])?;
+            tx.execute(
+                "DELETE FROM event_embeddings WHERE event_id = ?1",
+                params![id],
+            )?;
+        }
         Ok(rows > 0)
+    }
+
+    pub fn delete_event(&self, id: &str) -> Result<bool, DbError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let deleted = Self::delete_event_cascade(&tx, id)?;
+        tx.commit()?;
+        Ok(deleted)
     }
 
     /// Apply false-positive flag to many ids in one transaction.
@@ -647,7 +659,9 @@ impl RecordDb {
         let transaction = self.conn.unchecked_transaction()?;
 
         for id in ids {
-            deleted += transaction.execute("DELETE FROM events WHERE id = ?1", params![id])?;
+            if Self::delete_event_cascade(&transaction, id)? {
+                deleted += 1;
+            }
         }
 
         transaction.commit()?;
@@ -1130,8 +1144,17 @@ mod tests {
         db.set_event_false_positive("a", true).unwrap();
         assert_eq!(db.event("a").unwrap().unwrap().false_positive, Some(true));
 
+        // P0.6: dependent rows must be removed together with the event.
+        db.set_review("c", "alert", None).unwrap();
+        db.set_embedding("c", &[0.1, 0.2], "semantic").unwrap();
         assert!(db.delete_event("c").unwrap());
         assert!(db.event("c").unwrap().is_none());
+        assert_eq!(db.review_status("c").unwrap(), None);
+        assert!(db
+            .search_similar(&[0.1, 0.2], "semantic", 10)
+            .unwrap()
+            .into_iter()
+            .all(|(id, _)| id != "c"));
         assert!(!db.delete_event("missing").unwrap());
 
         db.set_event_snapshot("b", "/snap/b.jpg").unwrap();
