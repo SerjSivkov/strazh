@@ -2679,7 +2679,7 @@ fn run_camera_once(
                                     &change.event,
                                     &mut event_manager,
                                     &event_db,
-                                    mqtt.as_deref(),
+                                    mqtt,
                                     &options.events,
                                     &camera.name,
                                 );
@@ -2709,7 +2709,7 @@ fn run_camera_once(
                                     &change.event,
                                     &mut event_manager,
                                     &event_db,
-                                    mqtt.as_deref(),
+                                    mqtt,
                                     &options.events,
                                     &camera.name,
                                 );
