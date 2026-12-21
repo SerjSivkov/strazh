@@ -2979,4 +2979,10 @@ mod tests {
         assert!(record_camera_allowed(&allow, "cam3"));
         assert!(!record_camera_allowed(&allow, "cam2"));
     }
+
+    #[test]
+    fn proc_start_time_of_missing_process_is_none() {
+        // P0.4: an exited/recycled PID must not yield a stale start time.
+        assert!(super::proc_start_time(u32::MAX).is_none());
+    }
 }
