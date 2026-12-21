@@ -1954,12 +1954,13 @@ async fn events_search_handler(
     if query.is_empty() {
         return Ok(Json(Vec::new()));
     }
-    let embedding = strazh_events::embed_text(&config, &query)
-        .ok_or_else(|| ApiError::internal("failed to embed search query"))?;
     let limit = params.limit.unwrap_or(20).clamp(1, 100);
     let min_score = config.min_score;
 
     let hits = tokio::task::spawn_blocking(move || -> Result<Vec<SearchHit>, ApiError> {
+        // P1.3: sidecar HTTP call is blocking — keep it off the tokio worker.
+        let embedding = strazh_events::embed_text(&config, &query)
+            .ok_or_else(|| ApiError::internal("failed to embed search query"))?;
         let db = RecordDb::open(&db_path)?;
         let similar = db.search_similar(&embedding, "semantic", limit)?;
         let mut results = Vec::new();
