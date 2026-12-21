@@ -51,7 +51,7 @@ a:hover { text-decoration: underline; }
 .topbar nav a { color: var(--muted); }
 .topbar nav a.active { color: var(--text); }
 .pill {
-  margin-left: auto;
+  margin-left: .5rem;
   padding: .15rem .6rem;
   border-radius: 999px;
   background: var(--panel-2);
