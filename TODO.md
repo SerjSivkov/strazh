@@ -345,4 +345,26 @@ axum. Аналог Frigate UI: камеры, события, записи, си�
 - Замеры нагрузки — только на тестовом сервере с Frigate (`STRAZH_HOST`).
 - Не коммитить секреты (`.env`, MQTT-пароли).
 - Не менять продовый Frigate без явного решения; сначала параллельный
-  запуск.
+  запуск. Frigate остановлен через `docker compose -p nvr stop frigate`
+  (`docker stop` insufficient — compose поднимает обратно).
+
+### Релиз и публикация (проверено на практике)
+
+- Версия в `Cargo.toml` обязательно равна тегу: перед `git tag vX.Y.Z`
+  поднять workspace version и запушить Cargo.lock. `/api/version` берётся
+  из `CARGO_PKG_VERSION`.
+- GitHub Actions НЕ пересобирает образ при повторном push уже существующего
+  тега (force-push тега тоже не запускает workflow). Если нужно переопубликовать
+  — создавать новый тег (vX.Y.Z+1), не перезаписывать старый.
+- Перед коммитом проверять диск: `cargo build` создаёт ~8 ГБ в `target/`;
+  при ENOSPC удалять `target/` (не коммитится, `.gitignore`).
+- Продовый конфиг `/config/config.yml` смонтирован bind-монтом файла:
+  `rename()` поверх него даёт EBUSY. Конфиг-редактор пишет in-place с бэкапом.
+- Прод и стенд — один хост: прод = Docker-контейнер `strazh`, стенд =
+  `/opt/strazh-build` (синхронизируется rsync) + бинари в
+  `/tmp/strazh/target/release/` и `/tmp/strazh-bench`.
+- Перед релизом: `cargo fmt --check`, `cargo test --workspace`,
+  `cargo clippy --workspace --all-targets -- -D warnings` и отдельно
+  `cargo clippy -p strazh-cli --features ort-dynamic -- -D warnings`.
+- После деплоя проверять: `/api/version`, что секреты не отдаёт `/api/config`,
+  `PUT /api/config` (с бэкапом), 13 камер, Frigate остановлен, load average.

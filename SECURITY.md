@@ -28,7 +28,13 @@ reasonable time to fix the issue before disclosing it publicly.
   [docs/58-traefik.md](docs/58-traefik.md).
 - **Secrets** (MQTT password, Telegram token, API password) must be kept out of
   git: use an untracked `config.yml` or environment variables. Do not commit
-  them. The `!env` YAML tag is not supported.
+  them. The `!env` YAML tag is not supported. `GET /api/config` redacts
+  credential-like keys (`password`, `token`, `bot_token`, `secret`, `api_key`,
+  `webhook_url`) from the YAML it serves; the config editor reads the raw file,
+  so keep the editor behind auth/reverse proxy as well.
+- **Sidecars** (GenAI, semantic search, detector, transcription, classifiers)
+  are HTTP/Unix-socket integrations. Response sizes are capped (1 MiB) and
+  ffmpeg subprocesses have timeouts, but only configure sidecars you trust.
 - **Models** are downloaded from third-party sources by
   `scripts/download-models.sh`. Verify untrusted model files before running
   them in production; ONNX Runtime executes model graphs.

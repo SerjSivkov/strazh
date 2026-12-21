@@ -6,7 +6,9 @@
 
 ## [Unreleased]
 
-### Безопасность и исправления (аудит v0.4.5)
+## [0.4.7] — 2026-12-21
+
+### Безопасность и исправления (аудит, релиз 0.4.6–0.4.7)
 - `/api/config` теперь вырезает секреты (пароли/токены) из YAML.
 - Исправлен редактор конфига в UI: путь конфига передаётся в обычный runner.
 - HTTP Range `bytes=-n` теперь отдаёт последние n байт (RFC 7233).
@@ -185,7 +187,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.7
 [0.2.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.2.1
 [0.2.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.2.0
 [0.1.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.1.0

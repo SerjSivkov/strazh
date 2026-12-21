@@ -1,6 +1,6 @@
 // Strazh service worker (M14.3).
 // Cache-only for the UI shell; API requests are always live (network only).
-const CACHE = 'strazh-shell-v1';
+const CACHE = 'strazh-shell-v2';
 const SHELL = [
   '/',
   '/assets/app.js',
