@@ -241,8 +241,16 @@ fn pack_tensor(rgb: &[u8], spec: &InputSpec) -> Tensor {
         Layout::Nchw => [1, 3, height, width],
     };
 
-    let mut data_u8 = vec![0u8; pixels * 3];
-    let mut data_f32 = vec![0.0f32; pixels * 3];
+    // P1.6: allocate only the requested dtype. Previously both a u8 and an
+    // f32 buffer were allocated for every region/frame and one was discarded.
+    enum Packed {
+        U8(Vec<u8>),
+        F32(Vec<f32>),
+    }
+    let mut packed = match spec.dtype {
+        DType::U8 => Packed::U8(vec![0u8; pixels * 3]),
+        DType::F32Normalized | DType::F32 => Packed::F32(vec![0.0f32; pixels * 3]),
+    };
 
     for y in 0..height {
         for x in 0..width {
@@ -260,18 +268,21 @@ fn pack_tensor(rgb: &[u8], spec: &InputSpec) -> Tensor {
                     Layout::Nchw => channel * pixels + y * width + x,
                 };
 
-                match spec.dtype {
-                    DType::U8 => data_u8[index] = *value,
-                    DType::F32Normalized => data_f32[index] = *value as f32 / 255.0,
-                    DType::F32 => data_f32[index] = *value as f32,
+                match &mut packed {
+                    Packed::U8(data) => data[index] = *value,
+                    Packed::F32(data) => match spec.dtype {
+                        DType::F32Normalized => data[index] = *value as f32 / 255.0,
+                        DType::F32 => data[index] = *value as f32,
+                        DType::U8 => unreachable!(),
+                    },
                 }
             }
         }
     }
 
-    let data = match spec.dtype {
-        DType::U8 => TensorData::U8(data_u8),
-        DType::F32Normalized | DType::F32 => TensorData::F32(data_f32),
+    let data = match packed {
+        Packed::U8(data) => TensorData::U8(data),
+        Packed::F32(data) => TensorData::F32(data),
     };
 
     Tensor {
