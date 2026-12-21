@@ -348,6 +348,15 @@ impl PersonStore {
         Ok(changed > 0)
     }
 
+    /// P1.4: remove all person links for a deleted event.
+    pub fn remove_event_links(&self, event_id: &str) -> Result<usize, PersonError> {
+        let changed = self.conn.execute(
+            "DELETE FROM event_persons WHERE event_id = ?1",
+            params![event_id],
+        )?;
+        Ok(changed)
+    }
+
     pub fn delete(&self, person_id: &str) -> Result<bool, PersonError> {
         let transaction = self.conn.unchecked_transaction()?;
         transaction.execute(

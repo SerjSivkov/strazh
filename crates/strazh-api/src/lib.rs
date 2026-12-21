@@ -1767,9 +1767,27 @@ async fn bulk_delete_handler(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let db_path = events_db(&state)?;
 
+    let persons_path = persons_db(&state)?;
     let deleted = tokio::task::spawn_blocking(move || -> Result<usize, ApiError> {
         let db = RecordDb::open(&db_path)?;
-        Ok(db.delete_events(&body.ids)?)
+        // P1.4: collect snapshot paths before deleting rows, like single delete.
+        let snapshots: Vec<String> = body
+            .ids
+            .iter()
+            .filter_map(|id| db.event(id).ok().flatten())
+            .filter_map(|row| row.snapshot_path)
+            .collect();
+        let deleted = db.delete_events(&body.ids)?;
+        for path in snapshots {
+            let _ = std::fs::remove_file(path);
+        }
+        // P1.4: remove person→event links too (separate persons DB).
+        if let Ok(store) = strazh_record::PersonStore::open(&persons_path) {
+            for id in &body.ids {
+                let _ = store.remove_event_links(id);
+            }
+        }
+        Ok(deleted)
     })
     .await
     .map_err(|error| ApiError::internal(error.to_string()))??;
@@ -2199,6 +2217,7 @@ async fn event_delete_handler(
     AxumPath(event_id): AxumPath<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let db_path = events_db(&state)?;
+    let persons_path = persons_db(&state)?;
     let id_for_task = event_id.clone();
 
     let deleted = tokio::task::spawn_blocking(move || -> Result<bool, ApiError> {
@@ -2209,6 +2228,10 @@ async fn event_delete_handler(
         if deleted {
             if let Some(path) = event.and_then(|row| row.snapshot_path) {
                 let _ = std::fs::remove_file(path);
+            }
+            // P1.4: remove person links for the deleted event.
+            if let Ok(store) = strazh_record::PersonStore::open(&persons_path) {
+                let _ = store.remove_event_links(&id_for_task);
             }
         }
 
