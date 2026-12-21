@@ -1286,11 +1286,13 @@ async fn recording_snapshot_handler(
         })?;
 
         let offset = (frame_time - recording.start_time).max(0.0);
+        // P1.5: clamp untrusted height before it reaches ffmpeg's scale filter.
+        let height = params.height.map(|value| value.clamp(1, 4096));
         snapshot_from_recording(
             &ffmpeg,
             std::path::Path::new(&recording.path),
             offset,
-            params.height,
+            height,
         )
         .map_err(|error| ApiError::internal(format!("frame extraction failed: {error}")))
     })
