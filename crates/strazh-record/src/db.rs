@@ -318,8 +318,9 @@ impl RecordDb {
         self.conn.execute(
             "INSERT INTO events
                 (id, camera, label, sub_label, start_time, end_time, false_positive,
-                 zones, entered_zones, has_clip, has_snapshot, snapshot_path, data)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                 zones, entered_zones, has_clip, has_snapshot, snapshot_path,
+                 recognized_license_plate, data)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(id) DO UPDATE SET
                 camera = excluded.camera,
                 label = excluded.label,
@@ -332,6 +333,7 @@ impl RecordDb {
                 has_clip = excluded.has_clip,
                 has_snapshot = excluded.has_snapshot,
                 snapshot_path = excluded.snapshot_path,
+                recognized_license_plate = excluded.recognized_license_plate,
                 data = excluded.data",
             params![
                 event.id,
@@ -346,6 +348,7 @@ impl RecordDb {
                 i64::from(event.has_clip),
                 i64::from(event.has_snapshot),
                 event.snapshot_path,
+                event.recognized_license_plate,
                 event.data.to_string(),
             ],
         )?;
@@ -1042,11 +1045,21 @@ mod tests {
         db.upsert_event(&event("b", "cam", "car", 200.0)).unwrap();
         db.upsert_event(&event("c", "other", "person", 300.0))
             .unwrap();
+        // P0.1: recognized plate must survive upsert (including ON CONFLICT).
+        let mut plated = event("d", "cam", "car", 120.0);
+        plated.recognized_license_plate = Some("A123BC77".into());
+        db.upsert_event(&plated).unwrap();
+        plated.recognized_license_plate = Some("A999BC77".into());
+        db.upsert_event(&plated).unwrap();
 
         let stored = db.event("a").unwrap().unwrap();
         assert_eq!(stored.end_time, Some(110.0));
         assert!(stored.has_clip);
         assert_eq!(stored.zones, vec!["yard".to_string()]);
+        assert_eq!(
+            db.event("d").unwrap().unwrap().recognized_license_plate,
+            Some("A999BC77".into())
+        );
 
         let people = db
             .events(&EventsQuery {
