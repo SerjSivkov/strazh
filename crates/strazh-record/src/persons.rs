@@ -166,6 +166,29 @@ impl PersonStore {
         }
     }
 
+    /// P1.1: one query mapping every event to its person name, instead of
+    /// N×M queries in the log handler.
+    pub fn event_person_names(
+        &self,
+    ) -> Result<std::collections::HashMap<String, (String, String)>, PersonError> {
+        let mut statement = self.conn.prepare(
+            "SELECT ep.event_id, p.name, p.id FROM event_persons ep
+             JOIN persons p ON p.id = ep.person_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                (row.get::<_, String>(1)?, row.get::<_, String>(2)?),
+            ))
+        })?;
+        let mut map = std::collections::HashMap::new();
+        for row in rows {
+            let (event_id, person) = row?;
+            map.insert(event_id, person);
+        }
+        Ok(map)
+    }
+
     pub fn event_ids(&self, person_id: &str) -> Result<Vec<String>, PersonError> {
         let mut statement = self
             .conn

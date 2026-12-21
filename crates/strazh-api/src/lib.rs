@@ -1508,24 +1508,23 @@ async fn log_handler(
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
 
+        // P1.1: build one event→person map before the loop instead of running
+        // two SQLite queries per event × per person.
+        let person_by_event = persons
+            .event_person_names()
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+
         Ok(events
             .into_iter()
             .map(|event| {
-                let matched = persons.persons().ok().and_then(|all| {
-                    all.into_iter().find(|person| {
-                        persons
-                            .event_ids(&person.id)
-                            .map(|ids| ids.contains(&event.id))
-                            .unwrap_or(false)
-                    })
-                });
+                let matched = person_by_event.get(&event.id).cloned();
 
                 LogEntry {
                     time: event.start_time,
                     camera: event.camera,
                     label: event.label,
-                    person: matched.as_ref().map(|person| person.name.clone()),
-                    person_id: matched.as_ref().map(|person| person.id.clone()),
+                    person: matched.as_ref().map(|(name, _)| name.clone()),
+                    person_id: matched.map(|(_, id)| id),
                     event_id: event.id.clone(),
                     snapshot: if event.has_snapshot {
                         Some(format!("/api/events/{}/snapshot.jpg", event.id))
