@@ -16,6 +16,8 @@ pub enum DbError {
     Sqlite(#[from] rusqlite::Error),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Other(String),
 }
 
 #[derive(Debug, Clone)]
@@ -132,10 +134,12 @@ impl RecordDb {
         let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let set =
             INITIALIZED.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
-        let already = set
+        // P1.7: hold the guard across check + init so two concurrent first
+        // opens cannot both run ALTER TABLE / PRAGMA journal_mode.
+        let mut guard = set
             .lock()
-            .map(|guard| guard.contains(&key))
-            .unwrap_or(false);
+            .map_err(|error| DbError::Other(format!("schema init lock poisoned: {error}")))?;
+        let already = guard.contains(&key);
         let schema_ok = if already {
             db.conn
                 .query_row(
@@ -149,10 +153,9 @@ impl RecordDb {
         };
         if !schema_ok {
             db.init()?;
-            if let Ok(mut guard) = set.lock() {
-                guard.insert(key);
-            }
+            guard.insert(key);
         }
+        drop(guard);
         Ok(db)
     }
 
