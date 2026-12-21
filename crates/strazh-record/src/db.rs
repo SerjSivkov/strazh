@@ -333,11 +333,18 @@ impl RecordDb {
     }
 
     pub fn delete_recordings(&self, ids: &[i64]) -> Result<(), DbError> {
-        for id in ids {
-            self.conn
-                .execute("DELETE FROM recordings WHERE id = ?1", params![id])?;
+        if ids.is_empty() {
+            return Ok(());
         }
-
+        // P1.10: one transaction instead of one implicit transaction per row.
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut statement = tx.prepare("DELETE FROM recordings WHERE id = ?1")?;
+            for id in ids {
+                statement.execute(params![id])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 

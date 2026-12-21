@@ -51,22 +51,26 @@ pub fn cleanup_at(
 
     if let Some(max_bytes) = config.max_bytes {
         let rows = db.all_recordings()?;
-        let mut total: u64 = rows
-            .iter()
-            .filter_map(|row| std::fs::metadata(&row.path).ok().map(|meta| meta.len()))
-            .sum();
+        // P1.10: read each file size once and reuse it in the eviction pass.
+        let sizes: Vec<(RecordingRow, u64)> = rows
+            .into_iter()
+            .map(|row| {
+                let size = std::fs::metadata(&row.path)
+                    .map(|meta| meta.len())
+                    .unwrap_or(0);
+                (row, size)
+            })
+            .collect();
+        let mut total: u64 = sizes.iter().map(|(_, size)| *size).sum();
 
         let mut to_delete = Vec::new();
 
-        for row in &rows {
+        for (row, size) in &sizes {
             if total <= max_bytes {
                 break;
             }
 
-            let size = std::fs::metadata(&row.path)
-                .map(|meta| meta.len())
-                .unwrap_or(0);
-            total = total.saturating_sub(size);
+            total = total.saturating_sub(*size);
             to_delete.push(row.clone());
         }
 
