@@ -1558,7 +1558,8 @@ async fn log_handler(
         let persons = PersonStore::open(&persons_path)
             .map_err(|error| ApiError::internal(error.to_string()))?;
 
-        let mut ids: Option<std::collections::HashSet<String>> = None;
+        // P1.5: still validate that the person exists, but pass the filter to
+        // SQL so LIMIT applies AFTER filtering (not before).
         if let Some(id) = &person_id {
             if persons
                 .person(id)
@@ -1567,24 +1568,13 @@ async fn log_handler(
             {
                 return Err(ApiError::not_found("person not found"));
             }
-            ids = Some(
-                persons
-                    .event_ids(id)
-                    .map_err(|error| ApiError::internal(error.to_string()))?
-                    .into_iter()
-                    .collect(),
-            );
         }
 
         let mut events = db
-            .timeline(camera.as_deref(), None, after, limit)?
+            .timeline(camera.as_deref(), None, after, limit, person_id.as_deref())?
             .into_iter()
             .map(|(event, _)| event)
             .collect::<Vec<_>>();
-
-        if let Some(ids) = ids {
-            events.retain(|event| ids.contains(&event.id));
-        }
 
         events.sort_by(|left, right| {
             left.start_time
@@ -1649,7 +1639,7 @@ async fn timeline_handler(
     let entries = tokio::task::spawn_blocking(move || -> Result<Vec<TimelineEntry>, ApiError> {
         let db = RecordDb::open(&db_path)?;
         Ok(db
-            .timeline(camera.as_deref(), status.as_deref(), after, limit)?
+            .timeline(camera.as_deref(), status.as_deref(), after, limit, None)?
             .into_iter()
             .map(|(event, review_status)| TimelineEntry {
                 event,

@@ -497,7 +497,10 @@ impl RecordDb {
         status: Option<&str>,
         after: Option<f64>,
         limit: usize,
+        person_id: Option<&str>,
     ) -> Result<Vec<(EventRow, Option<String>)>, DbError> {
+        // P1.5: person filter lives in SQL (before LIMIT) so pagination is
+        // correct even when the person's events are older than the newest N.
         let mut statement = self.conn.prepare(
             "SELECT e.id, e.camera, e.label, e.sub_label, e.start_time, e.end_time,
                     e.false_positive, e.zones, e.entered_zones, e.has_clip,
@@ -507,30 +510,37 @@ impl RecordDb {
              WHERE (?1 IS NULL OR e.camera = ?1)
                AND (?2 IS NULL OR r.status = ?2)
                AND (?3 IS NULL OR e.start_time >= ?3)
+               AND (?5 IS NULL OR EXISTS (
+                    SELECT 1 FROM event_persons ep WHERE ep.event_id = e.id AND ep.person_id = ?5
+               ))
              ORDER BY e.start_time DESC
              LIMIT ?4",
         )?;
 
-        let rows = statement.query_map(params![camera, status, after, limit as i64], |row| {
-            let event = EventRow {
-                id: row.get(0)?,
-                camera: row.get(1)?,
-                label: row.get(2)?,
-                sub_label: row.get(3)?,
-                start_time: row.get(4)?,
-                end_time: row.get(5)?,
-                false_positive: row.get::<_, Option<i64>>(6)?.map(|value| value != 0),
-                zones: serde_json::from_str(&row.get::<_, String>(7)?).unwrap_or_default(),
-                entered_zones: serde_json::from_str(&row.get::<_, String>(8)?).unwrap_or_default(),
-                has_clip: row.get::<_, i64>(9)? != 0,
-                has_snapshot: row.get::<_, i64>(10)? != 0,
-                snapshot_path: row.get(11)?,
-                recognized_license_plate: row.get(12)?,
-                data: serde_json::from_str(&row.get::<_, String>(13)?).unwrap_or_default(),
-            };
-            let status: Option<String> = row.get(14)?;
-            Ok((event, status))
-        })?;
+        let rows = statement.query_map(
+            params![camera, status, after, limit as i64, person_id],
+            |row| {
+                let event = EventRow {
+                    id: row.get(0)?,
+                    camera: row.get(1)?,
+                    label: row.get(2)?,
+                    sub_label: row.get(3)?,
+                    start_time: row.get(4)?,
+                    end_time: row.get(5)?,
+                    false_positive: row.get::<_, Option<i64>>(6)?.map(|value| value != 0),
+                    zones: serde_json::from_str(&row.get::<_, String>(7)?).unwrap_or_default(),
+                    entered_zones: serde_json::from_str(&row.get::<_, String>(8)?)
+                        .unwrap_or_default(),
+                    has_clip: row.get::<_, i64>(9)? != 0,
+                    has_snapshot: row.get::<_, i64>(10)? != 0,
+                    snapshot_path: row.get(11)?,
+                    recognized_license_plate: row.get(12)?,
+                    data: serde_json::from_str(&row.get::<_, String>(13)?).unwrap_or_default(),
+                };
+                let status: Option<String> = row.get(14)?;
+                Ok((event, status))
+            },
+        )?;
 
         let mut result = Vec::new();
         for row in rows {
