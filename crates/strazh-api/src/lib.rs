@@ -2803,7 +2803,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[tokio::test]
     async fn healthcheck_endpoints_are_public_with_auth_enabled() {
         // P0.2: Docker HEALTHCHECK hits /api/version without credentials.
         for path in ["/api/version", "/status"] {
@@ -2815,6 +2814,7 @@ mod tests {
         }
     }
 
+    #[tokio::test]
     async fn auth_disabled_by_default() {
         let response = router(test_state())
             .oneshot(
