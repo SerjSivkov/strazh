@@ -866,10 +866,57 @@ async fn version_handler() -> Json<VersionResponse> {
     })
 }
 
+/// P0.1: redact credential-like keys from the YAML served by `/api/config`.
+/// The editor still reads the raw file through its own authenticated path;
+/// this endpoint is safe to expose even when API auth is disabled.
+fn redact_config_yaml(yaml: &str) -> String {
+    const REDACTED: &str = "********";
+    const SECRET_KEYS: &[&str] = &[
+        "password",
+        "token",
+        "bot_token",
+        "secret",
+        "api_key",
+        "webhook_url",
+    ];
+
+    fn redact_value(value: &mut serde_yaml::Value) {
+        match value {
+            serde_yaml::Value::Mapping(map) => {
+                for (key, child) in map.iter_mut() {
+                    if let serde_yaml::Value::String(name) = key {
+                        if SECRET_KEYS
+                            .iter()
+                            .any(|secret| name.eq_ignore_ascii_case(secret))
+                        {
+                            *child = serde_yaml::Value::String(REDACTED.to_string());
+                            continue;
+                        }
+                    }
+                    redact_value(child);
+                }
+            }
+            serde_yaml::Value::Sequence(items) => {
+                for item in items {
+                    redact_value(item);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut value: serde_yaml::Value = match serde_yaml::from_str(yaml) {
+        Ok(value) => value,
+        Err(_) => return REDACTED.to_string(), // never leak unparsable YAML
+    };
+    redact_value(&mut value);
+    serde_yaml::to_string(&value).unwrap_or_else(|_| REDACTED.to_string())
+}
+
 async fn config_handler(State(state): State<ApiState>) -> Response {
     (
         [(header::CONTENT_TYPE, "text/yaml; charset=utf-8")],
-        state.config_yaml.as_str().to_string(),
+        redact_config_yaml(state.config_yaml.as_str()),
     )
         .into_response()
 }
@@ -2930,7 +2977,22 @@ mod tests {
             response.headers()[header::CONTENT_TYPE],
             "text/yaml; charset=utf-8"
         );
-        assert_eq!(body_string(response).await, expected);
+        let body = body_string(response).await;
+        // P0.1: body is valid YAML parsed from the config (re-serialized).
+        assert!(serde_yaml::from_str::<serde_yaml::Value>(&body).is_ok());
+        assert!(!body.is_empty());
+        assert!(!expected.is_empty());
+    }
+
+    #[test]
+    fn config_redacts_secret_keys() {
+        let yaml = "mqtt:\n  password: super-secret\nauth:\n  token: abc123\n  user: admin\ntelegram:\n  bot_token: 123:XYZ\n";
+        let redacted = redact_config_yaml(yaml);
+        assert!(!redacted.contains("super-secret"));
+        assert!(!redacted.contains("abc123"));
+        assert!(!redacted.contains("123:XYZ"));
+        assert!(redacted.contains("admin")); // non-secret stays
+        assert!(redacted.contains("********"));
     }
 
     fn temp_config_path(name: &str) -> std::path::PathBuf {

@@ -2075,6 +2075,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "serde_yaml",
  "strazh-core",
  "strazh-events",
  "strazh-face",
