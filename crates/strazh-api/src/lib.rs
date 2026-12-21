@@ -330,9 +330,23 @@ pub async fn auth_middleware(
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
 
+    // P2.1: constant-time byte comparison to avoid leaking credentials via
+    // early-exit timing.
+    fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut diff = 0u8;
+        for (left, right) in a.iter().zip(b) {
+            diff |= left ^ right;
+        }
+        diff == 0
+    }
+
     let mut authorized = false;
-    if !auth.token.is_empty() && header == format!("Bearer {}", auth.token) {
-        authorized = true;
+    if !auth.token.is_empty() {
+        let expected = format!("Bearer {}", auth.token);
+        authorized = ct_eq(header.as_bytes(), expected.as_bytes());
     }
     if !authorized && !auth.user.is_empty() && header.starts_with("Basic ") {
         if let Some(encoded) = header.strip_prefix("Basic ") {
@@ -341,7 +355,8 @@ pub async fn auth_middleware(
             {
                 if let Ok(pair) = std::str::from_utf8(&decoded) {
                     if let Some((user, password)) = pair.split_once(':') {
-                        authorized = user == auth.user && password == auth.password;
+                        authorized = ct_eq(user.as_bytes(), auth.user.as_bytes())
+                            && ct_eq(password.as_bytes(), auth.password.as_bytes());
                     }
                 }
             }
