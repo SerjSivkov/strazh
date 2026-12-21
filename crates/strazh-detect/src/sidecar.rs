@@ -45,6 +45,8 @@ pub struct SidecarDetector {
     spec: InputSpec,
     confidence: f32,
     timeout: Duration,
+    /// P1.7: keep one connection across requests; reconnect on any I/O error.
+    stream: Option<UnixStream>,
 }
 
 #[derive(Debug, Serialize)]
@@ -83,12 +85,35 @@ impl SidecarDetector {
             spec,
             confidence,
             timeout: DEFAULT_TIMEOUT,
+            stream: None,
         }
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    /// P1.7: reuse the open connection, reconnecting when needed.
+    fn ensure_stream(&mut self) -> Result<&mut UnixStream, DetectorError> {
+        if self.stream.is_none() {
+            let stream = UnixStream::connect(Path::new(&self.socket)).map_err(|error| {
+                DetectorError::Inference(format!(
+                    "sidecar connect {}: {error}",
+                    self.socket.display()
+                ))
+            })?;
+            stream
+                .set_read_timeout(Some(self.timeout))
+                .and_then(|()| stream.set_write_timeout(Some(self.timeout)))
+                .map_err(|error| DetectorError::Inference(error.to_string()))?;
+            self.stream = Some(stream);
+        }
+        Ok(self.stream.as_mut().expect("stream just ensured"))
+    }
+
+    fn drop_stream(&mut self) {
+        self.stream.take();
     }
 
     fn request(&self, tensor: &Tensor) -> Result<(RequestHeader<'static>, Vec<u8>), DetectorError> {
@@ -151,39 +176,40 @@ impl Detector for SidecarDetector {
         let header_bytes = serde_json::to_vec(&header)
             .map_err(|error| DetectorError::Inference(error.to_string()))?;
 
-        let mut stream = UnixStream::connect(Path::new(&self.socket)).map_err(|error| {
-            DetectorError::Inference(format!(
-                "sidecar connect {}: {error}",
-                self.socket.display()
-            ))
-        })?;
+        // P1.7: reuse the connection; drop it on any I/O error so the next
+        // request reconnects. A short-lived sidecar closing the socket is
+        // handled transparently.
+        let roundtrip = |stream: &mut UnixStream| -> Result<(u8, Vec<u8>), DetectorError> {
+            stream
+                .write_all(MAGIC)
+                .and_then(|()| stream.write_all(&[VERSION]))
+                .and_then(|()| stream.write_all(&(header_bytes.len() as u32).to_le_bytes()))
+                .and_then(|()| stream.write_all(&header_bytes))
+                .and_then(|()| stream.write_all(&payload))
+                .map_err(|error| DetectorError::Inference(format!("sidecar write: {error}")))?;
+            let status = read_array::<1>(stream)
+                .map_err(|error| DetectorError::Inference(format!("sidecar read: {error}")))?[0];
+            let length = checked_len(u32::from_le_bytes(
+                read_array::<4>(stream)
+                    .map_err(|error| DetectorError::Inference(format!("sidecar read: {error}")))?,
+            ))?;
+            let mut body = vec![0u8; length];
+            stream
+                .read_exact(&mut body)
+                .map_err(|error| DetectorError::Inference(format!("sidecar read: {error}")))?;
+            Ok((status, body))
+        };
 
-        stream
-            .set_read_timeout(Some(self.timeout))
-            .map_err(|error| DetectorError::Inference(error.to_string()))?;
-        stream
-            .set_write_timeout(Some(self.timeout))
-            .map_err(|error| DetectorError::Inference(error.to_string()))?;
-
-        stream
-            .write_all(MAGIC)
-            .and_then(|()| stream.write_all(&[VERSION]))
-            .and_then(|()| stream.write_all(&(header_bytes.len() as u32).to_le_bytes()))
-            .and_then(|()| stream.write_all(&header_bytes))
-            .and_then(|()| stream.write_all(&payload))
-            .map_err(|error| DetectorError::Inference(format!("sidecar write: {error}")))?;
-
-        let status = read_array::<1>(&mut stream)
-            .map_err(|error| DetectorError::Inference(format!("sidecar read: {error}")))?[0];
-        let length = checked_len(u32::from_le_bytes(
-            read_array::<4>(&mut stream)
-                .map_err(|error| DetectorError::Inference(format!("sidecar read: {error}")))?,
-        ))?;
-
-        let mut body = vec![0u8; length];
-        stream
-            .read_exact(&mut body)
-            .map_err(|error| DetectorError::Inference(format!("sidecar read: {error}")))?;
+        // Try once on the existing connection; on any failure reconnect and
+        // retry once. This keeps a persistent stream in the common case while
+        // tolerating a sidecar that closes the socket after each response.
+        let (status, body) = match roundtrip(self.ensure_stream()?) {
+            Ok(result) => result,
+            Err(_) => {
+                self.drop_stream();
+                roundtrip(self.ensure_stream()?)?
+            }
+        };
 
         let response: ResponseBody = serde_json::from_slice(&body)
             .map_err(|error| DetectorError::Inference(format!("sidecar json: {error}")))?;
@@ -323,6 +349,27 @@ mod tests {
         assert_eq!(detections[0].class_id, 0);
         assert!((detections[0].score - 0.9).abs() < 1e-6);
         assert!((detections[0].ymin - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn reuses_connection_for_multiple_requests() {
+        let socket = temp_socket();
+        let listener = UnixListener::bind(&socket).unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            // Serve two requests on the SAME connection (keep-alive).
+            for _ in 0..2 {
+                let _ = read_request(&mut stream);
+                respond(&mut stream, 0, r#"{"detections":[]}"#);
+            }
+        });
+
+        let mut detector = SidecarDetector::new(&socket, spec(), 0.25);
+        assert!(detector.detect(&tensor()).unwrap().is_empty());
+        assert!(detector.detect(&tensor()).unwrap().is_empty());
+        server.join().unwrap();
+        let _ = std::fs::remove_file(&socket);
     }
 
     #[test]
