@@ -193,9 +193,13 @@ pub fn remux_clip(
     let list_path = work_dir.join(format!("clip-{}.txt", unique_suffix()));
     std::fs::write(&list_path, build_concat_list(segments, start, end))?;
 
-    let output = Command::new(ffmpeg)
-        .args(clip_args(&list_path, None))
-        .output();
+    // P1.6: bound the remux so a stuck ffmpeg cannot hang the request.
+    let mut command = Command::new(ffmpeg);
+    command.args(clip_args(&list_path, None));
+    let output = crate::ffmpeg_timeout::output_with_timeout(
+        &mut command,
+        crate::ffmpeg_timeout::FFMPEG_TIMEOUT,
+    );
 
     let _ = std::fs::remove_file(&list_path);
 
@@ -281,15 +285,19 @@ pub fn export_hls(
         .collect::<String>();
     std::fs::write(&list_path, list)?;
 
-    let status = Command::new(ffmpeg)
-        .args(hls_args(&list_path, out_dir, segment_time))
-        .status();
+    // P1.6: bound the HLS export as well.
+    let mut command = Command::new(ffmpeg);
+    command.args(hls_args(&list_path, out_dir, segment_time));
+    let output = crate::ffmpeg_timeout::output_with_timeout(
+        &mut command,
+        crate::ffmpeg_timeout::FFMPEG_TIMEOUT,
+    );
 
     let _ = std::fs::remove_file(&list_path);
 
-    match status {
-        Ok(status) if status.success() => Ok(out_dir.join("index.m3u8")),
-        Ok(status) => Err(VodError::Ffmpeg(format!("exit status {status}"))),
+    match output {
+        Ok(output) if output.status.success() => Ok(out_dir.join("index.m3u8")),
+        Ok(output) => Err(VodError::Ffmpeg(format!("exit status {}", output.status))),
         Err(error) => Err(VodError::Io(error)),
     }
 }

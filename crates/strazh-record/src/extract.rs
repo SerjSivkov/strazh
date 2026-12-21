@@ -49,9 +49,13 @@ pub fn snapshot_from_recording(
     offset: f64,
     height: Option<u32>,
 ) -> Result<Vec<u8>, ExtractError> {
-    let output = Command::new(ffmpeg)
-        .args(snapshot_args(path, offset, height))
-        .output()?;
+    // P1.6: never let a stuck ffmpeg pin the caller forever.
+    let mut command = Command::new(ffmpeg);
+    command.args(snapshot_args(path, offset, height));
+    let output = crate::ffmpeg_timeout::output_with_timeout(
+        &mut command,
+        crate::ffmpeg_timeout::FFMPEG_TIMEOUT,
+    )?;
 
     if !output.status.success() {
         return Err(ExtractError::Ffmpeg(

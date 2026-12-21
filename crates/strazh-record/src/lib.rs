@@ -4,6 +4,7 @@
 pub mod birdseye;
 pub mod db;
 pub mod extract;
+pub mod ffmpeg_timeout;
 pub mod manager;
 pub mod persons;
 pub mod preview;
