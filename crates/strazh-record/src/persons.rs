@@ -166,6 +166,25 @@ impl PersonStore {
         }
     }
 
+    /// P1.2: one query returning all person→event links, grouped by person.
+    pub fn events_by_person(
+        &self,
+    ) -> Result<std::collections::HashMap<String, Vec<String>>, PersonError> {
+        let mut statement = self.conn.prepare(
+            "SELECT person_id, event_id FROM event_persons ORDER BY person_id, event_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut map: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for row in rows {
+            let (person_id, event_id) = row?;
+            map.entry(person_id).or_default().push(event_id);
+        }
+        Ok(map)
+    }
+
     /// P1.1: one query mapping every event to its person name, instead of
     /// N×M queries in the log handler.
     pub fn event_person_names(

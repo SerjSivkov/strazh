@@ -1729,12 +1729,16 @@ async fn persons_handler(
         let store =
             PersonStore::open(&path).map_err(|error| ApiError::internal(error.to_string()))?;
 
+        // P1.2: one query for all person→event links instead of one per person.
+        let by_person = store
+            .events_by_person()
+            .map_err(|error| ApiError::internal(error.to_string()))?;
         store
             .persons()
             .map_err(|error| ApiError::internal(error.to_string()))?
             .into_iter()
             .map(|person| {
-                let events = store.event_ids(&person.id).unwrap_or_default();
+                let events = by_person.get(&person.id).cloned().unwrap_or_default();
                 Ok(PersonResponse {
                     person,
                     snapshots: events
