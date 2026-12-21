@@ -1827,7 +1827,9 @@ fn run_lpr_on_event(
     clusters: &mut std::collections::HashMap<String, strazh_lpr::PlateCluster>,
     frame: &strazh_core::Frame,
     event: &strazh_events::Event,
+    event_manager: &mut strazh_events::EventManager,
     event_db: &Option<strazh_record::RecordDb>,
+    mqtt: Option<&MqttPublisher>,
     events: &EventBus,
     camera: &str,
 ) {
@@ -1879,16 +1881,29 @@ fn run_lpr_on_event(
         }
     }
     if let Some(label) = known_label {
-        let mut updated = event.clone();
-        updated.sub_label = Some(label);
-        events.publish(
-            serde_json::json!({
-                "type": "event",
-                "kind": "update",
-                "event": event_json(&updated),
-            })
-            .to_string(),
-        );
+        // P0.2: persist the recognized owner to the event manager, SQLite and
+        // MQTT — not only to a WS clone that later gets overwritten.
+        if event_manager.set_sub_label(&event.id, Some(label.clone())) {
+            tracing::info!(event_id = %event.id, sub_label = %label, "known plate owner recognized");
+            if let Some(event) = event_manager.event(&event.id).cloned() {
+                if let Some(db) = event_db {
+                    if let Err(error) = db.upsert_event(&event_row(&event)) {
+                        tracing::warn!(event_id = %event.id, error = %error, "failed to persist LPR sub-label");
+                    }
+                }
+                if let Some(mqtt) = mqtt {
+                    mqtt.publish_event(strazh_events::EventChangeKind::Updated, &event);
+                }
+                events.publish(
+                    serde_json::json!({
+                        "type": "event",
+                        "kind": "update",
+                        "event": event_json(&event),
+                    })
+                    .to_string(),
+                );
+            }
+        }
     }
 }
 
@@ -2662,7 +2677,9 @@ fn run_camera_once(
                                     &mut lpr_clusters,
                                     &frame,
                                     &change.event,
+                                    &mut event_manager,
                                     &event_db,
+                                    mqtt.as_deref(),
                                     &options.events,
                                     &camera.name,
                                 );
@@ -2690,7 +2707,9 @@ fn run_camera_once(
                                     &mut lpr_clusters,
                                     &frame,
                                     &change.event,
+                                    &mut event_manager,
                                     &event_db,
+                                    mqtt.as_deref(),
                                     &options.events,
                                     &camera.name,
                                 );
