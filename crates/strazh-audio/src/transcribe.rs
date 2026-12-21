@@ -5,11 +5,15 @@
 //! text. The CLI stores it in `events.data.transcript` and, when semantic
 //! search is enabled, embeds it so conversations can be found by text query.
 
+use std::io::Read;
 use std::time::Duration;
 
 use base64::Engine;
 use serde_json::{json, Value};
 use strazh_core::TranscriptionConfig;
+
+/// P1.6: cap transcription sidecar responses (same as GenAI/semantic, 1 MiB).
+const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 
 /// Accumulates s16 PCM samples for the lifetime of one audio event.
 #[derive(Debug, Default)]
@@ -69,19 +73,23 @@ impl TranscriptBuffer {
             .send_string(&body.to_string());
 
         let value: Value = match response {
-            Ok(response) => match response.into_string() {
-                Ok(text) => match serde_json::from_str(&text) {
+            Ok(response) => {
+                let mut bytes = Vec::new();
+                let mut reader = response.into_reader().take(MAX_RESPONSE_BYTES + 1);
+                if reader.read_to_end(&mut bytes).is_err()
+                    || bytes.len() as u64 > MAX_RESPONSE_BYTES
+                {
+                    tracing::warn!("transcription response too large or unreadable");
+                    return None;
+                }
+                match serde_json::from_slice(&bytes) {
                     Ok(value) => value,
                     Err(error) => {
                         tracing::warn!(error = %error, "transcription invalid JSON");
                         return None;
                     }
-                },
-                Err(error) => {
-                    tracing::warn!(error = %error, "transcription response error");
-                    return None;
                 }
-            },
+            }
             Err(error) => {
                 tracing::warn!(error = %error, "transcription request failed");
                 return None;
