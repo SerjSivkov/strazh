@@ -16,6 +16,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Check docs consistency
+        run: ./scripts/check-docs.sh
+
       - name: Format
         run: cargo fmt --all --check
 

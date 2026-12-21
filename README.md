@@ -217,7 +217,7 @@ reverse proxy с basic auth или firewall (пример: [docs/58-traefik.md](
 
 ## Документация
 
-- [docs/](docs/) — 73 документа: бенчмарки, API, конфиг, деплой, UI.
+- [docs/](docs/) — 74 документа: бенчмарки, API, конфиг, деплой, UI.
 - [docs/57-docker.md](docs/57-docker.md) — Docker.
 - [docs/58-traefik.md](docs/58-traefik.md) — HTTPS и basic auth.
 - [docs/60-frigate-parity.md](docs/60-frigate-parity.md) — что реализовано.
