@@ -2198,8 +2198,19 @@ fn build_clip(
 fn mp4_response_with_range(range: Option<&str>, bytes: Vec<u8>) -> Response {
     let total = bytes.len();
     let mut response = if let Some(range) = range.and_then(parse_byte_range) {
-        let (start, end) = range;
-        if start >= total || start > end {
+        let (raw_start, requested_end) = range;
+        // P0.3: suffix range uses usize::MAX as a sentinel for the last bytes.
+        let start = if raw_start == usize::MAX {
+            total.saturating_sub(requested_end)
+        } else {
+            raw_start
+        };
+        let end = if raw_start == usize::MAX {
+            total.saturating_sub(1)
+        } else {
+            requested_end
+        };
+        if total == 0 || start >= total || start > end {
             return (
                 StatusCode::RANGE_NOT_SATISFIABLE,
                 [(header::CONTENT_RANGE, format!("bytes */{total}"))],
@@ -2238,7 +2249,9 @@ fn parse_byte_range(value: &str) -> Option<(usize, usize)> {
         if suffix == 0 {
             return None;
         }
-        return Some((0, suffix - 1)); // caller clamps to actual size
+        // P0.3: `bytes=-n` means the LAST n bytes (RFC 7233). Use a sentinel
+        // start of usize::MAX so the caller can compute total - n.
+        return Some((usize::MAX, suffix));
     }
     let start = start.parse::<usize>().ok()?;
     let end = if end.is_empty() {
@@ -2776,7 +2789,7 @@ mod tests {
     fn parse_byte_range_cases() {
         assert_eq!(parse_byte_range("bytes=0-9"), Some((0, 9)));
         assert_eq!(parse_byte_range("bytes=10-"), Some((10, usize::MAX)));
-        assert_eq!(parse_byte_range("bytes=-5"), Some((0, 4)));
+        assert_eq!(parse_byte_range("bytes=-5"), Some((usize::MAX, 5)));
         assert_eq!(parse_byte_range("bytes=0-1,3-4"), None);
         assert_eq!(parse_byte_range("items=0-9"), None);
     }
@@ -2798,6 +2811,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&body[..], b"2345");
+    }
+
+    #[tokio::test]
+    async fn mp4_suffix_range_returns_last_bytes() {
+        let response = mp4_response_with_range(Some("bytes=-4"), b"0123456789".to_vec());
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            response.headers().get(header::CONTENT_RANGE).unwrap(),
+            "bytes 6-9/10"
+        );
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"6789");
+    }
+
+    #[tokio::test]
+    async fn mp4_suffix_larger_than_body_returns_all() {
+        let response = mp4_response_with_range(Some("bytes=-100"), b"abc".to_vec());
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"abc");
     }
 
     #[tokio::test]
