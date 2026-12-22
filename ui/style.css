@@ -542,3 +542,10 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   min-width: 0;
   width: 100%;
 }
+
+.camera-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}

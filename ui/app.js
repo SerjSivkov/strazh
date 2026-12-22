@@ -126,6 +126,22 @@ async function saveCameraState(state) {
   });
 }
 
+// Update one camera in the persisted state (used on the single-camera page).
+async function setCameraEnabled(cameraName, enabled) {
+  const state = await getCameraState();
+  if (enabled) state.disabled.delete(cameraName);
+  else state.disabled.add(cameraName);
+  state.deleted.delete(cameraName);
+  await saveCameraState(state);
+}
+
+async function deleteCamera(cameraName) {
+  const state = await getCameraState();
+  state.deleted.add(cameraName);
+  state.disabled.delete(cameraName);
+  await saveCameraState(state);
+}
+
 async function refreshStatus() {
   try {
     const version = await api('/api/version');
@@ -1274,8 +1290,13 @@ async function renderCamera(name) {
         <h2>${escapeHtml(camera.friendly_name || camera.name)}</h2>
         <div class="badges">${badges}</div>
       </div>
-      <a class="muted" href="#/">← все камеры</a>
+      <div class="camera-actions">
+        <button type="button" id="camera-power">${camera.enabled ? 'Выключить' : 'Включить'}</button>
+        <button type="button" id="camera-remove" class="danger">Удалить</button>
+        <a class="muted" href="#/">← все камеры</a>
+      </div>
     </section>
+    <div id="camera-action-status" class="muted small" style="margin-bottom:.8rem"></div>
     <section class="camera-layout">
       <div>
         <div class="live-tabs">
@@ -1344,6 +1365,33 @@ async function renderCamera(name) {
 
   app.querySelector('.camera-log')?.addEventListener('click', () => {
     renderLog(camera.name);
+  });
+
+  // Power / delete camera from its own page (M14.9).
+  const actionStatus = document.getElementById('camera-action-status');
+  document.getElementById('camera-power')?.addEventListener('click', async () => {
+    const nextEnabled = !camera.enabled;
+    if (!confirm(nextEnabled
+      ? `Включить камеру «${camera.friendly_name || camera.name}»?`
+      : `Выключить камеру «${camera.friendly_name || camera.name}»?`)) return;
+    try {
+      await setCameraEnabled(camera.name, nextEnabled);
+      actionStatus.textContent = nextEnabled
+        ? 'Камера включена. Перезапустите Strazh для начала захвата.'
+        : 'Камера выключена. Перезапустите Strazh для остановки захвата.';
+      renderCamera(name);
+    } catch (error) {
+      actionStatus.textContent = `Ошибка: ${error.message}`;
+    }
+  });
+  document.getElementById('camera-remove')?.addEventListener('click', async () => {
+    if (!confirm(`Удалить камеру «${camera.friendly_name || camera.name}» из системы?`)) return;
+    try {
+      await deleteCamera(camera.name);
+      location.hash = '#/';
+    } catch (error) {
+      actionStatus.textContent = `Ошибка: ${error.message}`;
+    }
   });
 
   for (const card of app.querySelectorAll('[data-event]')) {
