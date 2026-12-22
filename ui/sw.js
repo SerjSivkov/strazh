@@ -1,7 +1,7 @@
 // Strazh service worker (M14.3).
 // Network-first for the UI shell so upgrades are picked up immediately;
 // API and media requests are always live (never cached).
-const CACHE = 'strazh-shell-v3';
+const CACHE = 'strazh-shell-v4';
 const SHELL = [
   '/',
   '/assets/app.js',
@@ -30,15 +30,10 @@ self.addEventListener('fetch', (event) => {
   // Never cache API or media — they must reflect the live state.
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/live/')) return;
   if (event.request.method !== 'GET') return;
+  // Network only for shell/UI; never overwrite cached assets here so a
+  // stale SW cannot pin an old app.js after an upgrade. Offline fallback
+  // uses the versioned SHELL snapshot from install.
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok && url.origin === self.location.origin) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request)),
+    fetch(event.request).catch(() => caches.match(event.request)),
   );
 });
