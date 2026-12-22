@@ -682,6 +682,10 @@ pub struct CameraState {
     pub disabled: Vec<String>,
     #[serde(default)]
     pub deleted: Vec<String>,
+    /// Cameras explicitly excluded from recording (works even when the
+    /// record_cameras allow-list is empty, which means "all cameras").
+    #[serde(default)]
+    pub record_disabled: Vec<String>,
 }
 
 impl CameraState {
@@ -728,7 +732,8 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
             height: camera.detect.height,
             fps: camera.detect.fps,
             zones: camera.zones.keys().cloned().collect(),
-            record_enabled: camera.record_enabled(&state.config.record),
+            record_enabled: camera.record_enabled(&state.config.record)
+                && !cam_state.record_disabled.contains(&camera.name),
             motion_threshold: camera.motion.threshold,
             motion_frame_height: camera.motion.frame_height,
             motion_mask_count: camera.motion.mask.len(),

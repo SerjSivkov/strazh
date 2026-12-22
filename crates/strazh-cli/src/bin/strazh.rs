@@ -2323,7 +2323,9 @@ fn run_camera_once(
             }
         }
     }
-    let record_allowed = record_camera_allowed(&allowed, &camera.name);
+    let record_disabled = strazh_api::CameraState::load(options.db_path.as_deref()).record_disabled;
+    let record_allowed =
+        record_camera_allowed(&allowed, &camera.name) && !record_disabled.contains(&camera.name);
     let record = if record_allowed && camera.record_enabled(&config.record) {
         options.record_dir.as_ref().map(|directory| RecordOutput {
             directory: directory.clone(),

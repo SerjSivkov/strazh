@@ -142,6 +142,14 @@ async function deleteCamera(cameraName) {
   await saveCameraState(state);
 }
 
+async function setCameraRecording(cameraName, enabled) {
+  const state = await getCameraState();
+  state.record_disabled = state.record_disabled || [];
+  if (enabled) state.record_disabled = state.record_disabled.filter((c) => c !== cameraName);
+  else if (!state.record_disabled.includes(cameraName)) state.record_disabled.push(cameraName);
+  await saveCameraState(state);
+}
+
 async function refreshStatus() {
   try {
     const version = await api('/api/version');
@@ -1291,6 +1299,7 @@ async function renderCamera(name) {
         <div class="badges">${badges}</div>
       </div>
       <div class="camera-actions">
+        <button type="button" id="camera-record">${camera.record_enabled ? 'Отключить запись' : 'Включить запись'}</button>
         <button type="button" id="camera-power">${camera.enabled ? 'Выключить' : 'Включить'}</button>
         <button type="button" id="camera-remove" class="danger">Удалить</button>
         <a class="muted" href="#/">← все камеры</a>
@@ -1367,8 +1376,20 @@ async function renderCamera(name) {
     renderLog(camera.name);
   });
 
-  // Power / delete camera from its own page (M14.9).
+  // Power / record / delete camera from its own page (M14.9).
   const actionStatus = document.getElementById('camera-action-status');
+  document.getElementById('camera-record')?.addEventListener('click', async () => {
+    const nextRecord = !camera.record_enabled;
+    try {
+      await setCameraRecording(camera.name, nextRecord);
+      actionStatus.textContent = nextRecord
+        ? 'Запись включена. Перезапустите Strazh для применения.'
+        : 'Запись отключена. Перезапустите Strazh для применения.';
+      renderCamera(name);
+    } catch (error) {
+      actionStatus.textContent = `Ошибка: ${error.message}`;
+    }
+  });
   document.getElementById('camera-power')?.addEventListener('click', async () => {
     const nextEnabled = !camera.enabled;
     if (!confirm(nextEnabled
