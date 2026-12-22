@@ -320,6 +320,9 @@ axum. Аналог Frigate UI: камеры, события, записи, си�
       Birdseye на вкладке «Камеры», drag&drop и редактирование названий,
       сохранение через `GET/PUT /api/settings/camera-order` и
       `/api/settings/camera-names` (SQLite settings).
+- [x] **M14.9** Включение/выключение и удаление камер в режиме редактирования:
+      выключенные камеры в отдельном блоке, удалённые исчезают; состояние в
+      `/api/settings/camera-state`, runner пропускает disabled/deleted.
 
 ## M15. Инфраструктура и качество
 

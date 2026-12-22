@@ -113,6 +113,19 @@ async function saveCameraNames(names) {
   });
 }
 
+async function getCameraState() {
+  const data = await api('/api/settings/camera-state');
+  return { disabled: new Set(data.disabled || []), deleted: new Set(data.deleted || []) };
+}
+
+async function saveCameraState(state) {
+  return api('/api/settings/camera-state', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ disabled: [...state.disabled], deleted: [...state.deleted] }),
+  });
+}
+
 async function refreshStatus() {
   try {
     const version = await api('/api/version');
@@ -170,7 +183,7 @@ function cameraCard(camera, counters, editing = false) {
   ].join('');
 
   return `
-    <article class="card" data-camera="${escapeHtml(camera.name)}">
+    <article class="card ${online ? 'is-online' : ''}" data-camera="${escapeHtml(camera.name)}">
       <a class="thumb-link" href="#/camera/${encodeURIComponent(camera.name)}">
         ${online
           ? `<img class="thumb" data-preview="${escapeHtml(camera.name)}" alt="${escapeHtml(camera.friendly_name)}">`
@@ -190,6 +203,11 @@ function cameraCard(camera, counters, editing = false) {
           <span>${events} событий</span>
         </div>
         <div class="muted small">Зоны: ${escapeHtml(zones)}</div>
+        ${editing ? `
+        <div class="row" style="margin-top:.5rem">
+          <button type="button" class="camera-toggle" data-camera-action="${online ? 'disable' : 'enable'}" data-camera-id="${escapeHtml(camera.name)}">${online ? 'Выключить' : 'Включить'}</button>
+          <button type="button" class="danger camera-delete" data-camera-action="delete" data-camera-id="${escapeHtml(camera.name)}">Удалить</button>
+        </div>` : ''}
       </div>
     </article>`;
 }
@@ -222,6 +240,7 @@ async function renderDashboard() {
     });
   }
   const visible = cameras.filter((camera) => camera.enabled);
+  const disabledCameras = cameras.filter((camera) => !camera.enabled);
   const counters = stats.cameras || {};
   const totalEvents = Object.values(counters).reduce((sum, item) => sum + (item.events || 0), 0);
 
@@ -253,65 +272,121 @@ async function renderDashboard() {
         </div>
       </div>
     </section>
-    <section class="grid" id="cameras-grid">${cameras.map((camera) => cameraCard(camera, counters)).join('')}</section>
+    <section class="grid" id="cameras-grid">${visible.map((camera) => cameraCard(camera, counters)).join('')}</section>
+    ${disabledCameras.length ? `
+    <h3 class="section-title" style="margin-top:1.5rem">Выключенные камеры (${disabledCameras.length})</h3>
+    <section class="grid" id="disabled-cameras-grid">${disabledCameras.map((camera) => cameraCard(camera, counters)).join('')}</section>` : ''}
   `;
 
-  // M14.8: drag-and-drop reordering of camera cards.
+  // M14.8/M14.9: drag-and-drop reordering, rename, disable/enable and delete.
   const grid = document.getElementById('cameras-grid');
+  let disabledGrid = document.getElementById('disabled-cameras-grid');
+
+  function ensureDisabledGrid() {
+    if (disabledGrid) return disabledGrid;
+    const h3 = document.createElement('h3');
+    h3.className = 'section-title';
+    h3.style.marginTop = '1.5rem';
+    h3.textContent = 'Выключенные камеры (0)';
+    const section = document.createElement('section');
+    section.className = 'grid';
+    section.id = 'disabled-cameras-grid';
+    grid.parentNode.insertBefore(h3, grid.nextSibling);
+    grid.parentNode.insertBefore(section, h3.nextSibling);
+    disabledGrid = section;
+    return disabledGrid;
+  }
+
   const editBtn = document.getElementById('camera-order-edit');
   const orderStatus = document.getElementById('camera-order-status');
   const controls = document.getElementById('camera-order-controls');
   let reordering = false;
   let dragged = null;
+  let camState = { disabled: new Set(), deleted: new Set() };
+  try { camState = await getCameraState(); } catch (error) { /* use defaults */ }
 
+  const allGrids = () => [grid, disabledGrid].filter(Boolean);
   const orderedNames = () => Array.from(grid.querySelectorAll('.card[data-camera]'))
     .map((card) => card.dataset.camera);
+
+  // Apply state overrides (disable / enable / delete) immediately on Save.
+  async function applyCameraState() {
+    await saveCameraState(camState);
+  }
+
+  function toggleEditCard(card, on) {
+    card.draggable = on;
+    const head = card.querySelector('.card-head');
+    if (!head) return;
+    const name = card.querySelector('h3, .camera-name-input');
+    if (on && name?.tagName === 'H3') {
+      const input = document.createElement('input');
+      input.className = 'camera-name-input';
+      input.dataset.nameCamera = card.dataset.camera;
+      input.value = name.textContent;
+      input.maxLength = 128;
+      input.setAttribute('aria-label', 'Название камеры');
+      head.replaceChild(input, name);
+    } else if (!on && name?.classList.contains('camera-name-input')) {
+      const h3 = document.createElement('h3');
+      h3.textContent = name.value;
+      head.replaceChild(h3, name);
+    }
+    const body = card.querySelector('.card-body');
+    if (!body) return;
+    const actions = body.querySelector('.camera-edit-actions');
+    if (on && !actions) {
+      const row = document.createElement('div');
+      row.className = 'row camera-edit-actions';
+      row.style.marginTop = '.5rem';
+      const isDisabled = camState.disabled.has(card.dataset.camera) || !card.classList.contains('is-online');
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'camera-toggle';
+      toggle.dataset.cameraAction = isDisabled ? 'enable' : 'disable';
+      toggle.dataset.cameraId = card.dataset.camera;
+      toggle.textContent = isDisabled ? 'Включить' : 'Выключить';
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'danger camera-delete';
+      del.dataset.cameraAction = 'delete';
+      del.dataset.cameraId = card.dataset.camera;
+      del.textContent = 'Удалить';
+      row.append(toggle, del);
+      body.appendChild(row);
+    } else if (!on && actions) {
+      actions.remove();
+    }
+  }
 
   editBtn.addEventListener('click', () => {
     reordering = !reordering;
     grid.classList.toggle('reordering', reordering);
-    for (const card of grid.querySelectorAll('.card[data-camera]')) {
-      card.draggable = reordering;
-      const head = card.querySelector('.card-head');
-      if (!head) continue;
-      const name = card.querySelector('h3, .camera-name-input');
-      if (reordering && name?.tagName === 'H3') {
-        const input = document.createElement('input');
-        input.className = 'camera-name-input';
-        input.dataset.nameCamera = card.dataset.camera;
-        input.value = name.textContent;
-        input.maxLength = 128;
-        input.setAttribute('aria-label', 'Название камеры');
-        head.replaceChild(input, name);
-      } else if (!reordering && name?.classList.contains('camera-name-input')) {
-        const h3 = document.createElement('h3');
-        h3.textContent = name.value;
-        head.replaceChild(h3, name);
-      }
+    for (const g of allGrids()) {
+      for (const card of g.querySelectorAll('.card[data-camera]')) toggleEditCard(card, reordering);
     }
     if (reordering) {
       controls.innerHTML = '<button id="camera-order-save">Сохранить</button><button id="camera-order-cancel">Отмена</button>';
-      orderStatus.textContent = 'Перетащите камеры и измените названия, затем нажмите «Сохранить»';
+      orderStatus.textContent = 'Перетащите камеры, измените названия, выключите или удалите, затем «Сохранить»';
       document.getElementById('camera-order-save').addEventListener('click', async () => {
         const order = orderedNames();
         const names = {};
-        for (const input of grid.querySelectorAll('.camera-name-input')) {
-          const value = input.value.trim();
-          if (!value || value.length > 128) {
-            orderStatus.textContent = 'Название должно быть 1..128 символов';
-            return;
+        for (const g of allGrids()) {
+          for (const input of g.querySelectorAll('.camera-name-input')) {
+            const value = input.value.trim();
+            if (!value || value.length > 128) {
+              orderStatus.textContent = 'Название должно быть 1..128 символов';
+              return;
+            }
+            names[input.dataset.nameCamera] = value;
           }
-          names[input.dataset.nameCamera] = value;
         }
         try {
           await saveCameraOrder(order);
           await saveCameraNames(names);
-          reordering = false;
-          grid.classList.remove('reordering');
-          for (const card of grid.querySelectorAll('.card[data-camera]')) card.draggable = false;
-          controls.innerHTML = '<button id="camera-order-edit">Редактировать камеры</button>';
-          orderStatus.textContent = 'Порядок и названия сохранены';
-          document.getElementById('camera-order-edit').addEventListener('click', () => location.reload());
+          await applyCameraState();
+          orderStatus.textContent = 'Изменения сохранены. Перезапустите Strazh для применения выключенных/удаленных камер.';
+          location.reload();
         } catch (error) {
           orderStatus.textContent = `Ошибка сохранения: ${error.message}`;
         }
@@ -322,6 +397,43 @@ async function renderDashboard() {
       orderStatus.textContent = 'Порядок на странице «Камеры»';
     }
   });
+
+  // Delegate disable/enable/delete clicks from edit mode.
+  for (const g of allGrids()) {
+    g.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-camera-action]');
+      if (!btn) return;
+      const id = btn.dataset.cameraId;
+      const action = btn.dataset.cameraAction;
+      if (action === 'disable') {
+        camState.disabled.add(id);
+        camState.deleted.delete(id);
+      } else if (action === 'enable') {
+        camState.disabled.delete(id);
+      } else if (action === 'delete') {
+        if (!confirm('Удалить камеру из системы?')) return;
+        camState.deleted.add(id);
+        camState.disabled.delete(id);
+      }
+      // Move card between grids visually until Save.
+      const card = btn.closest('.card[data-camera]');
+      if (card) {
+        if (action === 'disable') {
+          ensureDisabledGrid().appendChild(card);
+          toggleEditCard(card, true);
+          const h = document.getElementById('disabled-cameras-grid')?.previousElementSibling;
+          if (h) h.textContent = `Выключенные камеры (${document.querySelectorAll('#disabled-cameras-grid .card').length})`;
+        } else if (action === 'enable') {
+          grid.appendChild(card);
+          toggleEditCard(card, true);
+          ensureDisabledGrid(); // keep the section available for future disables
+        } else if (action === 'delete') {
+          card.remove();
+        }
+      }
+      orderStatus.textContent = `Изменения для ${id}: ${action} (нажмите «Сохранить»)`;
+    });
+  }
 
   grid.addEventListener('dragstart', (event) => {
     if (!reordering) return;
