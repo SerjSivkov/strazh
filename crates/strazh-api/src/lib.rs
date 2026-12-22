@@ -1548,6 +1548,7 @@ async fn record_cameras_update_handler(
 struct CameraOrderResponse {
     cameras: Vec<String>,
     source: String,
+    all: Vec<String>,
 }
 
 async fn camera_order_handler(
@@ -1567,9 +1568,13 @@ async fn camera_order_handler(
             serde_json::from_str::<Vec<String>>(&json).unwrap_or_else(|_| all.clone()),
             "database".to_string(),
         ),
-        None => (all, "config".to_string()),
+        None => (all.clone(), "config".to_string()),
     };
-    Ok(Json(CameraOrderResponse { cameras, source }))
+    Ok(Json(CameraOrderResponse {
+        cameras,
+        source,
+        all,
+    }))
 }
 
 async fn camera_order_update_handler(
@@ -1614,6 +1619,7 @@ async fn camera_order_update_handler(
     Ok(Json(CameraOrderResponse {
         cameras,
         source: "database".to_string(),
+        all,
     }))
 }
 
@@ -3679,6 +3685,7 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(json["cameras"][0], "cam");
         assert_eq!(json["source"], "database");
+        assert_eq!(json["all"][0], "cam");
 
         // Unknown camera is rejected.
         let response = router(state)

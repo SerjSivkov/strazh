@@ -89,7 +89,7 @@ function initTheme() {
 // Camera display order (M14.8).
 async function getCameraOrder() {
   const data = await api('/api/settings/camera-order');
-  return data.cameras || [];
+  return { cameras: data.cameras || [], all: data.all || data.cameras || [] };
 }
 
 async function saveCameraOrder(order) {
@@ -275,7 +275,7 @@ async function renderDashboard() {
   let cameras = [];
   let stats = { cameras: {} };
   let birdseyeInfo = null;
-  let cameraOrder = [];
+  let cameraOrder = { cameras: [], all: [] };
   let nameOverrides = {};
   try {
     [cameras, stats, cameraOrder, nameOverrides] = await Promise.all([
@@ -288,8 +288,8 @@ async function renderDashboard() {
   }
 
   // M14.8: apply saved display order (unknown cameras keep config order at end).
-  if (cameraOrder.length) {
-    const positions = new Map(cameraOrder.map((name, index) => [name, index]));
+  if (cameraOrder.cameras.length) {
+    const positions = new Map(cameraOrder.cameras.map((name, index) => [name, index]));
     cameras = cameras.slice().sort((a, b) => {
       const pa = positions.has(a.name) ? positions.get(a.name) : Number.MAX_SAFE_INTEGER;
       const pb = positions.has(b.name) ? positions.get(b.name) : Number.MAX_SAFE_INTEGER;
@@ -363,8 +363,18 @@ async function renderDashboard() {
   try { camState = await getCameraState(); } catch (error) { /* use defaults */ }
 
   const allGrids = () => [grid, disabledGrid].filter(Boolean);
-  const orderedNames = () => Array.from(grid.querySelectorAll('.card[data-camera]'))
-    .map((card) => card.dataset.camera);
+  // API requires the order to contain every configured camera exactly once,
+  // including disabled/deleted ones that are not rendered in the DOM.
+  const allCameraNames = cameraOrder.all;
+  const orderedNames = () => {
+    const visible = Array.from(grid.querySelectorAll('.card[data-camera]'))
+      .map((card) => card.dataset.camera);
+    const inDom = new Set(visible.concat(
+      Array.from(disabledGrid?.querySelectorAll('.card[data-camera]') || [])
+        .map((card) => card.dataset.camera),
+    ));
+    return visible.concat(allCameraNames.filter((name) => !inDom.has(name)));
+  };
 
   // Apply state overrides (disable / enable / delete) immediately on Save.
   async function applyCameraState() {
