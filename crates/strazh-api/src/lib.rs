@@ -36,6 +36,7 @@ const UI_APP_JS: &str = include_str!("../../../ui/app.js");
 const UI_STYLE_CSS: &str = include_str!("../../../ui/style.css");
 const UI_HLS_JS: &str = include_str!("../../../ui/hls.min.js");
 const UI_FAVICON: &str = include_str!("../../../ui/assets/favicon.svg");
+const UI_NO_SIGNAL: &str = include_str!("../../../ui/assets/no-signal.svg");
 const UI_MANIFEST: &str = include_str!("../../../ui/manifest.webmanifest");
 const UI_SW: &str = include_str!("../../../ui/sw.js");
 
@@ -425,6 +426,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/assets/style.css", get(ui_css_handler))
         .route("/assets/hls.min.js", get(ui_hls_handler))
         .route("/assets/favicon.svg", get(ui_favicon_handler))
+        .route("/assets/no-signal.svg", get(ui_no_signal_handler))
         .route("/manifest.webmanifest", get(ui_manifest_handler))
         .route("/sw.js", get(ui_sw_handler))
         .route("/status", get(index_handler))
@@ -586,6 +588,10 @@ async fn ui_js_handler() -> Response {
 
 async fn ui_favicon_handler() -> Response {
     ([(header::CONTENT_TYPE, "image/svg+xml")], UI_FAVICON).into_response()
+}
+
+async fn ui_no_signal_handler() -> Response {
+    ([(header::CONTENT_TYPE, "image/svg+xml")], UI_NO_SIGNAL).into_response()
 }
 
 async fn ui_hls_handler() -> Response {

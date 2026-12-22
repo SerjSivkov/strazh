@@ -1,5 +1,34 @@
 const app = document.getElementById('app');
 const statusPill = document.getElementById('service-status');
+const NO_SIGNAL_URL = '/assets/no-signal.svg';
+
+/** Replace a broken camera image with the "no signal" placeholder once. */
+function useNoSignal(img) {
+  if (img.dataset.noSignal === '1') return;
+  img.dataset.noSignal = '1';
+  img.classList.add('no-signal');
+  img.src = NO_SIGNAL_URL;
+  img.alt = 'Нет изображения с камеры';
+}
+
+/** Set a camera image source, falling back to the placeholder on error. */
+function setCameraImage(img, src) {
+  delete img.dataset.noSignal;
+  img.classList.remove('no-signal');
+  img.onerror = () => useNoSignal(img);
+  img.src = src;
+}
+
+/** Apply placeholder handling to all camera images in a container. */
+function installNoSignal(root = document) {
+  for (const img of root.querySelectorAll('img[data-preview], img[data-camera-preview], img.camera-preview, img.birdseye-img, #mask-preview, img.modal-snapshot, img.event-thumb, img.person-cover, .person-photos img, .no-signal-fallback')) {
+    if (!img.dataset.noSignalBound) {
+      img.dataset.noSignalBound = '1';
+      img.addEventListener('error', () => useNoSignal(img));
+    }
+    if (img.complete && img.naturalWidth === 0) useNoSignal(img);
+  }
+}
 
 let refreshTimer = null;
 let birdseyeTimer = null;
@@ -629,7 +658,10 @@ async function renderDashboard() {
       img.className = 'thumb';
       img.alt = id;
       img.onload = () => thumb.replaceWith(img);
-      img.onerror = () => { thumb.textContent = 'нет кадра'; };
+      img.onerror = () => {
+        useNoSignal(img);
+        thumb.replaceWith(img);
+      };
       img.src = `/api/cameras/${encodeURIComponent(id)}/frame?t=${Date.now()}`;
     });
   }
@@ -699,7 +731,7 @@ async function renderDashboard() {
     const wrap = document.getElementById('birdseye-wrap');
     const img = document.getElementById('birdseye-img');
     const toggle = document.getElementById('birdseye-toggle');
-    const refreshBirdseye = () => { img.src = `/api/birdseye/latest.jpg?t=${Date.now()}`; };
+    const refreshBirdseye = () => { setCameraImage(img, `/api/birdseye/latest.jpg?t=${Date.now()}`); };
     toggle.addEventListener('click', () => {
       const show = wrap.style.display === 'none';
       wrap.style.display = show ? 'block' : 'none';
@@ -717,8 +749,9 @@ async function renderDashboard() {
 
 function updatePreviews() {
   for (const image of document.querySelectorAll('img[data-preview]')) {
-    image.src = `/api/${encodeURIComponent(image.dataset.preview)}/latest.jpg?t=${Date.now()}`;
+    setCameraImage(image, `/api/${encodeURIComponent(image.dataset.preview)}/latest.jpg?t=${Date.now()}`);
   }
+  installNoSignal(app);
 }
 
 function eventCard(event, variant = 'grid') {
@@ -1009,12 +1042,13 @@ function openPhotoModal(url, caption = 'Фото персоны') {
         <button class="modal-close" aria-label="Закрыть">×</button>
       </div>
       <div class="photo-modal-body">
-        <img src="${escapeAttr(url)}" alt="${escapeHtml(caption)}">
+        <img class="no-signal-fallback" src="${escapeAttr(url)}" alt="${escapeHtml(caption)}">
       </div>
       <div class="modal-foot">
         <a class="photo-open-link" href="${escapeAttr(url)}" target="_blank" rel="noopener">Открыть в новой вкладке</a>
       </div>
     </div>`;
+  installNoSignal(overlay);
 
   const close = () => {
     overlay.remove();
@@ -1048,7 +1082,7 @@ async function openEvent(id) {
       <div class="modal-body">
         <div class="modal-media">
           ${event.has_snapshot ? `<img class="modal-snapshot" src="/api/events/${encodeURIComponent(event.id)}/snapshot.jpg" alt="">` : '<div class="empty">Нет снапшота</div>'}
-          ${event.has_clip ? `<video class="modal-video" controls preload="none" src="/api/events/${encodeURIComponent(event.id)}/clip.mp4"></video>` : ''}
+          ${event.has_clip ? `<video class="modal-video" controls preload="none" poster="${NO_SIGNAL_URL}" src="/api/events/${encodeURIComponent(event.id)}/clip.mp4"></video>` : ''}
         </div>
         <dl class="details">
           <dt>Начало</dt><dd>${escapeHtml(formatTime(event.start_time))}</dd>
@@ -1159,6 +1193,7 @@ async function openEvent(id) {
     }
   });
 
+  installNoSignal(overlay);
   document.body.appendChild(overlay);
 }
 
@@ -1302,7 +1337,7 @@ async function renderMultiView() {
       const tile = document.createElement('div');
       tile.className = 'multi-tile';
       tile.innerHTML = `
-        <video playsinline muted></video>
+        <video playsinline muted poster="${NO_SIGNAL_URL}"></video>
         <div class="multi-tile-label">${escapeHtml(camera?.friendly_name || name)}</div>
         <div class="multi-tile-status muted small">загрузка…</div>`;
       grid.appendChild(tile);
@@ -1377,7 +1412,7 @@ async function renderRecordings() {
     <section id="recordings-list"><div class="empty">Загрузка…</div></section>
     <section class="player">
       <h3 id="player-title">Выберите час</h3>
-      <video id="rec-player" controls playsinline></video>
+      <video id="rec-player" controls playsinline poster="${NO_SIGNAL_URL}"></video>
       <div id="player-status" class="muted"></div>
     </section>
   `;
@@ -1536,7 +1571,7 @@ async function renderCamera(name) {
           ${camera.live_url ? '<button data-live="live">Live (go2rtc)</button>' : ''}
         </div>
         <img class="camera-preview" data-camera-preview="${escapeHtml(camera.name)}" alt="">
-        <video class="camera-live" controls playsinline style="display:none"></video>
+        <video class="camera-live" controls playsinline poster="${NO_SIGNAL_URL}" style="display:none"></video>
       </div>
       <aside class="panel">
         <dl class="details">
@@ -1609,7 +1644,10 @@ async function renderCamera(name) {
     panel.style.display = 'block';
     actionStatus.textContent = 'Запрашиваем кадр…';
     img.onload = () => { actionStatus.textContent = 'Кадр получен'; };
-    img.onerror = () => { actionStatus.textContent = 'Не удалось получить кадр с камеры'; };
+    img.onerror = () => {
+      useNoSignal(img);
+      actionStatus.textContent = 'Не удалось получить кадр с камеры';
+    };
     img.src = `/api/cameras/${encodeURIComponent(camera.name)}/frame?t=${Date.now()}`;
   });
 
@@ -1688,7 +1726,7 @@ async function renderCamera(name) {
         const img = document.getElementById('camera-frame-img');
         if (panel && img) {
           panel.style.display = 'block';
-          img.src = `/api/cameras/${encodeURIComponent(camera.name)}/frame?t=${Date.now()}`;
+          setCameraImage(img, `/api/cameras/${encodeURIComponent(camera.name)}/frame?t=${Date.now()}`);
         }
       } else {
         renderCamera(name);
@@ -1888,7 +1926,7 @@ async function setupMotionTuner(name) {
 function updateCameraPreview() {
   const image = document.querySelector('img[data-camera-preview]');
   if (!image) return;
-  image.src = `/api/${encodeURIComponent(image.dataset.cameraPreview)}/latest.jpg?t=${Date.now()}`;
+  setCameraImage(image, `/api/${encodeURIComponent(image.dataset.cameraPreview)}/latest.jpg?t=${Date.now()}`);
 }
 
 // Push a new value into a rolling metric series.
@@ -2557,6 +2595,7 @@ function route() {
     hlsPlayer = null;
   }
   destroyMultiHls();
+  installNoSignal(app);
 
   const hash = location.hash.replace(/^#\/?/, '');
   const parts = hash.split('/');

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Нет изображения с камеры">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2230"/>
+      <stop offset="1" stop-color="#111722"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#bg)"/>
+  <g fill="none" stroke="#4a5a72" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity=".85">
+    <rect x="272" y="122" width="96" height="68" rx="10"/>
+    <path d="M368 142l44-24v88l-44-24"/>
+    <path d="M240 236l160-112" stroke="#e06c75" stroke-width="8"/>
+    <path d="M152 180a168 168 0 0 1 44-114M488 180a168 168 0 0 1-44 114" opacity=".45"/>
+  </g>
+  <text x="320" y="252" text-anchor="middle" fill="#c7d2e2" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="600">Нет изображения с камеры</text>
+</svg>
