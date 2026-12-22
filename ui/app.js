@@ -1842,6 +1842,13 @@ async function renderSystem() {
       ${hostResourcesHtml(stats)}
     </section>
     <section class="panel">
+      <h3 class="section-title">Управление сервисом</h3>
+      <div class="muted small" id="restart-status">Применить изменения настроек камер, записи и распознавания (перезапуск контейнера).</div>
+      <div class="row" style="margin-top:.6rem">
+        <button id="strazh-restart" class="danger">Перезапустить Strazh</button>
+      </div>
+    </section>
+    <section class="panel">
       <h3 class="section-title">Настройки записи на диск</h3>
       <div class="muted small" id="record-settings-status">
         Источник: ${escapeHtml(recSettings.source)} · выбранных камер: ${recSettings.cameras.length} из ${recSettings.all.length}
@@ -1918,6 +1925,33 @@ async function renderSystem() {
       <a href="/api/cameras">cameras</a>
     </p>
   `;
+
+  // Self-restart (requires STRAZH_RESTART_SOCK on the server).
+  document.getElementById('strazh-restart')?.addEventListener('click', async () => {
+    if (!confirm('Перезапустить Strazh? Захват камер прервётся на несколько секунд.')) return;
+    const btn = document.getElementById('strazh-restart');
+    const status = document.getElementById('restart-status');
+    btn.disabled = true;
+    status.textContent = 'Отправляем запрос на перезапуск…';
+    try {
+      await api('/api/system/restart', { method: 'POST' });
+      status.textContent = 'Сервис перезапускается…';
+      // Poll until the API comes back, then reload the page.
+      for (let i = 0; i < 30; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        try {
+          await api('/api/version');
+          location.reload();
+          return;
+        } catch { /* still restarting */ }
+      }
+      status.textContent = 'Перезапуск занимает дольше обычного — обновите страницу вручную.';
+      btn.disabled = false;
+    } catch (error) {
+      status.textContent = `Ошибка перезапуска: ${error.message}`;
+      btn.disabled = false;
+    }
+  });
 
   // Record-camera settings: pause auto-refresh while the user edits.
   const recordStatus = document.getElementById('record-settings-status');

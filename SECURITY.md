@@ -47,3 +47,12 @@ reasonable time to fix the issue before disclosing it publicly.
 Strazh is an NVR for authorized surveillance of your own premises. Reports
 about bypassing authentication on systems you do not own, or about abusing
 camera streams, are out of scope.
+
+### Self-restart endpoint
+
+`POST /api/system/restart` is disabled by default. It is enabled only when
+`STRAZH_RESTART_SOCK` points to a mounted Docker Engine Unix socket (e.g.
+`/var/run/docker.sock:ro`) and `STRAZH_CONTAINER_NAME` names the container.
+This lets the UI apply camera/record/detection changes without SSH, but grants
+the container the ability to restart itself via Docker. Protect the API with
+`auth:` or a reverse proxy/firewall when enabling it.

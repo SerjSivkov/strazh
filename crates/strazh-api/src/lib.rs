@@ -26,6 +26,7 @@ use strazh_record::{
 };
 use tokio::sync::broadcast;
 
+pub mod restart;
 pub mod system;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -455,6 +456,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
+        .route("/api/system/restart", post(restart_handler))
         .route(
             "/api/config",
             get(config_handler).put(config_update_handler),
@@ -1084,6 +1086,18 @@ async fn version_handler() -> Json<VersionResponse> {
         service: "strazh",
         version: VERSION,
     })
+}
+
+async fn restart_handler() -> Result<Json<serde_json::Value>, ApiError> {
+    let result = tokio::task::spawn_blocking(restart::restart_self)
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+    match result {
+        Ok(()) => Ok(Json(
+            serde_json::json!({"success": true, "message": "restarting"}),
+        )),
+        Err(error) => Err(ApiError::unavailable(error)),
+    }
 }
 
 /// P0.1: placeholder used in `/api/config` output instead of secret values.
