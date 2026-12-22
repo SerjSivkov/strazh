@@ -115,14 +115,22 @@ async function saveCameraNames(names) {
 
 async function getCameraState() {
   const data = await api('/api/settings/camera-state');
-  return { disabled: new Set(data.disabled || []), deleted: new Set(data.deleted || []) };
+  return {
+    disabled: new Set(data.disabled || []),
+    deleted: new Set(data.deleted || []),
+    record_disabled: data.record_disabled || [],
+  };
 }
 
 async function saveCameraState(state) {
   return api('/api/settings/camera-state', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ disabled: [...state.disabled], deleted: [...state.deleted] }),
+    body: JSON.stringify({
+      disabled: [...state.disabled],
+      deleted: [...state.deleted],
+      record_disabled: state.record_disabled || [],
+    }),
   });
 }
 
