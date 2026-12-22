@@ -1,6 +1,7 @@
 // Strazh service worker (M14.3).
-// Cache-only for the UI shell; API requests are always live (network only).
-const CACHE = 'strazh-shell-v2';
+// Network-first for the UI shell so upgrades are picked up immediately;
+// API and media requests are always live (never cached).
+const CACHE = 'strazh-shell-v3';
 const SHELL = [
   '/',
   '/assets/app.js',
@@ -30,15 +31,14 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/live/')) return;
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
+    fetch(event.request)
+      .then((response) => {
         if (response.ok && url.origin === self.location.origin) {
           const copy = response.clone();
           caches.open(CACHE).then((cache) => cache.put(event.request, copy));
         }
         return response;
-      });
-    }),
+      })
+      .catch(() => caches.match(event.request)),
   );
 });
