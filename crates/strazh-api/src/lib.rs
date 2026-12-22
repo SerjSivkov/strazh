@@ -693,6 +693,13 @@ pub struct CameraState {
     /// record_cameras allow-list is empty, which means "all cameras").
     #[serde(default)]
     pub record_disabled: Vec<String>,
+    /// Camera names with detection explicitly enabled from the UI.
+    /// Empty means follow the config YAML.
+    #[serde(default)]
+    pub detect_enabled: Vec<String>,
+    /// Camera names with detection explicitly disabled from the UI.
+    #[serde(default)]
+    pub detect_disabled: Vec<String>,
 }
 
 impl CameraState {
@@ -734,7 +741,13 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
                 .cloned()
                 .unwrap_or_else(|| camera.friendly_name.clone()),
             enabled: camera.enabled && !cam_state.disabled.contains(&camera.name),
-            detect_enabled: camera.detect.enabled,
+            detect_enabled: if cam_state.detect_enabled.contains(&camera.name) {
+                true
+            } else if cam_state.detect_disabled.contains(&camera.name) {
+                false
+            } else {
+                camera.detect.enabled
+            },
             width: camera.detect.width,
             height: camera.detect.height,
             fps: camera.detect.fps,

@@ -119,6 +119,8 @@ async function getCameraState() {
     disabled: new Set(data.disabled || []),
     deleted: new Set(data.deleted || []),
     record_disabled: data.record_disabled || [],
+    detect_enabled: data.detect_enabled || [],
+    detect_disabled: data.detect_disabled || [],
   };
 }
 
@@ -130,6 +132,8 @@ async function saveCameraState(state) {
       disabled: [...state.disabled],
       deleted: [...state.deleted],
       record_disabled: state.record_disabled || [],
+      detect_enabled: state.detect_enabled || [],
+      detect_disabled: state.detect_disabled || [],
     }),
   });
 }
@@ -156,6 +160,26 @@ async function setCameraRecording(cameraName, enabled) {
   if (enabled) state.record_disabled = state.record_disabled.filter((c) => c !== cameraName);
   else if (!state.record_disabled.includes(cameraName)) state.record_disabled.push(cameraName);
   await saveCameraState(state);
+}
+
+async function setCameraDetection(cameraName, enabled) {
+  const state = await getCameraState();
+  state.detect_enabled = state.detect_enabled || [];
+  state.detect_disabled = state.detect_disabled || [];
+  if (enabled) {
+    state.detect_disabled = state.detect_disabled.filter((c) => c !== cameraName);
+    if (!state.detect_enabled.includes(cameraName)) state.detect_enabled.push(cameraName);
+  } else {
+    state.detect_enabled = state.detect_enabled.filter((c) => c !== cameraName);
+    if (!state.detect_disabled.includes(cameraName)) state.detect_disabled.push(cameraName);
+  }
+  await saveCameraState(state);
+}
+
+async function renameCamera(cameraName, newName) {
+  const names = await getCameraNames();
+  names[cameraName] = newName;
+  await saveCameraNames(names);
 }
 
 async function refreshStatus() {
@@ -1322,11 +1346,15 @@ async function renderCamera(name) {
   app.innerHTML = `
     <section class="camera-head">
       <div>
-        <h2>${escapeHtml(camera.friendly_name || camera.name)}</h2>
+        <div class="row" style="align-items:center;gap:.4rem">
+          <h2 id="camera-title" style="margin:0">${escapeHtml(camera.friendly_name || camera.name)}</h2>
+          <button type="button" id="camera-rename" class="icon-btn" title="Переименовать камеру" aria-label="Переименовать камеру">✎</button>
+        </div>
         <div class="badges">${badges}</div>
       </div>
       <div class="camera-actions">
         <button type="button" id="camera-frame">Получить кадр</button>
+        <button type="button" id="camera-detect">${camera.detect_enabled ? 'Отключить распознавание' : 'Включить распознавание'}</button>
         <button type="button" id="camera-record">${camera.record_enabled ? 'Отключить запись' : 'Включить запись'}</button>
         <button type="button" id="camera-power">${camera.enabled ? 'Выключить' : 'Включить'}</button>
         <button type="button" id="camera-remove" class="danger">Удалить</button>
@@ -1422,7 +1450,54 @@ async function renderCamera(name) {
     img.src = `/api/cameras/${encodeURIComponent(camera.name)}/frame?t=${Date.now()}`;
   });
 
-  // Power / record / delete camera from its own page (M14.9).
+  // Rename camera inline (pencil next to title).
+  document.getElementById('camera-rename')?.addEventListener('click', () => {
+    const title = document.getElementById('camera-title');
+    if (!title) return;
+    const input = document.createElement('input');
+    input.className = 'camera-name-input';
+    input.value = title.textContent;
+    input.maxLength = 128;
+    input.setAttribute('aria-label', 'Название камеры');
+    title.replaceWith(input);
+    input.focus();
+    input.select();
+    const commit = async () => {
+      const value = input.value.trim();
+      if (!value || value.length > 128) {
+        actionStatus.textContent = 'Название должно быть 1..128 символов';
+        return;
+      }
+      if (value !== (camera.friendly_name || camera.name)) {
+        try {
+          await renameCamera(camera.name, value);
+          actionStatus.textContent = 'Название сохранено';
+        } catch (error) {
+          actionStatus.textContent = `Ошибка: ${error.message}`;
+        }
+      }
+      renderCamera(name);
+    };
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') commit();
+      if (event.key === 'Escape') renderCamera(name);
+    });
+    input.addEventListener('blur', commit, { once: true });
+  });
+
+  // Power / record / detect / delete camera from its own page.
+  document.getElementById('camera-detect')?.addEventListener('click', async () => {
+    const nextDetect = !camera.detect_enabled;
+    try {
+      await setCameraDetection(camera.name, nextDetect);
+      actionStatus.textContent = nextDetect
+        ? 'Распознавание включено. Перезапустите Strazh для применения.'
+        : 'Распознавание отключено. Перезапустите Strazh для применения.';
+      renderCamera(name);
+    } catch (error) {
+      actionStatus.textContent = `Ошибка: ${error.message}`;
+    }
+  });
   document.getElementById('camera-record')?.addEventListener('click', async () => {
     const nextRecord = !camera.record_enabled;
     try {

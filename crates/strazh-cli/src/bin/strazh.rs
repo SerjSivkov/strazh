@@ -959,7 +959,7 @@ fn validate(path: &str) -> Result<()> {
     );
 
     for camera in config.cameras.values() {
-        let capture = if camera.detect.enabled {
+        let capture = if detect_enabled_for(camera, None) {
             "full"
         } else {
             "keyframe"
@@ -984,7 +984,11 @@ fn validate(path: &str) -> Result<()> {
         println!(
             "{:<24} {:>6} {:>4} {:>4}x{:<4} {:<18} {:<9} {}",
             camera.name,
-            if camera.detect.enabled { "on" } else { "off" },
+            if detect_enabled_for(camera, None) {
+                "on"
+            } else {
+                "off"
+            },
             camera.detect.fps,
             camera.detect.width,
             camera.detect.height,
@@ -2158,6 +2162,18 @@ fn record_camera_allowed(allow: &[String], camera: &str) -> bool {
     allow.is_empty() || allow.iter().any(|name| name == camera)
 }
 
+/// Detection override from the UI (stored in SQLite `camera_state`).
+fn detect_enabled_for(camera: &CameraConfig, db_path: Option<&std::path::Path>) -> bool {
+    let state = strazh_api::CameraState::load(db_path);
+    if state.detect_enabled.contains(&camera.name) {
+        true
+    } else if state.detect_disabled.contains(&camera.name) {
+        false
+    } else {
+        camera.detect.enabled
+    }
+}
+
 fn run_camera(
     camera: CameraConfig,
     config: Arc<NvrConfig>,
@@ -2307,7 +2323,7 @@ fn run_camera_once(
         .to_string();
     let realtime = !input.contains("://");
 
-    let mode = if camera.detect.enabled {
+    let mode = if detect_enabled_for(camera, options.db_path.as_deref()) {
         CaptureMode::Full
     } else {
         CaptureMode::Keyframe
@@ -2588,7 +2604,7 @@ fn run_camera_once(
             }
         }
 
-        if camera.detect.enabled {
+        if detect_enabled_for(camera, options.db_path.as_deref()) {
             if let Some(detector) = detector {
                 let due = detect_interval.is_zero() || last_detect.elapsed() >= detect_interval;
 
