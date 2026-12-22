@@ -100,6 +100,19 @@ async function saveCameraOrder(order) {
   });
 }
 
+async function getCameraNames() {
+  const data = await api('/api/settings/camera-names');
+  return data.names || {};
+}
+
+async function saveCameraNames(names) {
+  return api('/api/settings/camera-names', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ names }),
+  });
+}
+
 async function refreshStatus() {
   try {
     const version = await api('/api/version');
@@ -142,7 +155,7 @@ function formatTime(seconds) {
   return new Date(seconds * 1000).toLocaleString();
 }
 
-function cameraCard(camera, counters) {
+function cameraCard(camera, counters, editing = false) {
   const stats = counters?.[camera.name] || {};
   const online = camera.enabled;
   const fps = stats.capture_fps ? stats.capture_fps.toFixed(1) : '0.0';
@@ -164,7 +177,9 @@ function cameraCard(camera, counters) {
           : '<div class="thumb thumb-off">disabled</div>'}
       </a>
       <div class="card-head">
-        <h3>${escapeHtml(camera.friendly_name || camera.name)}</h3>
+        ${editing
+          ? `<input class="camera-name-input" data-name-camera="${escapeHtml(camera.name)}" value="${escapeHtml(camera.friendly_name || camera.name)}" aria-label="Название камеры" maxlength="128">`
+          : `<h3>${escapeHtml(camera.friendly_name || camera.name)}</h3>`}
         <span class="meta">${escapeHtml(camera.width)}×${escapeHtml(camera.height)} · ${escapeHtml(camera.fps)} fps</span>
       </div>
       <div class="card-body">
@@ -186,9 +201,10 @@ async function renderDashboard() {
   let stats = { cameras: {} };
   let birdseyeInfo = null;
   let cameraOrder = [];
+  let nameOverrides = {};
   try {
-    [cameras, stats, cameraOrder] = await Promise.all([
-      api('/api/cameras'), api('/api/stats'), getCameraOrder(),
+    [cameras, stats, cameraOrder, nameOverrides] = await Promise.all([
+      api('/api/cameras'), api('/api/stats'), getCameraOrder(), getCameraNames(),
     ]);
     try { birdseyeInfo = await api('/api/birdseye/info'); } catch (error) { /* not enabled */ }
   } catch (error) {
@@ -233,7 +249,7 @@ async function renderDashboard() {
           <span class="muted small" id="camera-order-status">Порядок на странице «Камеры»</span>
         </div>
         <div class="row" id="camera-order-controls">
-          <button id="camera-order-edit">Изменить порядок</button>
+          <button id="camera-order-edit">Редактировать камеры</button>
         </div>
       </div>
     </section>
@@ -256,19 +272,45 @@ async function renderDashboard() {
     grid.classList.toggle('reordering', reordering);
     for (const card of grid.querySelectorAll('.card[data-camera]')) {
       card.draggable = reordering;
+      const head = card.querySelector('.card-head');
+      if (!head) continue;
+      const name = card.querySelector('h3, .camera-name-input');
+      if (reordering && name?.tagName === 'H3') {
+        const input = document.createElement('input');
+        input.className = 'camera-name-input';
+        input.dataset.nameCamera = card.dataset.camera;
+        input.value = name.textContent;
+        input.maxLength = 128;
+        input.setAttribute('aria-label', 'Название камеры');
+        head.replaceChild(input, name);
+      } else if (!reordering && name?.classList.contains('camera-name-input')) {
+        const h3 = document.createElement('h3');
+        h3.textContent = name.value;
+        head.replaceChild(h3, name);
+      }
     }
     if (reordering) {
       controls.innerHTML = '<button id="camera-order-save">Сохранить</button><button id="camera-order-cancel">Отмена</button>';
-      orderStatus.textContent = 'Перетащите камеры мышью, затем нажмите «Сохранить»';
+      orderStatus.textContent = 'Перетащите камеры и измените названия, затем нажмите «Сохранить»';
       document.getElementById('camera-order-save').addEventListener('click', async () => {
         const order = orderedNames();
+        const names = {};
+        for (const input of grid.querySelectorAll('.camera-name-input')) {
+          const value = input.value.trim();
+          if (!value || value.length > 128) {
+            orderStatus.textContent = 'Название должно быть 1..128 символов';
+            return;
+          }
+          names[input.dataset.nameCamera] = value;
+        }
         try {
           await saveCameraOrder(order);
+          await saveCameraNames(names);
           reordering = false;
           grid.classList.remove('reordering');
           for (const card of grid.querySelectorAll('.card[data-camera]')) card.draggable = false;
-          controls.innerHTML = '<button id="camera-order-edit">Изменить порядок</button>';
-          orderStatus.textContent = 'Порядок сохранён';
+          controls.innerHTML = '<button id="camera-order-edit">Редактировать камеры</button>';
+          orderStatus.textContent = 'Порядок и названия сохранены';
           document.getElementById('camera-order-edit').addEventListener('click', () => location.reload());
         } catch (error) {
           orderStatus.textContent = `Ошибка сохранения: ${error.message}`;
@@ -276,7 +318,7 @@ async function renderDashboard() {
       });
       document.getElementById('camera-order-cancel').addEventListener('click', () => location.reload());
     } else {
-      controls.innerHTML = '<button id="camera-order-edit">Изменить порядок</button>';
+      controls.innerHTML = '<button id="camera-order-edit">Редактировать камеры</button>';
       orderStatus.textContent = 'Порядок на странице «Камеры»';
     }
   });
