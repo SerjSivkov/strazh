@@ -548,7 +548,10 @@ pub fn router(state: ApiState) -> Router {
 
 async fn ui_index_handler() -> Response {
     (
-        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
         UI_INDEX,
     )
         .into_response()
@@ -556,10 +559,13 @@ async fn ui_index_handler() -> Response {
 
 async fn ui_js_handler() -> Response {
     (
-        [(
-            header::CONTENT_TYPE,
-            "application/javascript; charset=utf-8",
-        )],
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
         UI_APP_JS,
     )
         .into_response()
@@ -607,7 +613,10 @@ async fn ui_sw_handler() -> Response {
 
 async fn ui_css_handler() -> Response {
     (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
         UI_STYLE_CSS,
     )
         .into_response()
