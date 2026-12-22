@@ -201,7 +201,7 @@ OpenVINO, `max_regions=1`.
 Прогон ~7 минут (остановлен после проверки):
 
 - контейнер `healthy`, `restarts=0`, exit code 0;
-- `/api/version` → `{"service":"strazh","version":"0.4.10"}`;
+- `/api/version` → `{"service":"strazh","version":"0.4.11"}`;
 - камера 34: 2153 кадра, 282 детекции, 13 событий, 13 снапшотов;
 - камера 80: `capture_fps≈0.96`, keyframe-режим;
 - CPU контейнера **74–97%** (2 камеры), RSS 285–296 MiB;
