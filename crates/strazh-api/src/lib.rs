@@ -447,6 +447,10 @@ pub fn router(state: ApiState) -> Router {
             "/api/settings/camera-state",
             get(camera_state_handler).put(camera_state_update_handler),
         )
+        .route(
+            "/api/settings/camera-groups",
+            get(camera_groups_handler).put(camera_groups_update_handler),
+        )
         .route("/api/cameras/:camera/frame", get(camera_frame_handler))
         .route(
             "/api/cameras/:camera/motion",
@@ -1727,6 +1731,102 @@ async fn camera_state_update_handler(
     .map_err(|error| ApiError::internal(error.to_string()))??;
 
     Ok(Json(body))
+}
+
+/// Camera groups: named groups and a camera -> group mapping stored in SQLite.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CameraGroups {
+    /// Ordered list of group names. Empty means no grouping (single list).
+    #[serde(default)]
+    pub groups: Vec<String>,
+    /// Camera name -> group name. Cameras absent from the map are "ungrouped".
+    #[serde(default)]
+    pub camera_groups: std::collections::BTreeMap<String, String>,
+}
+
+impl CameraGroups {
+    pub fn load(db_path: Option<&std::path::Path>) -> Self {
+        let Some(path) = db_path else {
+            return Self::default();
+        };
+        let Ok(db) = RecordDb::open(path) else {
+            return Self::default();
+        };
+        db.get_setting("camera_groups")
+            .ok()
+            .flatten()
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct CameraGroupsResponse {
+    groups: Vec<String>,
+    camera_groups: std::collections::BTreeMap<String, String>,
+    all: Vec<String>,
+}
+
+async fn camera_groups_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<CameraGroupsResponse>, ApiError> {
+    let db_path = events_db(&state)?;
+    let stored = tokio::task::spawn_blocking(move || -> Result<CameraGroups, ApiError> {
+        Ok(CameraGroups::load(Some(&db_path)))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(Json(CameraGroupsResponse {
+        groups: stored.groups,
+        camera_groups: stored.camera_groups,
+        all: state.config.cameras.keys().cloned().collect(),
+    }))
+}
+
+async fn camera_groups_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<CameraGroups>,
+) -> Result<Json<CameraGroupsResponse>, ApiError> {
+    let mut groups = Vec::new();
+    for name in body.groups {
+        let name = name.trim();
+        if name.is_empty() || name.len() > 128 {
+            return Err(ApiError::bad_request(
+                "group name must be 1..128 characters",
+            ));
+        }
+        if groups.iter().any(|existing: &String| existing == name) {
+            return Err(ApiError::bad_request("duplicate group name"));
+        }
+        groups.push(name.to_string());
+    }
+    let mut camera_groups = std::collections::BTreeMap::new();
+    for (camera, group) in body.camera_groups {
+        ensure_camera(&state, &camera)?;
+        if !groups.iter().any(|known| known == &group) {
+            return Err(ApiError::bad_request(format!("unknown group: {group}")));
+        }
+        camera_groups.insert(camera, group);
+    }
+    let value = serde_json::to_string(&CameraGroups {
+        groups: groups.clone(),
+        camera_groups: camera_groups.clone(),
+    })
+    .map_err(|error| ApiError::internal(error.to_string()))?;
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        db.set_setting("camera_groups", &value)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(CameraGroupsResponse {
+        groups,
+        camera_groups,
+        all: state.config.cameras.keys().cloned().collect(),
+    }))
 }
 
 async fn recordings_summary_handler(
@@ -3647,6 +3747,74 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         let _ = std::fs::remove_file(format!("strazh-camera-names-{}.db", std::process::id()));
+    }
+
+    #[tokio::test]
+    async fn camera_groups_roundtrip_and_validation() {
+        let mut state = test_state();
+        state.db_path = Some(
+            std::env::temp_dir().join(format!("strazh-camera-groups-{}.db", std::process::id())),
+        );
+        let _ = std::fs::remove_file(state.db_path.as_ref().unwrap());
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/camera-groups")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"groups":["Подъезды","Парковка"],"camera_groups":{"cam":"Подъезды"}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/settings/camera-groups")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["groups"][0], "Подъезды");
+        assert_eq!(json["camera_groups"]["cam"], "Подъезды");
+
+        // Unknown group is rejected.
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/camera-groups")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"groups":[],"camera_groups":{"cam":"bogus"}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+        // Duplicate group is rejected.
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/camera-groups")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"groups":["A","A"],"camera_groups":{}}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let _ = std::fs::remove_file(format!("strazh-camera-groups-{}.db", std::process::id()));
     }
 
     #[tokio::test]
