@@ -95,7 +95,7 @@ cameras:
 - CPU audio-контейнера: **1.95%** (по `docker stats`), RSS **30 MiB**;
 - CPU процесса: `cpu_total_s=0.88` за 30.5 с → **2.9% одного ядра**;
 - Frigate до/во время: 10% → 66% (обычная вариация под нагрузкой камер);
-- `/api/version` → `{"service":"strazh","version":"0.4.23"}`.
+- `/api/version` → `{"service":"strazh","version":"0.4.24"}`.
 
 Проверка генерации событий: с громким источником (`sine`, `min_volume: 100`)
 `GET /api/events?label=sound` вернул событие:
