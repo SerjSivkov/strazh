@@ -369,11 +369,10 @@ async function renderDashboard() {
   const orderedNames = () => {
     const visible = Array.from(grid.querySelectorAll('.card[data-camera]'))
       .map((card) => card.dataset.camera);
-    const inDom = new Set(visible.concat(
-      Array.from(disabledGrid?.querySelectorAll('.card[data-camera]') || [])
-        .map((card) => card.dataset.camera),
-    ));
-    return visible.concat(allCameraNames.filter((name) => !inDom.has(name)));
+    const hidden = Array.from(disabledGrid?.querySelectorAll('.card[data-camera]') || [])
+      .map((card) => card.dataset.camera);
+    const inDom = new Set(visible.concat(hidden));
+    return visible.concat(hidden, allCameraNames.filter((name) => !inDom.has(name)));
   };
 
   // Apply state overrides (disable / enable / delete) immediately on Save.
