@@ -437,6 +437,10 @@ pub fn router(state: ApiState) -> Router {
             get(camera_names_handler).put(camera_names_update_handler),
         )
         .route(
+            "/api/settings/camera-state",
+            get(camera_state_handler).put(camera_state_update_handler),
+        )
+        .route(
             "/api/cameras/:camera/motion",
             get(camera_motion_handler)
                 .patch(camera_motion_update_handler)
@@ -662,7 +666,33 @@ async fn birdseye_info_handler(
     Ok(Json(birdseye.info()))
 }
 
+/// Disabled/deleted camera overrides stored in SQLite settings.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CameraState {
+    #[serde(default)]
+    pub disabled: Vec<String>,
+    #[serde(default)]
+    pub deleted: Vec<String>,
+}
+
+impl CameraState {
+    pub fn load(db_path: Option<&std::path::Path>) -> Self {
+        let Some(path) = db_path else {
+            return Self::default();
+        };
+        let Ok(db) = RecordDb::open(path) else {
+            return Self::default();
+        };
+        db.get_setting("camera_state")
+            .ok()
+            .flatten()
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default()
+    }
+}
+
 async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>> {
+    let cam_state = CameraState::load(state.db_path.as_deref());
     // P0: name overrides saved by the UI editor (falls back to config YAML).
     let name_overrides: std::collections::BTreeMap<String, String> = state
         .db_path
@@ -676,13 +706,14 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
         .config
         .cameras
         .values()
+        .filter(|camera| !cam_state.deleted.contains(&camera.name))
         .map(|camera| CameraInfo {
             name: camera.name.clone(),
             friendly_name: name_overrides
                 .get(&camera.name)
                 .cloned()
                 .unwrap_or_else(|| camera.friendly_name.clone()),
-            enabled: camera.enabled,
+            enabled: camera.enabled && !cam_state.disabled.contains(&camera.name),
             detect_enabled: camera.detect.enabled,
             width: camera.detect.width,
             height: camera.detect.height,
@@ -1533,6 +1564,39 @@ async fn camera_names_update_handler(
         names,
         source: "database".to_string(),
     }))
+}
+
+async fn camera_state_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<CameraState>, ApiError> {
+    let db_path = events_db(&state)?;
+    let stored = tokio::task::spawn_blocking(move || -> Result<CameraState, ApiError> {
+        Ok(CameraState::load(Some(&db_path)))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(Json(stored))
+}
+
+async fn camera_state_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<CameraState>,
+) -> Result<Json<CameraState>, ApiError> {
+    for camera in body.disabled.iter().chain(body.deleted.iter()) {
+        ensure_camera(&state, camera)?;
+    }
+    let value =
+        serde_json::to_string(&body).map_err(|error| ApiError::internal(error.to_string()))?;
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        db.set_setting("camera_state", &value)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(body))
 }
 
 async fn recordings_summary_handler(
@@ -3354,6 +3418,56 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(json["days"]["cam"], 1);
         assert_eq!(json["source"], "database");
+    }
+
+    #[tokio::test]
+    async fn camera_state_roundtrip_and_effect() {
+        let mut state = test_state();
+        state.db_path = Some(
+            std::env::temp_dir().join(format!("strazh-camera-state-{}.db", std::process::id())),
+        );
+        let _ = std::fs::remove_file(state.db_path.as_ref().unwrap());
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/camera-state")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"disabled":["cam"],"deleted":[]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // /api/cameras now marks cam disabled.
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/cameras")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json[0]["enabled"], false);
+
+        // Unknown camera rejected.
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/camera-state")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"disabled":["bogus"],"deleted":[]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_file(format!("strazh-camera-state-{}.db", std::process::id()));
     }
 
     #[tokio::test]

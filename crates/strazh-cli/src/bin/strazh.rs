@@ -1708,10 +1708,16 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
         });
     }
 
+    // Camera enable/disable and delete overrides from the UI (SQLite settings).
+    let cam_state = strazh_api::CameraState::load(options.db_path.as_deref());
+
     let mut handles = Vec::new();
 
     for camera in config.cameras.values() {
-        if !camera.enabled {
+        if !camera.enabled
+            || cam_state.disabled.contains(&camera.name)
+            || cam_state.deleted.contains(&camera.name)
+        {
             continue;
         }
         if !only.is_empty() && !only.contains(&camera.name) {
