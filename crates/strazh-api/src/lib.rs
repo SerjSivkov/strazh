@@ -247,6 +247,9 @@ impl Default for EventBus {
     }
 }
 
+/// Cached single frames for disabled cameras (camera → (timestamp, JPEG)).
+type FrameCache = Arc<Mutex<std::collections::HashMap<String, (std::time::Instant, Vec<u8>)>>>;
+
 /// Everything a handler needs; cheap to clone.
 #[derive(Clone)]
 pub struct ApiState {
@@ -282,6 +285,8 @@ pub struct ApiState {
     cgroup_prev: Arc<Mutex<Option<system::CgroupSample>>>,
     /// P0.5: serializes config writes so concurrent PUTs cannot collide.
     config_write_lock: Arc<Mutex<()>>,
+    /// Short-lived on-demand frames for disabled cameras.
+    frame_cache: FrameCache,
 }
 
 impl ApiState {
@@ -306,6 +311,7 @@ impl ApiState {
             cpu_prev: Arc::new(Mutex::new(None)),
             cgroup_prev: Arc::new(Mutex::new(None)),
             config_write_lock: Arc::new(Mutex::new(())),
+            frame_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
         }
     }
 }
@@ -440,6 +446,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/settings/camera-state",
             get(camera_state_handler).put(camera_state_update_handler),
         )
+        .route("/api/cameras/:camera/frame", get(camera_frame_handler))
         .route(
             "/api/cameras/:camera/motion",
             get(camera_motion_handler)
@@ -937,6 +944,82 @@ async fn latest_frame_handler(
         .await
         .map_err(|_| ApiError::not_found("preview frame not found"))?;
 
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// On-demand single frame from a camera's source (works even when the camera
+/// is disabled and no capture loop is running). Cached briefly to avoid
+/// hammering the upstream HLS stream.
+async fn camera_frame_handler(
+    State(state): State<ApiState>,
+    AxumPath(camera): AxumPath<String>,
+) -> Result<Response, ApiError> {
+    let config = state
+        .config
+        .cameras
+        .get(&camera)
+        .ok_or_else(|| ApiError::not_found("camera not found"))?
+        .clone();
+    let path = config
+        .input_path()
+        .ok_or_else(|| ApiError::unavailable("camera has no input path"))?
+        .to_string();
+    let input_args = config.input_args();
+    let ffmpeg = state.ffmpeg.clone();
+
+    // Return cached frame if fresh (<10s).
+    {
+        let cache = state.frame_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, bytes)) = cache.get(&camera) {
+            if at.elapsed() < std::time::Duration::from_secs(10) {
+                return Ok((
+                    [
+                        (header::CONTENT_TYPE, "image/jpeg"),
+                        (header::CACHE_CONTROL, "no-store"),
+                    ],
+                    bytes.clone(),
+                )
+                    .into_response());
+            }
+        }
+    }
+
+    let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
+        let mut cmd = std::process::Command::new(ffmpeg);
+        cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+        for arg in input_args {
+            cmd.arg(arg);
+        }
+        cmd.args(["-i", &path, "-frames:v", "1"])
+            .args(["-f", "image2", "-c:v", "mjpeg", "-q:v", "3", "pipe:1"]);
+        let output = strazh_record::ffmpeg_timeout::output_with_timeout(
+            &mut cmd,
+            std::time::Duration::from_secs(20),
+        )
+        .map_err(|error| ApiError::internal(format!("frame capture failed: {error}")))?;
+        if !output.status.success() || output.stdout.is_empty() {
+            return Err(ApiError::internal(format!(
+                "frame capture failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        Ok(output.stdout)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    let mut cache = state.frame_cache.lock().unwrap_or_else(|e| e.into_inner());
+    cache.insert(camera, (std::time::Instant::now(), bytes.clone()));
+    if cache.len() > 64 {
+        cache.clear();
+    }
     Ok((
         [
             (header::CONTENT_TYPE, "image/jpeg"),

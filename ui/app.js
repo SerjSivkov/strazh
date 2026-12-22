@@ -211,7 +211,7 @@ function cameraCard(camera, counters, editing = false) {
       <a class="thumb-link" href="#/camera/${encodeURIComponent(camera.name)}">
         ${online
           ? `<img class="thumb" data-preview="${escapeHtml(camera.name)}" alt="${escapeHtml(camera.friendly_name)}">`
-          : '<div class="thumb thumb-off">disabled</div>'}
+          : `<div class="thumb thumb-off" data-offline-thumb="${escapeHtml(camera.name)}">disabled</div>`}
       </a>
       <div class="card-head">
         ${editing
@@ -227,6 +227,7 @@ function cameraCard(camera, counters, editing = false) {
           <span>${events} событий</span>
         </div>
         <div class="muted small">Зоны: ${escapeHtml(zones)}</div>
+        ${online ? '' : `<div class="row" style="margin-top:.4rem"><button type="button" class="camera-frame-btn" data-frame-camera="${escapeHtml(camera.name)}">Получить кадр</button></div>`}
         ${editing ? `
         <div class="row" style="margin-top:.5rem">
           <button type="button" class="camera-toggle" data-camera-action="${online ? 'disable' : 'enable'}" data-camera-id="${escapeHtml(camera.name)}">${online ? 'Выключить' : 'Включить'}</button>
@@ -421,6 +422,24 @@ async function renderDashboard() {
       orderStatus.textContent = 'Порядок на странице «Камеры»';
     }
   });
+
+  // On-demand frame for disabled cameras on the dashboard.
+  for (const g of allGrids()) {
+    g.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-frame-camera]');
+      if (!btn) return;
+      const id = btn.dataset.frameCamera;
+      const thumb = document.querySelector(`[data-offline-thumb="${CSS.escape(id)}"]`);
+      if (!thumb) return;
+      thumb.textContent = 'загрузка…';
+      const img = document.createElement('img');
+      img.className = 'thumb';
+      img.alt = id;
+      img.onload = () => thumb.replaceWith(img);
+      img.onerror = () => { thumb.textContent = 'нет кадра'; };
+      img.src = `/api/cameras/${encodeURIComponent(id)}/frame?t=${Date.now()}`;
+    });
+  }
 
   // Delegate disable/enable/delete clicks from edit mode.
   for (const g of allGrids()) {
@@ -1299,6 +1318,7 @@ async function renderCamera(name) {
         <div class="badges">${badges}</div>
       </div>
       <div class="camera-actions">
+        ${camera.enabled ? '' : '<button type="button" id="camera-frame">Получить кадр</button>'}
         <button type="button" id="camera-record">${camera.record_enabled ? 'Отключить запись' : 'Включить запись'}</button>
         <button type="button" id="camera-power">${camera.enabled ? 'Выключить' : 'Включить'}</button>
         <button type="button" id="camera-remove" class="danger">Удалить</button>
@@ -1306,6 +1326,11 @@ async function renderCamera(name) {
       </div>
     </section>
     <div id="camera-action-status" class="muted small" style="margin-bottom:.8rem"></div>
+    ${camera.enabled ? '' : `
+    <section class="panel" id="camera-frame-panel" style="display:none;margin-bottom:1rem">
+      <h3 class="section-title" style="margin:0 0 .5rem">Кадр с выключенной камеры</h3>
+      <img id="camera-frame-img" class="camera-preview" alt="Кадр с камеры">
+    </section>`}
     <section class="camera-layout">
       <div>
         <div class="live-tabs">
@@ -1376,8 +1401,21 @@ async function renderCamera(name) {
     renderLog(camera.name);
   });
 
-  // Power / record / delete camera from its own page (M14.9).
   const actionStatus = document.getElementById('camera-action-status');
+
+  // On-demand frame for a disabled camera.
+  document.getElementById('camera-frame')?.addEventListener('click', () => {
+    const panel = document.getElementById('camera-frame-panel');
+    const img = document.getElementById('camera-frame-img');
+    if (!panel || !img) return;
+    panel.style.display = 'block';
+    actionStatus.textContent = 'Запрашиваем кадр…';
+    img.onload = () => { actionStatus.textContent = 'Кадр получен'; };
+    img.onerror = () => { actionStatus.textContent = 'Не удалось получить кадр с камеры'; };
+    img.src = `/api/cameras/${encodeURIComponent(camera.name)}/frame?t=${Date.now()}`;
+  });
+
+  // Power / record / delete camera from its own page (M14.9).
   document.getElementById('camera-record')?.addEventListener('click', async () => {
     const nextRecord = !camera.record_enabled;
     try {
