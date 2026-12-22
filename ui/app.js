@@ -1326,7 +1326,7 @@ async function renderCamera(name) {
         <div class="badges">${badges}</div>
       </div>
       <div class="camera-actions">
-        ${camera.enabled ? '' : '<button type="button" id="camera-frame">Получить кадр</button>'}
+        <button type="button" id="camera-frame">Получить кадр</button>
         <button type="button" id="camera-record">${camera.record_enabled ? 'Отключить запись' : 'Включить запись'}</button>
         <button type="button" id="camera-power">${camera.enabled ? 'Выключить' : 'Включить'}</button>
         <button type="button" id="camera-remove" class="danger">Удалить</button>
@@ -1334,11 +1334,10 @@ async function renderCamera(name) {
       </div>
     </section>
     <div id="camera-action-status" class="muted small" style="margin-bottom:.8rem"></div>
-    ${camera.enabled ? '' : `
     <section class="panel" id="camera-frame-panel" style="display:none;margin-bottom:1rem">
-      <h3 class="section-title" style="margin:0 0 .5rem">Кадр с выключенной камеры</h3>
+      <h3 class="section-title" style="margin:0 0 .5rem">Кадр по запросу</h3>
       <img id="camera-frame-img" class="camera-preview" alt="Кадр с камеры">
-    </section>`}
+    </section>
     <section class="camera-layout">
       <div>
         <div class="live-tabs">
@@ -1444,9 +1443,18 @@ async function renderCamera(name) {
     try {
       await setCameraEnabled(camera.name, nextEnabled);
       actionStatus.textContent = nextEnabled
-        ? 'Камера включена. Перезапустите Strazh для начала захвата.'
+        ? 'Камера включена. Перезапустите Strazh для начала захвата; пока показан кадр по запросу.'
         : 'Камера выключена. Перезапустите Strazh для остановки захвата.';
-      renderCamera(name);
+      if (nextEnabled) {
+        const panel = document.getElementById('camera-frame-panel');
+        const img = document.getElementById('camera-frame-img');
+        if (panel && img) {
+          panel.style.display = 'block';
+          img.src = `/api/cameras/${encodeURIComponent(camera.name)}/frame?t=${Date.now()}`;
+        }
+      } else {
+        renderCamera(name);
+      }
     } catch (error) {
       actionStatus.textContent = `Ошибка: ${error.message}`;
     }
