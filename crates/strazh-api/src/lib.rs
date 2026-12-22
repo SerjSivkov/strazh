@@ -433,6 +433,10 @@ pub fn router(state: ApiState) -> Router {
             get(camera_order_handler).put(camera_order_update_handler),
         )
         .route(
+            "/api/settings/camera-names",
+            get(camera_names_handler).put(camera_names_update_handler),
+        )
+        .route(
             "/api/cameras/:camera/motion",
             get(camera_motion_handler)
                 .patch(camera_motion_update_handler)
@@ -659,13 +663,25 @@ async fn birdseye_info_handler(
 }
 
 async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>> {
+    // P0: name overrides saved by the UI editor (falls back to config YAML).
+    let name_overrides: std::collections::BTreeMap<String, String> = state
+        .db_path
+        .as_ref()
+        .and_then(|path| RecordDb::open(path).ok())
+        .and_then(|db| db.get_setting("camera_names").ok())
+        .flatten()
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default();
     let cameras = state
         .config
         .cameras
         .values()
         .map(|camera| CameraInfo {
             name: camera.name.clone(),
-            friendly_name: camera.friendly_name.clone(),
+            friendly_name: name_overrides
+                .get(&camera.name)
+                .cloned()
+                .unwrap_or_else(|| camera.friendly_name.clone()),
             enabled: camera.enabled,
             detect_enabled: camera.detect.enabled,
             width: camera.detect.width,
@@ -1442,6 +1458,79 @@ async fn camera_order_update_handler(
 
     Ok(Json(CameraOrderResponse {
         cameras,
+        source: "database".to_string(),
+    }))
+}
+
+/// Display names (friendly_name) overrides per camera, stored in settings.
+#[derive(Debug, Serialize)]
+struct CameraNamesResponse {
+    names: std::collections::BTreeMap<String, String>,
+    source: String,
+}
+
+async fn camera_names_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<CameraNamesResponse>, ApiError> {
+    let db_path = events_db(&state)?;
+    let stored = tokio::task::spawn_blocking(move || -> Result<Option<String>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.get_setting("camera_names")?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    let (names, source) = match stored {
+        Some(json) => (
+            serde_json::from_str::<std::collections::BTreeMap<String, String>>(&json)
+                .unwrap_or_default(),
+            "database".to_string(),
+        ),
+        None => (std::collections::BTreeMap::new(), "config".to_string()),
+    };
+    Ok(Json(CameraNamesResponse { names, source }))
+}
+
+async fn camera_names_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<CameraNamesResponse>, ApiError> {
+    let names: std::collections::BTreeMap<String, String> = body
+        .get("names")
+        .and_then(|value| value.as_object())
+        .map(|map| {
+            map.iter()
+                .filter_map(|(key, value)| {
+                    value.as_str().map(|name| (key.clone(), name.to_string()))
+                })
+                .collect()
+        })
+        .ok_or_else(|| ApiError::bad_request("names must be an object"))?;
+
+    for camera in names.keys() {
+        ensure_camera(&state, camera)?;
+    }
+    for name in names.values() {
+        if name.trim().is_empty() || name.len() > 128 {
+            return Err(ApiError::bad_request(
+                "camera name must be 1..128 characters",
+            ));
+        }
+    }
+
+    let value =
+        serde_json::to_string(&names).map_err(|error| ApiError::internal(error.to_string()))?;
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        db.set_setting("camera_names", &value)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+
+    Ok(Json(CameraNamesResponse {
+        names,
         source: "database".to_string(),
     }))
 }
@@ -3265,6 +3354,55 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(json["days"]["cam"], 1);
         assert_eq!(json["source"], "database");
+    }
+
+    #[tokio::test]
+    async fn camera_names_roundtrip_and_validation() {
+        let mut state = test_state();
+        state.db_path = Some(
+            std::env::temp_dir().join(format!("strazh-camera-names-{}.db", std::process::id())),
+        );
+        let _ = std::fs::remove_file(state.db_path.as_ref().unwrap());
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/camera-names")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"names":{"cam":"Новое имя"}}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/settings/camera-names")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["names"]["cam"], "Новое имя");
+
+        // Unknown camera rejected.
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/camera-names")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"names":{"bogus":"x"}}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_file(format!("strazh-camera-names-{}.db", std::process::id()));
     }
 
     #[tokio::test]
