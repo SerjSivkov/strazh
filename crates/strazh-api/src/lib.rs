@@ -93,7 +93,7 @@ impl IntoResponse for ApiError {
 }
 
 fn ensure_camera(state: &ApiState, camera: &str) -> Result<(), ApiError> {
-    if state.config.cameras.contains_key(camera) {
+    if state.config_snapshot().cameras.contains_key(camera) {
         Ok(())
     } else {
         Err(ApiError::not_found(format!("camera {camera} not found")))
@@ -264,7 +264,8 @@ type FrameCache = Arc<Mutex<std::collections::HashMap<String, (std::time::Instan
 /// Everything a handler needs; cheap to clone.
 #[derive(Clone)]
 pub struct ApiState {
-    pub config: Arc<NvrConfig>,
+    /// Live config cache; refreshed from SQLite `config` on every mutation (M17.2).
+    config: Arc<std::sync::RwLock<Arc<NvrConfig>>>,
     /// Original YAML, returned verbatim by `/api/config` like Frigate.
     pub config_yaml: Arc<String>,
     /// Path to the config file on disk (for the PUT editor, if writable).
@@ -303,9 +304,46 @@ pub struct ApiState {
 }
 
 impl ApiState {
+    /// Snapshot of the current config (cheap Arc clone).
+    pub fn config_snapshot(&self) -> Arc<NvrConfig> {
+        Arc::clone(
+            &self
+                .config
+                .read()
+                .unwrap_or_else(|poison| poison.into_inner()),
+        )
+    }
+
+    /// Replace the in-memory config cache after a successful DB write.
+    pub fn set_config_cache(&self, config: NvrConfig) {
+        *self
+            .config
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner()) = Arc::new(config);
+    }
+
+    /// Reload the canonical config from SQLite (M17.2). Returns the new version.
+    pub async fn reload_config_from_db(&self) -> Result<i64, ApiError> {
+        let db_path = events_db(self)?;
+        let (version, json) =
+            tokio::task::spawn_blocking(move || -> Result<(i64, String), ApiError> {
+                let db = RecordDb::open(&db_path)?;
+                match db.get_config()? {
+                    Some((version, json, _)) => Ok((version, json)),
+                    None => Err(ApiError::unavailable("canonical config is not imported")),
+                }
+            })
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))??;
+        let config = NvrConfig::from_json_str(&json)
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+        self.set_config_cache(config);
+        Ok(version)
+    }
+
     pub fn new(config: NvrConfig, config_yaml: impl Into<String>) -> Self {
         Self {
-            config: Arc::new(config),
+            config: Arc::new(std::sync::RwLock::new(Arc::new(config))),
             config_yaml: Arc::new(config_yaml.into()),
             config_path: None,
             stats: Arc::new(Stats::new()),
@@ -406,7 +444,7 @@ pub async fn auth_middleware(
     request: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
-    let auth = &state.config.auth;
+    let auth = &state.config_snapshot().auth;
     // P0.2: liveness endpoints must stay public so the Docker HEALTHCHECK and
     // basic readiness probes work even when auth is enabled. Static UI assets
     // must be public too so the login form can load before authentication.
@@ -484,6 +522,26 @@ pub async fn auth_middleware(
     next.run(request).await
 }
 
+/// Refresh the live config cache after successful settings mutations (M17.2).
+async fn config_sync_middleware(
+    State(state): State<ApiState>,
+    request: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let path = request.uri().path().to_string();
+    let method = request.method().clone();
+    let response = next.run(request).await;
+    if response.status().is_success()
+        && (method == Method::PUT || method == Method::PATCH)
+        && (path.starts_with("/api/settings/")
+            || path.starts_with("/api/cameras/") && path.ends_with("/motion"))
+    {
+        // Best-effort: ignore when canonical config has not been imported yet.
+        let _ = state.reload_config_from_db().await;
+    }
+    response
+}
+
 pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/", get(ui_index_handler))
@@ -534,6 +592,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/config",
             get(config_handler).put(config_update_handler),
+        )
+        .route(
+            "/api/config/canonical",
+            get(canonical_config_handler).put(canonical_config_update_handler),
         )
         .route(
             "/api/settings/retention",
@@ -621,6 +683,12 @@ pub fn router(state: ApiState) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth_middleware,
+        ))
+        // M17.2: every successful settings mutation refreshes the live config
+        // cache from SQLite so auth/cameras/record flags stay in sync.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            config_sync_middleware,
         ))
         // P1.11: cross-origin mutating requests are rejected when they carry
         // an Origin header that does not match the request's Host (basic auth
@@ -828,7 +896,7 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
         .unwrap_or_else(|| state.record_cameras.clone());
 
     let cameras = state
-        .config
+        .config_snapshot()
         .cameras
         .values()
         .filter(|camera| !cam_state.deleted.contains(&camera.name))
@@ -850,7 +918,7 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
             height: camera.detect.height,
             fps: camera.detect.fps,
             zones: camera.zones.keys().cloned().collect(),
-            record_enabled: camera.record_enabled(&state.config.record)
+            record_enabled: camera.record_enabled(&state.config_snapshot().record)
                 && (record_allowed.is_empty()
                     || record_allowed.iter().any(|name| name == &camera.name))
                 && !cam_state.record_disabled.contains(&camera.name),
@@ -945,7 +1013,7 @@ fn camera_motion_base(
     camera: &str,
 ) -> Result<strazh_core::MotionConfig, ApiError> {
     state
-        .config
+        .config_snapshot()
         .cameras
         .get(camera)
         .map(|camera| camera.motion.clone())
@@ -1084,7 +1152,7 @@ async fn camera_frame_handler(
     AxumPath(camera): AxumPath<String>,
 ) -> Result<Response, ApiError> {
     let config = state
-        .config
+        .config_snapshot()
         .cameras
         .get(&camera)
         .ok_or_else(|| ApiError::not_found("camera not found"))?
@@ -1153,7 +1221,7 @@ async fn camera_frame_handler(
 }
 
 async fn index_handler(State(state): State<ApiState>) -> Response {
-    let cameras = state.config.cameras.len();
+    let cameras = state.config_snapshot().cameras.len();
     let html = format!(
         r#"<!doctype html>
 <html lang="en">
@@ -1202,7 +1270,7 @@ struct LoginBody {
 }
 
 fn auth_enabled(state: &ApiState) -> bool {
-    state.config.auth.configured()
+    state.config_snapshot().auth.configured()
 }
 
 fn has_session_or_basic(state: &ApiState, headers: &HeaderMap) -> bool {
@@ -1215,10 +1283,10 @@ fn has_session_or_basic(state: &ApiState, headers: &HeaderMap) -> bool {
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
-    if !state.config.auth.token.is_empty()
+    if !state.config_snapshot().auth.token.is_empty()
         && ct_eq(
             header.as_bytes(),
-            format!("Bearer {}", state.config.auth.token).as_bytes(),
+            format!("Bearer {}", state.config_snapshot().auth.token).as_bytes(),
         )
     {
         return true;
@@ -1229,8 +1297,13 @@ fn has_session_or_basic(state: &ApiState, headers: &HeaderMap) -> bool {
         {
             if let Ok(pair) = std::str::from_utf8(&decoded) {
                 if let Some((user, password)) = pair.split_once(':') {
-                    return ct_eq(user.as_bytes(), state.config.auth.user.as_bytes())
-                        && ct_eq(password.as_bytes(), state.config.auth.password.as_bytes());
+                    return ct_eq(
+                        user.as_bytes(),
+                        state.config_snapshot().auth.user.as_bytes(),
+                    ) && ct_eq(
+                        password.as_bytes(),
+                        state.config_snapshot().auth.password.as_bytes(),
+                    );
                 }
             }
         }
@@ -1260,10 +1333,13 @@ async fn auth_login_handler(
     if !auth_enabled(&state) {
         return Json(serde_json::json!({"success": true})).into_response();
     }
-    let user_ok = ct_eq(body.user.as_bytes(), state.config.auth.user.as_bytes());
+    let user_ok = ct_eq(
+        body.user.as_bytes(),
+        state.config_snapshot().auth.user.as_bytes(),
+    );
     let pass_ok = ct_eq(
         body.password.as_bytes(),
-        state.config.auth.password.as_bytes(),
+        state.config_snapshot().auth.password.as_bytes(),
     );
     if !user_ok || !pass_ok {
         let mut response = (
@@ -1401,6 +1477,78 @@ fn redact_config_yaml(yaml: &str) -> String {
     };
     redact_value(&mut value);
     serde_yaml::to_string(&value).unwrap_or_else(|_| REDACTED.to_string())
+}
+
+/// Canonical config stored in SQLite (M17.2). Secrets are redacted like /api/config.
+async fn canonical_config_handler(State(state): State<ApiState>) -> Result<Response, ApiError> {
+    let db_path = events_db(&state)?;
+    let stored =
+        tokio::task::spawn_blocking(move || -> Result<Option<(i64, String, f64)>, ApiError> {
+            Ok(RecordDb::open(&db_path)?.get_config()?)
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))??;
+    match stored {
+        Some((version, json, updated_at)) => {
+            let redacted = redact_config_yaml(&json);
+            Ok((
+                StatusCode::OK,
+                [(header::CACHE_CONTROL, "no-store")],
+                Json(serde_json::json!({
+                    "version": version,
+                    "updated_at": updated_at,
+                    "config": serde_yaml::from_str::<serde_yaml::Value>(&redacted).unwrap_or(serde_yaml::Value::Null),
+                })),
+            )
+                .into_response())
+        }
+        None => Ok((
+            StatusCode::OK,
+            Json(serde_json::json!({"version": 0, "config": null})),
+        )
+            .into_response()),
+    }
+}
+
+/// Replace the canonical config in SQLite and refresh the live cache (M17.2).
+async fn canonical_config_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let config_value = body
+        .get("config")
+        .ok_or_else(|| ApiError::bad_request("config is required"))?
+        .clone();
+    let db_path = events_db(&state)?;
+    let write_lock = Arc::clone(&state.config_write_lock);
+    let version = tokio::task::spawn_blocking(move || -> Result<i64, ApiError> {
+        let _guard = write_lock
+            .lock()
+            .map_err(|error| ApiError::internal(format!("config lock poisoned: {error}")))?;
+        let mut db = RecordDb::open(&db_path)?;
+        // Restore secrets when the client sends redacted placeholders.
+        let current = db
+            .get_config()?
+            .map(|(_, json, _)| json)
+            .unwrap_or_default();
+        let merged = merge_redacted_secrets(
+            &serde_json::to_string(&config_value)
+                .map_err(|error| ApiError::internal(error.to_string()))?,
+            &current,
+        );
+        let parsed = NvrConfig::from_json_str(&merged)
+            .map_err(|error| ApiError::bad_request(format!("invalid config: {error}")))?;
+        let canonical = parsed
+            .to_json_string()
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+        Ok(db.set_config(&canonical)?)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    state.reload_config_from_db().await?;
+    Ok(Json(
+        serde_json::json!({"success": true, "version": version}),
+    ))
 }
 
 async fn config_handler(State(state): State<ApiState>) -> Response {
@@ -1609,7 +1757,7 @@ struct RetentionCamerasResponse {
 async fn retention_cameras_handler(
     State(state): State<ApiState>,
 ) -> Result<Json<RetentionCamerasResponse>, ApiError> {
-    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let all: Vec<String> = state.config_snapshot().cameras.keys().cloned().collect();
     let db_path = events_db(&state)?;
     let stored = tokio::task::spawn_blocking(move || -> Result<Option<String>, ApiError> {
         let db = RecordDb::open(&db_path)?;
@@ -1662,7 +1810,7 @@ async fn retention_cameras_update_handler(
     .await
     .map_err(|error| ApiError::internal(error.to_string()))??;
 
-    let all = state.config.cameras.keys().cloned().collect();
+    let all = state.config_snapshot().cameras.keys().cloned().collect();
     Ok(Json(RetentionCamerasResponse {
         days,
         default_days: state.retention_days,
@@ -1681,7 +1829,7 @@ struct RecordCamerasResponse {
 async fn record_cameras_handler(
     State(state): State<ApiState>,
 ) -> Result<Json<RecordCamerasResponse>, ApiError> {
-    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let all: Vec<String> = state.config_snapshot().cameras.keys().cloned().collect();
     let db_path = events_db(&state)?;
     let stored = tokio::task::spawn_blocking(move || -> Result<Option<String>, ApiError> {
         let db = RecordDb::open(&db_path)?;
@@ -1740,7 +1888,7 @@ async fn record_cameras_update_handler(
     .map_err(|error| ApiError::internal(error.to_string()))??;
 
     // Empty list means "all cameras" (clear the override).
-    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let all: Vec<String> = state.config_snapshot().cameras.keys().cloned().collect();
     let effective = if cameras.is_empty() {
         all.clone()
     } else {
@@ -1764,7 +1912,7 @@ struct CameraOrderResponse {
 async fn camera_order_handler(
     State(state): State<ApiState>,
 ) -> Result<Json<CameraOrderResponse>, ApiError> {
-    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let all: Vec<String> = state.config_snapshot().cameras.keys().cloned().collect();
     let db_path = events_db(&state)?;
     let stored = tokio::task::spawn_blocking(move || -> Result<Option<String>, ApiError> {
         let db = RecordDb::open(&db_path)?;
@@ -1804,7 +1952,7 @@ async fn camera_order_update_handler(
         .ok_or_else(|| ApiError::bad_request("cameras must be an array"))?;
 
     // Validate: every configured camera appears exactly once, no unknown ones.
-    let all: Vec<String> = state.config.cameras.keys().cloned().collect();
+    let all: Vec<String> = state.config_snapshot().cameras.keys().cloned().collect();
     let mut sorted = cameras.clone();
     sorted.sort();
     let mut expected = all.clone();
@@ -1848,7 +1996,7 @@ fn effective_camera_names(
     overrides: &std::collections::BTreeMap<String, String>,
 ) -> std::collections::BTreeMap<String, String> {
     state
-        .config
+        .config_snapshot()
         .cameras
         .iter()
         .map(|(name, camera)| {
@@ -2024,7 +2172,7 @@ async fn camera_groups_handler(
     State(state): State<ApiState>,
 ) -> Result<Json<CameraGroupsResponse>, ApiError> {
     let db_path = events_db(&state)?;
-    let config = Arc::clone(&state.config);
+    let config = state.config_snapshot();
     let stored = tokio::task::spawn_blocking(move || -> Result<CameraGroups, ApiError> {
         Ok(CameraGroups::effective(&config, Some(&db_path)))
     })
@@ -2033,7 +2181,7 @@ async fn camera_groups_handler(
     Ok(Json(CameraGroupsResponse {
         groups: stored.groups,
         camera_groups: stored.camera_groups,
-        all: state.config.cameras.keys().cloned().collect(),
+        all: state.config_snapshot().cameras.keys().cloned().collect(),
     }))
 }
 
@@ -2079,7 +2227,7 @@ async fn camera_groups_update_handler(
     Ok(Json(CameraGroupsResponse {
         groups,
         camera_groups,
-        all: state.config.cameras.keys().cloned().collect(),
+        all: state.config_snapshot().cameras.keys().cloned().collect(),
     }))
 }
 
@@ -2811,7 +2959,7 @@ async fn events_search_handler(
     Query(params): Query<SearchParams>,
 ) -> Result<Json<Vec<SearchHit>>, ApiError> {
     let db_path = events_db(&state)?;
-    let config = state.config.semantic_search.clone();
+    let config = state.config_snapshot().semantic_search.clone();
     if !config.enabled || config.url.trim().is_empty() {
         return Err(ApiError::unavailable("semantic search is disabled"));
     }
