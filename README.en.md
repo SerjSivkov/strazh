@@ -32,7 +32,8 @@ Frigate. It was started as a lower-CPU alternative to Frigate.
   optional HTTP sidecars.
 - **UI:** cameras (with go2rtc Live), events, recordings, multiview (up to 9
   cameras at once + ZIP download), persons, timeline, logs, system, motion
-  tuner with a mask editor.
+  tuner with a mask editor; login form (login/password, cookie session),
+  camera groups, renaming, recording/retention controls, "no signal" placeholder.
 - **Docker:** Debian-based image, API on `:5000`, healthcheck, example
   docker-compose and k3s/Traefik manifests.
 
@@ -141,25 +142,84 @@ cargo build --release --features openvino,ort-dynamic
   --api-addr 127.0.0.1:5000
 ```
 
-## Security
+## Configuration: what lives in YAML vs SQLite
 
-Since 0.2.1 the API has **built-in authentication** (basic auth and/or Bearer
-token). It is disabled by default for backwards compatibility. Enable it in
-`config.yml`:
+`/config/config.yml` **is required at startup** (`docker/entrypoint.sh` checks
+for it, `strazh run --config` parses it via `NvrConfig::load`). It defines the
+basics the runner needs to know what to capture:
+
+- `cameras:` — camera list, stream URLs (`input:` or `ffmpeg.inputs:`),
+  `detect` (fps, width/height, detector), `motion`, `record`, `objects`, `zones`;
+- `auth:` — login/password for the web UI;
+- `detectors:`, `mqtt:`, `telegram:`, `genai:`, `semantic_search:`, `lpr:`,
+  `audio:`, `transcription:`, `face_recognition:` — optional integrations.
+
+UI-managed settings are stored in **SQLite** (`strazh.db`) and survive
+restarts: camera names and groups, display order, enable/disable/delete,
+recording and detection toggles, archive retention (global and per-camera),
+motion masks and thresholds.
+
+Minimal `/config/config.yml` (full example in
+[config/config.example.yml](config/config.example.yml)):
 
 ```yaml
 auth:
   enabled: true
   user: admin
-  password: change-me
-  # token: change-me-too   # or Authorization: Bearer <token>
+  password: change-me          # keep out of git
+
+mqtt:
+  enabled: false
+
+cameras:
+  cam_1:
+    friendly_name: "Entrance 1"
+    enabled: true
+    input: "rtsp://user:password@192.168.1.10:554/stream"
+    detect:
+      enabled: false           # without models, motion + recording work
+      fps: 5
+      width: 1280
+      height: 720
+    record:
+      enabled: true
 ```
 
-When auth is disabled, do not expose port 5000 directly — put it behind a
-reverse proxy with basic auth or a firewall (example:
-[docs/58-traefik.md](docs/58-traefik.md)). Keep secrets (MQTT password,
-Telegram token) out of git: use an untracked `config.yml` or environment
-variables. The `!env` YAML tag is **not supported**.
+> Note: `enabled: true` and `record.enabled: true` in `config.yml` only enable
+> the *capability* of recording. Actual recording to disk is additionally
+> controlled by the UI flags ("Recording to disk" on the System page, or the
+> "Enable recording" button on the camera page) and the
+> `/api/settings/record-cameras` list. The `record` badge on a camera card
+> shows the effective state.
+
+## Security
+
+Since `0.4.29` the web UI has a **login form**: "Login" and "Password" fields
+on the page, an HttpOnly cookie session (`SameSite=Lax`, 12 hours), and a
+"Log out" button. Enable it in `config.yml`:
+
+```yaml
+auth:
+  enabled: true
+  user: admin
+  password: change-me          # keep out of git
+  # token: change-me-too       # optional: Authorization: Bearer <token> for API clients
+```
+
+It is off by default for backwards compatibility. When auth is disabled,
+**do not expose port 5000 directly** — protect it with a reverse proxy or
+firewall. API clients can still authenticate with `Authorization: Bearer` or
+HTTP Basic, but the server never sends `WWW-Authenticate: Basic`, so browsers
+do not show a native credential popup instead of the login form.
+
+Secrets (`auth.password`, `auth.token`, `mqtt.password`, `telegram.bot_token`)
+must not be committed: keep `config.yml` outside git with mode `600`, or use
+environment variables on the reverse proxy. The `!env` YAML tag is **not
+supported** (secrets come only from the file; `STRAZH_TELEGRAM_TOKEN` is not
+read by Rust code yet — see [docs/74-audit-2026-12.md](docs/74-audit-2026-12.md)).
+If Traefik sits in front of Strazh, do not attach a `basicAuth` middleware to
+its ingress — it intercepts requests before the login form (see
+[docs/58-traefik.md](docs/58-traefik.md)).
 
 ## Troubleshooting
 
@@ -169,7 +229,7 @@ variables. The `!env` YAML tag is **not supported**.
 | Camera does not connect | is the config URL reachable from the host? `docker logs strazh`, `ffmpeg -i <url>` |
 | No events | detector disabled or no motion at night; check `/api/stats` |
 | Port 5000 busy | change the mapping in `docker-compose.yml` |
-| No recording | check `--record-dir` / `STRAZH_RECORD` and free disk space |
+| No recording | check `--record-dir` / `STRAZH_RECORD`, free disk space, and recording flags on the System / camera page |
 
 For motion debugging use `--debug-dir` (PGM+JSON frames), see docs/53.
 
@@ -194,12 +254,16 @@ Methods: [docs/54](docs/54-motion-bench.md),
 
 ## UI
 
-- **Cameras** — grid with 1 fps preview, go2rtc Live, motion tuner and masks.
+- **Cameras** — grouped grid with 1 fps preview, go2rtc Live, motion tuner and
+  masks; drag-and-drop ordering of cameras and groups, renaming, on-demand
+  frame, "no signal" placeholder, recording/detection/power buttons.
 - **Events** — filters (camera/label/plate/period), bulk operations, semantic
   search, detail modal with snapshot and clip.
 - **Recordings** — day/hour summary, HLS player.
+- **Multiview** — up to 9 cameras (Live/archive), sync controls, ZIP download.
 - **Persons** — known/unknown faces, photos, manual correction.
-- **Timeline / Logs / System** — review statuses, text summaries, metrics.
+- **Timeline / Logs / System** — review statuses, text summaries, host and
+  container metrics, recording/retention controls, config editor, restart button.
 
 ## Architecture
 
@@ -220,9 +284,9 @@ Decisions: [architecture/](architecture/), overview — [docs/04-architecture.md
 
 ## Documentation
 
-- [docs/](docs/) — 68 documents: benchmarks, API, config, deployment, UI.
+- [docs/](docs/) — 75 documents: benchmarks, API, config, deployment, UI.
 - [docs/57-docker.md](docs/57-docker.md) — Docker.
-- [docs/58-traefik.md](docs/58-traefik.md) — HTTPS and basic auth.
+- [docs/58-traefik.md](docs/58-traefik.md) — HTTPS via Traefik.
 - [docs/60-frigate-parity.md](docs/60-frigate-parity.md) — feature coverage.
 - [TODO.md](TODO.md) — roadmap and status.
 

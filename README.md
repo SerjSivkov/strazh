@@ -32,7 +32,9 @@ Frigate, но не использует его код или процессы. �
   опциональные HTTP-сайдкары.
 - **UI:** камеры (включая Live через go2rtc), события, записи, мультивью
   (до 9 камер одновременно + ZIP-скачивание), персоны, таймлайн, логи,
-  система, motion tuner с редактором масок.
+  система, motion tuner с редактором масок; форма входа (логин/пароль,
+  cookie-сессия), группы камер, переименование, настройка записи и хранения
+  архивов, заглушка «нет изображения» для камер без сигнала.
 - **Docker:** образ на базе Debian, API на `:5000`, healthcheck, пример
   docker-compose и k3s/Traefik-манифесты.
 
@@ -139,24 +141,83 @@ cargo build --release --features openvino,ort-dynamic
   --api-addr 127.0.0.1:5000
 ```
 
-## Безопасность
+## Конфигурация: что в YAML, что в БД
 
-С versions 0.2.1 в API есть **встроенная аутентификация** (basic auth и/или
-Bearer-токен). По умолчанию выключена для обратной совместимости. Включите её
-в `config.yml`:
+`/config/config.yml` **нужен при запуске** (`docker/entrypoint.sh` проверяет его
+наличие, `strazh run --config` парсит через `NvrConfig::load`). В нём задаются
+базовые вещи, без которых раннер не знает, что захватывать:
+
+- `cameras:` — список камер, URL streams (`input:` или `ffmpeg.inputs:`),
+  `detect` (fps, width/height, detector), `motion`, `record`, `objects`, `zones`;
+- `auth:` — логин/пароль для входа в UI;
+- `detectors:`, `mqtt:`, `telegram:`, `genai:`, `semantic_search:`, `lpr:`,
+  `audio:`, `transcription:`, `face_recognition:` — опциональные интеграции.
+
+Пользовательские настройки из UI сохраняются в **SQLite** (`strazh.db`) и
+переживают перезапуск: названия и группы камер, порядок отображения,
+включение/выключение и удаление камер, запись на диск и распознавание,
+срок хранения архивов (общий и по камерам), motion-маски и пороги.
+
+Минимальный пример `/config/config.yml` (полный — в
+[config/config.example.yml](config/config.example.yml)):
 
 ```yaml
 auth:
   enabled: true
   user: admin
-  password: change-me
-  # token: change-me-too   # или Authorization: Bearer <token>
+  password: change-me          # не коммитьте в git
+
+mqtt:
+  enabled: false
+
+cameras:
+  cam_1:
+    friendly_name: "Подъезд 1"
+    enabled: true
+    input: "rtsp://user:password@192.168.1.10:554/stream"
+    detect:
+      enabled: false           # без моделей работает motion + запись
+      fps: 5
+      width: 1280
+      height: 720
+    record:
+      enabled: true
 ```
 
-Если аутентификация выключена — не публикуйте порт 5000 наружу, закройте его
-reverse proxy с basic auth или firewall (пример: [docs/58-traefik.md](docs/58-traefik.md)).
-Секреты (MQTT-пароль, Telegram token) не коммитьте: держите `config.yml` вне git
-или используйте переменные окружения. `!env`-тег в YAML **не поддерживается**.
+> Важно: флаги в `config.yml` (`enabled: true`, `record.enabled: true`) задают
+> *возможность* записи, а реальная запись на диск дополнительно управляется
+> флагами в UI («Настройки записи на диск» на странице «Система» или кнопка
+> «Включить запись» на странице камеры) и списком `/api/settings/record-cameras`.
+> Бейдж `record` на карточке камеры показывает итоговое состояние.
+
+## Безопасность
+
+С `0.4.29` в веб-интерфейсе **форма входа**: поля «Логин» и «Пароль» на
+странице, HttpOnly cookie-сессия (`SameSite=Lax`, 12 часов), кнопка «Выйти».
+Включите её в `config.yml`:
+
+```yaml
+auth:
+  enabled: true
+  user: admin
+  password: change-me          # держите вне git
+  # token: change-me-too       # опционально: Authorization: Bearer <token> для API
+```
+
+По умолчанию `auth.enabled: false` (обратная совместимость). Если аутентификация
+выключена, **не публикуйте порт 5000 напрямую** — закройте его reverse proxy
+или firewall. Для API-клиентов по-прежнему принимаются `Authorization: Bearer`
+и HTTP Basic, но браузеру `WWW-Authenticate: Basic` не отправляется, поэтому
+нативное окно логина не всплывает.
+
+Секреты (`auth.password`, `auth.token`, `mqtt.password`, `telegram.bot_token`)
+не коммитьте: держите `config.yml` вне git с правами `600` или задавайте их
+через переменные окружения на reverse proxy. YAML-тег `!env` **не поддерживается**
+(секреты берутся только из файла; `STRAZH_TELEGRAM_TOKEN` пока не читается
+Rust-кодом — см. [docs/74-audit-2026-12.md](docs/74-audit-2026-12.md)).
+Если Traefik стоит перед Strazh, не вешайте на ingress `basicAuth` middleware —
+он перехватывает запросы раньше формы входа (пример настройки:
+[docs/58-traefik.md](docs/58-traefik.md)).
 
 ## Устранение неполадок
 
@@ -166,7 +227,7 @@ reverse proxy с basic auth или firewall (пример: [docs/58-traefik.md](
 | Камера не подключается | URL из конфига доступен с хоста? `docker logs strazh`, `ffmpeg -i <url>` |
 | Нет событий | детектор выключен или ночь/нет движения; проверьте `/api/stats` |
 | Порт 5000 занят | измените mapping в `docker-compose.yml` |
-| Нет записи | проверьте `--record-dir`/`STRAZH_RECORD` и свободное место |
+| Нет записи | проверьте `--record-dir`/`STRAZH_RECORD`, свободное место и флаги записи на странице «Система» / камеры |
 
 Для отладки движения: `--debug-dir` (PGM+JSON кадры), см. docs/53.
 
@@ -191,12 +252,17 @@ reverse proxy с basic auth или firewall (пример: [docs/58-traefik.md](
 
 ## Интерфейс
 
-- **Камеры** — сетка с preview 1 fps, Live (go2rtc), motion tuner и маски.
+- **Камеры** — сетка по группам с preview 1 fps, Live (go2rtc), motion tuner и
+  маски; drag&drop порядка камер и групп, переименование, кадр по запросу,
+  заглушка «нет изображения», кнопки записи/распознавания/включения.
 - **События** — фильтры (камера/label/номер/период), массовые операции,
   семантический поиск, карточка со снапшотом и клипом.
 - **Записи** — сводка по дням/часам, HLS-плеер.
+- **Мультивью** — до 9 камер (Live/архив), синхронное управление, ZIP-выгрузка.
 - **Персоны** — известные/неизвестные лица, фото, ручная корректировка.
-- **Таймлайн / Логи / Система** — review-статусы, текстовые сводки, метрики.
+- **Таймлайн / Логи / Система** — review-статусы, текстовые сводки, метрики
+  хоста и контейнеров, управление записью и хранением, редактор конфига,
+  кнопка перезапуска Strazh.
 
 ## Архитектура
 
@@ -219,7 +285,7 @@ reverse proxy с basic auth или firewall (пример: [docs/58-traefik.md](
 
 - [docs/](docs/) — 75 документов: бенчмарки, API, конфиг, деплой, UI.
 - [docs/57-docker.md](docs/57-docker.md) — Docker.
-- [docs/58-traefik.md](docs/58-traefik.md) — HTTPS и basic auth.
+- [docs/58-traefik.md](docs/58-traefik.md) — HTTPS через Traefik.
 - [docs/60-frigate-parity.md](docs/60-frigate-parity.md) — что реализовано.
 - [TODO.md](TODO.md) — план и статус этапов.
 
