@@ -400,13 +400,17 @@ pub async fn auth_middleware(
 ) -> Response {
     let auth = &state.config.auth;
     // P0.2: liveness endpoints must stay public so the Docker HEALTHCHECK and
-    // basic readiness probes work even when auth is enabled.
+    // basic readiness probes work even when auth is enabled. Static UI assets
+    // must be public too so the login form can load before authentication.
     let path = request.uri().path();
     if path == "/api/version"
         || path == "/status"
         || path == "/"
         || path == "/api/auth/login"
         || path == "/api/auth/session"
+        || path.starts_with("/assets/")
+        || path == "/sw.js"
+        || path == "/manifest.webmanifest"
     {
         return next.run(request).await;
     }
@@ -424,9 +428,6 @@ pub async fn auth_middleware(
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
-
-    // P2.1: constant-time byte comparison to avoid leaking credentials via
-    // early-exit timing.
 
     // P2.1: constant-time byte comparison to avoid leaking credentials via
     // early-exit timing.
