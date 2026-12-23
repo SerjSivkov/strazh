@@ -17,18 +17,18 @@ RETAIN_DAYS="${STRAZH_RETAIN_DAYS:-3}"
 RECORD="${STRAZH_RECORD:-1}"
 RECORD_CAMERAS="${STRAZH_RECORD_CAMERAS:-}"
 
-if [ ! -f "$CONFIG" ]; then
-    echo "strazh: config not found: $CONFIG" >&2
-    exit 1
-fi
-
+# M17.3: YAML config is optional once imported into SQLite (`strazh config import`).
+# If present, pass it for backwards compatibility; otherwise the runner loads
+# the canonical config from $DB_PATH.
 mkdir -p "$CACHE_DIR" "$PREVIEW_DIR" "$VOD_DIR" "$SNAPSHOT_DIR"
 
 export STRAZH_TELEGRAM_TOKEN="${STRAZH_TELEGRAM_TOKEN:-}"
 
 # Keep user-provided arguments (e.g. --duration 120) and append our flags.
-set -- run \
-    --config "$CONFIG" \
+if [ -f "$CONFIG" ]; then
+    set -- --config "$CONFIG"
+fi
+set -- run "$@" \
     --ffmpeg "${STRAZH_FFMPEG:-ffmpeg}" \
     --api-addr "$API_ADDR" \
     --stats-interval "${STRAZH_STATS_INTERVAL:-10}" \

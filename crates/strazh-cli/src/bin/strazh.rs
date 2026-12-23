@@ -369,16 +369,16 @@ struct Cli {
 enum Command {
     /// Parse a config and print the effective per-camera plan.
     Validate {
-        /// Path to a Frigate-compatible YAML config.
+        /// Path to a Frigate-compatible YAML config (optional when imported into SQLite).
         #[arg(long, short)]
-        config: String,
+        config: Option<String>,
     },
 
     /// Run capture + motion (+ optional recording) until stopped.
     Run {
-        /// Path to a Frigate-compatible YAML config.
+        /// Path to a Frigate-compatible YAML config (optional when imported into SQLite).
         #[arg(long, short)]
-        config: String,
+        config: Option<String>,
 
         /// Run duration in seconds; 0 means until Ctrl-C.
         #[arg(long, default_value_t = 0)]
@@ -527,9 +527,9 @@ enum Command {
 
     /// Serve only the HTTP API (version, config, stats).
     Serve {
-        /// Path to a Frigate-compatible YAML config.
+        /// Path to a Frigate-compatible YAML config (optional when imported into SQLite).
         #[arg(long, short)]
-        config: String,
+        config: Option<String>,
 
         /// Listen address.
         #[arg(long, default_value = "0.0.0.0:5000")]
@@ -782,7 +782,11 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Command::Validate { config } => validate(&config),
+        Command::Validate { config } => validate(
+            config
+                .as_deref()
+                .context("--config is required for validate")?,
+        ),
         Command::Run {
             config,
             duration,
@@ -872,7 +876,7 @@ fn main() -> Result<()> {
                 .map(|dir| Arc::new(strazh_record::Birdseye::new(PathBuf::from(dir), 320, 3)));
 
             run(
-                &config,
+                config.as_deref(),
                 duration,
                 RunOptions {
                     ffmpeg,
@@ -921,7 +925,7 @@ fn main() -> Result<()> {
             ffmpeg,
             live_url,
         } => serve_api(
-            &config,
+            config.as_deref(),
             &addr,
             db_path,
             preview_dir,
@@ -1050,7 +1054,7 @@ fn export_clip_command(
 
 #[allow(clippy::too_many_arguments)]
 fn serve_api(
-    config_path: &str,
+    config_path: Option<&str>,
     addr: &str,
     db_path: Option<String>,
     preview_dir: Option<String>,
@@ -1061,12 +1065,12 @@ fn serve_api(
     ffmpeg: String,
     live_url: Option<String>,
 ) -> Result<()> {
-    let yaml = std::fs::read_to_string(config_path)
-        .with_context(|| format!("failed to read config {config_path}"))?;
-    let config = NvrConfig::from_yaml_str(&yaml)?;
-
+    let (config, yaml) = load_effective_config(
+        config_path,
+        db_path.as_deref().map(PathBuf::from).as_deref(),
+    )?;
     let mut state = ApiState::new(config, yaml);
-    state.config_path = Some(PathBuf::from(config_path));
+    state.config_path = config_path.map(PathBuf::from);
     state.db_path = db_path.map(PathBuf::from);
     state.preview_dir = preview_dir.map(PathBuf::from);
     state.snapshot_dir = snapshot_dir.map(PathBuf::from);
@@ -1453,12 +1457,43 @@ fn face_command(
     Ok(())
 }
 
-fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>) -> Result<()> {
+/// Load the effective config: canonical SQLite blob when present, otherwise
+/// YAML from `--config` (M17.3). Keeps existing deployments working unchanged.
+fn load_effective_config(
+    config_path: Option<&str>,
+    db_path: Option<&std::path::Path>,
+) -> Result<(NvrConfig, String)> {
+    if let (Some(_), Some(db)) = (config_path, db_path) {
+        if let Ok(db) = RecordDb::open(db) {
+            if let Ok(Some((_, json, _))) = db.get_config() {
+                if let Ok(config) = NvrConfig::from_json_str(&json) {
+                    return Ok((config, json));
+                }
+            }
+        }
+    }
+    if let Some(path) = config_path {
+        let yaml = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read config {path}"))?;
+        let config = NvrConfig::from_yaml_str(&yaml)
+            .with_context(|| format!("failed to load config {path}"))?;
+        return Ok((config, yaml));
+    }
+    anyhow::bail!(
+        "no config: pass --config <file> or import into the database with `strazh config import`"
+    )
+}
+
+fn run(
+    config_path: Option<&str>,
+    duration: u64,
+    options: RunOptions,
+    only: Vec<String>,
+) -> Result<()> {
     let mut options = options;
-    let config = Arc::new(
-        NvrConfig::load(config_path)
-            .with_context(|| format!("failed to load config {config_path}"))?,
-    );
+    let (config_owned, config_yaml) =
+        load_effective_config(config_path, options.db_path.as_deref())?;
+    let config = Arc::new(config_owned);
 
     #[cfg(feature = "ort-dynamic")]
     {
@@ -1493,11 +1528,8 @@ fn run(config_path: &str, duration: u64, options: RunOptions, only: Vec<String>)
     }
 
     if let Some(addr) = &options.api_addr {
-        let yaml = std::fs::read_to_string(config_path).unwrap_or_default();
-        let mut state = ApiState::new((*config).clone(), yaml);
-        // P0.2: expose the config path so PUT /api/config works in the normal
-        // runner (not only in the standalone `serve` subcommand).
-        state.config_path = Some(PathBuf::from(config_path));
+        let mut state = ApiState::new((*config).clone(), config_yaml.clone());
+        state.config_path = config_path.map(PathBuf::from);
         state.stats = Arc::clone(&options.stats);
         state.events = options.events.clone();
         state.db_path = options.db_path.clone();
