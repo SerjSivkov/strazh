@@ -680,6 +680,9 @@ pub struct CameraConfig {
     #[serde(skip)]
     pub name: String,
     pub friendly_name: String,
+    /// Group name (M16.3); YAML fallback when SQLite has no override.
+    #[serde(default)]
+    pub group: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
     pub ui: UiConfig,
@@ -774,6 +777,13 @@ impl NvrConfig {
     }
 }
 
+/// Top-level `camera_groups:` section (M16.3).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CameraGroupsConfig {
+    pub groups: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NvrConfig {
@@ -793,6 +803,8 @@ pub struct NvrConfig {
     pub semantic_search: SemanticSearchConfig,
     pub live: LiveConfig,
     pub go2rtc: serde_yaml::Value,
+    /// Ordered camera group names (M16.3); YAML fallback for SQLite `camera_groups`.
+    pub camera_groups: CameraGroupsConfig,
     pub cameras: BTreeMap<String, CameraConfig>,
 }
 

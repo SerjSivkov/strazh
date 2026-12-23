@@ -1963,6 +1963,29 @@ impl CameraGroups {
             .and_then(|json| serde_json::from_str(&json).ok())
             .unwrap_or_default()
     }
+
+    /// Effective groups: SQLite overrides take precedence, otherwise fall back
+    /// to `camera_groups.groups` and `camera.group` in the YAML config (M16.3).
+    pub fn effective(config: &strazh_core::NvrConfig, db_path: Option<&std::path::Path>) -> Self {
+        let stored = Self::load(db_path);
+        if !stored.groups.is_empty() || !stored.camera_groups.is_empty() {
+            return stored;
+        }
+        let mut groups = config.camera_groups.groups.clone();
+        let mut camera_groups = std::collections::BTreeMap::new();
+        for (name, camera) in &config.cameras {
+            if !camera.group.is_empty() {
+                camera_groups.insert(name.clone(), camera.group.clone());
+                if !groups.contains(&camera.group) {
+                    groups.push(camera.group.clone());
+                }
+            }
+        }
+        Self {
+            groups,
+            camera_groups,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -1976,8 +1999,9 @@ async fn camera_groups_handler(
     State(state): State<ApiState>,
 ) -> Result<Json<CameraGroupsResponse>, ApiError> {
     let db_path = events_db(&state)?;
+    let config = Arc::clone(&state.config);
     let stored = tokio::task::spawn_blocking(move || -> Result<CameraGroups, ApiError> {
-        Ok(CameraGroups::load(Some(&db_path)))
+        Ok(CameraGroups::effective(&config, Some(&db_path)))
     })
     .await
     .map_err(|error| ApiError::internal(error.to_string()))??;
@@ -4049,6 +4073,20 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         let _ = std::fs::remove_file(format!("strazh-camera-names-{}.db", std::process::id()));
+    }
+
+    #[tokio::test]
+    async fn camera_groups_fall_back_to_yaml_config() {
+        let yaml = "camera_groups:\n  groups:\n    - Подъезды\ncameras:\n  cam:\n    friendly_name: Вход\n    group: Подъезды\n    input: /tmp/x.mp4\n";
+        let config = NvrConfig::from_yaml_str(yaml).unwrap();
+        assert_eq!(config.camera_groups.groups, vec!["Подъезды"]);
+        assert_eq!(config.cameras["cam"].group, "Подъезды");
+        let groups = super::CameraGroups::effective(&config, None);
+        assert_eq!(groups.groups, vec!["Подъезды"]);
+        assert_eq!(
+            groups.camera_groups.get("cam").map(String::as_str),
+            Some("Подъезды")
+        );
     }
 
     #[tokio::test]
