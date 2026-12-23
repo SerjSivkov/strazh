@@ -647,6 +647,25 @@ enum Command {
         #[command(subcommand)]
         action: DbAction,
     },
+
+    /// Import YAML config + SQLite settings into the canonical config blob (M17.1).
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum ConfigAction {
+    /// Import YAML config and existing settings keys into `config.json` in SQLite.
+    Import {
+        /// Source YAML config.
+        #[arg(long)]
+        config: String,
+        /// Target SQLite database.
+        #[arg(long)]
+        db: String,
+    },
 }
 
 #[derive(Debug, clap::Subcommand)]
@@ -669,6 +688,86 @@ enum DbAction {
         #[arg(long)]
         db: String,
     },
+}
+
+/// Merge existing SQLite settings overrides into the parsed config (M17.1).
+fn import_config(config_path: &str, db_path: &str) -> Result<()> {
+    let mut config =
+        NvrConfig::load(config_path).with_context(|| format!("failed to load {config_path}"))?;
+    let mut db = RecordDb::open(db_path).context("open recordings database")?;
+
+    if let Some(json) = db.get_setting("camera_names")? {
+        if let Ok(names) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(&json)
+        {
+            for (name, friendly) in names {
+                if let Some(cam) = config.cameras.get_mut(&name) {
+                    cam.friendly_name = friendly;
+                }
+            }
+        }
+    }
+    if let Some(json) = db.get_setting("camera_groups")? {
+        if let Ok(groups) = serde_json::from_str::<strazh_api::CameraGroups>(&json) {
+            config.camera_groups.groups = groups.groups.clone();
+            for (name, group) in groups.camera_groups {
+                if let Some(cam) = config.cameras.get_mut(&name) {
+                    cam.group = group;
+                }
+            }
+        }
+    }
+    if let Some(json) = db.get_setting("camera_order")? {
+        if let Ok(order) = serde_json::from_str::<Vec<String>>(&json) {
+            let mut cameras = std::collections::BTreeMap::new();
+            for name in order {
+                if let Some(cam) = config.cameras.remove(&name) {
+                    cameras.insert(name.clone(), cam);
+                }
+            }
+            // Cameras missing from the stored order keep config order at the end.
+            for (name, cam) in config.cameras {
+                cameras.entry(name.clone()).or_insert(cam);
+            }
+            config.cameras = cameras;
+        }
+    }
+    if let Some(json) = db.get_setting("camera_state")? {
+        if let Ok(state) = serde_json::from_str::<strazh_api::CameraState>(&json) {
+            for name in state.disabled {
+                if let Some(cam) = config.cameras.get_mut(&name) {
+                    cam.enabled = false;
+                }
+            }
+            // Deleted cameras are removed from config.cameras (irreversible).
+            for name in state.deleted {
+                config.cameras.remove(&name);
+            }
+        }
+    }
+    if let Some(json) = db.get_setting("record_cameras")? {
+        if let Ok(allowed) = serde_json::from_str::<Vec<String>>(&json) {
+            if !allowed.is_empty() {
+                for (name, cam) in config.cameras.iter_mut() {
+                    cam.record.enabled = cam.record.enabled && allowed.contains(name);
+                }
+            }
+        }
+    }
+    if let Some(json) = db.get_setting("retention")? {
+        if let Ok(ret) = serde_json::from_str::<serde_json::Value>(&json) {
+            if let Some(days) = ret.get("days").and_then(|v| v.as_u64()) {
+                config.record.retain.days = days as u32;
+            }
+        }
+    }
+
+    let json = config.to_json_string()?;
+    let version = db.set_config(&json)?;
+    println!(
+        "config imported: {} cameras, canonical version {version} -> {db_path}",
+        config.cameras.len()
+    );
+    Ok(())
 }
 
 fn main() -> Result<()> {
@@ -887,6 +986,9 @@ fn main() -> Result<()> {
                 anyhow::bail!("face benchmarking requires a build with --features ort-dynamic")
             }
         }
+        Command::Config { action } => match action {
+            ConfigAction::Import { config, db } => import_config(&config, &db),
+        },
         Command::Db { action } => match action {
             DbAction::Backup { db, output } => {
                 strazh_record::RecordDb::backup_to(&db, &output)?;

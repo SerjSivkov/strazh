@@ -18,6 +18,8 @@ pub enum ConfigError {
     Io(#[from] std::io::Error),
     #[error("failed to parse config: {0}")]
     Parse(#[from] serde_yaml::Error),
+    #[error("failed to parse config JSON: {0}")]
+    Json(#[from] serde_json::Error),
     #[error("invalid config: {0}")]
     Invalid(String),
 }
@@ -815,6 +817,20 @@ impl NvrConfig {
         config.attach_names();
         config.validate()?;
         Ok(config)
+    }
+
+    /// Parse canonical JSON stored in SQLite (M17). YAML `Value` fields are
+    /// converted through JSON so both representations stay equivalent.
+    pub fn from_json_str(json: &str) -> Result<Self, ConfigError> {
+        let mut config: NvrConfig = serde_json::from_str(json)?;
+        config.attach_names();
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Serialize to canonical JSON for SQLite (M17).
+    pub fn to_json_string(&self) -> Result<String, ConfigError> {
+        Ok(serde_json::to_string(self)?)
     }
 
     pub fn load(path: impl AsRef<Path>) -> Result<Self, ConfigError> {

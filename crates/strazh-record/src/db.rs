@@ -366,6 +366,47 @@ impl RecordDb {
         Ok(())
     }
 
+    /// Canonical config blob from SQLite (M17.1): `(version, json, updated_at)`.
+    pub fn get_config(&self) -> Result<Option<(i64, String, f64)>, DbError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT version, json, updated_at FROM config WHERE id = 1")?;
+        let mut rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, f64>(2)?,
+            ))
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Atomically replace the canonical config blob and bump its version.
+    pub fn set_config(&mut self, json: &str) -> Result<i64, DbError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let tx = self.conn.transaction()?;
+        let version: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(version), 0) + 1 FROM config",
+            [],
+            |row| row.get(0),
+        )?;
+        tx.execute(
+            "INSERT INTO config (id, version, json, updated_at) VALUES (1, ?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET version = excluded.version,
+                                           json = excluded.json,
+                                           updated_at = excluded.updated_at",
+            params![version, json, now],
+        )?;
+        tx.commit()?;
+        Ok(version)
+    }
+
     /// Current schema version stored in the database.
     pub fn schema_version(&self) -> Result<i64, DbError> {
         Ok(self

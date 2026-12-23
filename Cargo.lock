@@ -2141,6 +2141,7 @@ name = "strazh-core"
 version = "0.4.34"
 dependencies = [
  "serde",
+ "serde_json",
  "serde_yaml",
  "thiserror 2.0.21",
 ]
