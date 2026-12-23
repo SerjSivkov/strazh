@@ -1801,6 +1801,27 @@ async fn camera_order_update_handler(
 struct CameraNamesResponse {
     names: std::collections::BTreeMap<String, String>,
     source: String,
+    /// Effective display names for every configured camera, including
+    /// disabled/deleted ones (overrides + config YAML fallback).
+    all: std::collections::BTreeMap<String, String>,
+}
+
+fn effective_camera_names(
+    state: &ApiState,
+    overrides: &std::collections::BTreeMap<String, String>,
+) -> std::collections::BTreeMap<String, String> {
+    state
+        .config
+        .cameras
+        .iter()
+        .map(|(name, camera)| {
+            let effective = overrides
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| camera.friendly_name.clone());
+            (name.clone(), effective)
+        })
+        .collect()
 }
 
 async fn camera_names_handler(
@@ -1822,7 +1843,8 @@ async fn camera_names_handler(
         ),
         None => (std::collections::BTreeMap::new(), "config".to_string()),
     };
-    Ok(Json(CameraNamesResponse { names, source }))
+    let all = effective_camera_names(&state, &names);
+    Ok(Json(CameraNamesResponse { names, source, all }))
 }
 
 async fn camera_names_update_handler(
@@ -1863,9 +1885,11 @@ async fn camera_names_update_handler(
     .await
     .map_err(|error| ApiError::internal(error.to_string()))??;
 
+    let all = effective_camera_names(&state, &names);
     Ok(Json(CameraNamesResponse {
         names,
         source: "database".to_string(),
+        all,
     }))
 }
 

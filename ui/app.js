@@ -135,7 +135,7 @@ async function saveCameraOrder(order) {
 
 async function getCameraNames() {
   const data = await api('/api/settings/camera-names');
-  return data.names || {};
+  return data.all || data.names || {};
 }
 
 async function saveCameraNames(names) {
@@ -2108,18 +2108,18 @@ async function renderSystem() {
   let recSettings;
   let retention;
   let retentionCameras;
-  let cameraList = [];
+  let cameraNames = {};
   try {
-    [stats, version, recSettings, retention, retentionCameras, cameraList] = await Promise.all([
+    [stats, version, recSettings, retention, retentionCameras, cameraNames] = await Promise.all([
       api('/api/stats'), api('/api/version'), api('/api/settings/record-cameras'),
-      api('/api/settings/retention'), api('/api/settings/retention/cameras'), api('/api/cameras'),
+      api('/api/settings/retention'), api('/api/settings/retention/cameras'), getCameraNames(),
     ]);
   } catch (error) {
     app.innerHTML = errorHtml(error.message, 'Повторить');
     return;
   }
 
-  const friendlyByCode = Object.fromEntries(cameraList.map((c) => [c.name, c.friendly_name || c.name]));
+  const friendlyByCode = cameraNames;
   const cameraLabel = (name) => {
     const friendly = friendlyByCode[name];
     return friendly && friendly !== name ? `${friendly} (${name})` : name;
