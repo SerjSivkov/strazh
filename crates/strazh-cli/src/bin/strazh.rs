@@ -1886,6 +1886,30 @@ fn run(
         });
     }
 
+    // M17.5: watch canonical config version; log changes while per-camera
+    // loops pick up fresh SQLite settings on their next reconnect.
+    if let Some(db_path) = options.db_path.clone() {
+        std::thread::spawn(move || {
+            let mut last_version: Option<i64> = None;
+            while !STOP.load(Ordering::Relaxed) {
+                if let Ok(db) = RecordDb::open(&db_path) {
+                    if let Ok(Some((version, _, _))) = db.get_config() {
+                        if let Some(prev) = last_version {
+                            if version != prev {
+                                tracing::info!(
+                                    config_version = version,
+                                    "canonical config changed; new camera loops will pick up settings"
+                                );
+                            }
+                        }
+                        last_version = Some(version);
+                    }
+                }
+                sleep_interruptible(Duration::from_secs(30));
+            }
+        });
+    }
+
     // Camera enable/disable and delete overrides from the UI (SQLite settings).
     let cam_state = strazh_api::CameraState::load(options.db_path.as_deref());
 
