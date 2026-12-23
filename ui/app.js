@@ -73,6 +73,10 @@ async function api(path, options) {
     headers: { Accept: 'application/json', ...(options?.headers || {}) },
     ...options,
   });
+  if (response.status === 401 && authRequired) {
+    authenticated = false;
+    showLoginScreen(true);
+  }
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
   return response.json();
 }

@@ -463,11 +463,9 @@ pub async fn auth_middleware(
     }
 
     if !authorized {
+        // Never send WWW-Authenticate: Basic — browsers remember it and pop up
+        // a native credential dialog instead of letting the SPA login form run.
         let mut response = (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-        response.headers_mut().insert(
-            header::WWW_AUTHENTICATE,
-            HeaderValue::from_static("Basic realm=\"Strazh\""),
-        );
         if path.starts_with("/api/") {
             response
                 .headers_mut()
