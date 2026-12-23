@@ -483,80 +483,84 @@ async function renderDashboard() {
     return order;
   }
 
+  let groupListInitialized = false;
   function renderGroupControls() {
     const box = document.getElementById('camera-groups-panel');
     if (!box) return;
-    box.innerHTML = `
-      <div class="row" style="margin-top:.6rem;align-items:center">
-        <input id="camera-group-new" class="camera-name-input" placeholder="Новая группа" maxlength="128" aria-label="Название новой группы">
-        <button type="button" id="camera-group-add">Добавить группу</button>
-      </div>
-      <div class="muted small" style="margin-top:.45rem">Перетащите группы для изменения порядка отображения:</div>
-      <div class="group-order-list" id="camera-group-list">
-        ${groups.map((g) => `<span class="pill group-order-item" draggable="true" data-group-name="${escapeHtml(g)}">${escapeHtml(g)} <button type="button" class="icon-btn" data-group-remove="${escapeHtml(g)}" title="Удалить группу">×</button></span>`).join('')}
-      </div>`;
-    const list = document.getElementById('camera-group-list');
-    let draggedGroup = null;
-    list.addEventListener('dragstart', (event) => {
-      if (!reordering) return;
-      draggedGroup = event.target.closest('.group-order-item');
-      if (draggedGroup) event.dataTransfer.effectAllowed = 'move';
-    });
-    list.addEventListener('dragover', (event) => {
-      if (!reordering || !draggedGroup) return;
-      event.preventDefault();
-      const target = event.target.closest('.group-order-item');
-      if (target && target !== draggedGroup) {
-        const rect = target.getBoundingClientRect();
-        const after = event.clientX > rect.left + rect.width / 2;
-        list.insertBefore(draggedGroup, after ? target.nextSibling : target);
-        groups = Array.from(list.querySelectorAll('.group-order-item')).map((el) => el.dataset.groupName);
+    if (!groupListInitialized) {
+      box.innerHTML = `
+        <div class="row" style="margin-top:.6rem;align-items:center">
+          <input id="camera-group-new" class="camera-name-input" placeholder="Новая группа" maxlength="128" aria-label="Название новой группы">
+          <button type="button" id="camera-group-add">Добавить группу</button>
+        </div>
+        <div class="muted small" style="margin-top:.45rem">Перетащите группы для изменения порядка отображения:</div>
+        <div class="group-order-list" id="camera-group-list"></div>`;
+      const list = document.getElementById('camera-group-list');
+      let draggedGroup = null;
+      list.addEventListener('dragstart', (event) => {
+        if (!reordering) return;
+        draggedGroup = event.target.closest('.group-order-item');
+        if (draggedGroup) event.dataTransfer.effectAllowed = 'move';
+      });
+      list.addEventListener('dragover', (event) => {
+        if (!reordering || !draggedGroup) return;
+        event.preventDefault();
+        const target = event.target.closest('.group-order-item');
+        if (target && target !== draggedGroup) {
+          const rect = target.getBoundingClientRect();
+          const after = event.clientX > rect.left + rect.width / 2;
+          list.insertBefore(draggedGroup, after ? target.nextSibling : target);
+          groups = Array.from(list.querySelectorAll('.group-order-item')).map((el) => el.dataset.groupName);
+          renderGroupSections();
+          orderStatus.textContent = 'Порядок групп изменён (нажмите «Сохранить»)';
+        }
+      });
+      list.addEventListener('drop', (event) => {
+        if (!reordering) return;
+        event.preventDefault();
+        draggedGroup = null;
+      });
+      list.addEventListener('dragend', () => { draggedGroup = null; });
+      list.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-group-remove]');
+        if (!btn) return;
+        const name = btn.dataset.groupRemove;
+        if (!confirm(`Удалить группу «${name}»? Камеры останутся без группы.`)) return;
+        groups = groups.filter((g) => g !== name);
+        for (const camera of Object.keys(cameraGroups)) {
+          if (cameraGroups[camera] === name) delete cameraGroups[camera];
+        }
+        renderGroupControls();
         renderGroupSections();
-        orderStatus.textContent = 'Порядок групп изменён (нажмите «Сохранить»)';
-      }
-    });
-    list.addEventListener('drop', (event) => {
-      if (!reordering) return;
-      event.preventDefault();
-      draggedGroup = null;
-    });
-    list.addEventListener('dragend', () => { draggedGroup = null; });
-
-    document.getElementById('camera-group-add').addEventListener('click', () => {
-      const input = document.getElementById('camera-group-new');
-      const name = input.value.trim();
-      if (!name || name.length > 128) {
-        orderStatus.textContent = 'Название группы должно быть 1..128 символов';
-        return;
-      }
-      if (groups.includes(name)) {
-        orderStatus.textContent = `Группа «${name}» уже существует`;
-        return;
-      }
-      groups.push(name);
-      renderGroupControls();
-      renderGroupSections();
-      for (const g of allCameraLists()) {
-        for (const card of g.querySelectorAll('.card[data-camera]')) toggleEditCard(card, true);
-      }
-      orderStatus.textContent = `Группа «${name}» добавлена (нажмите «Сохранить»)`;
-    });
-    document.getElementById('camera-group-list').addEventListener('click', (event) => {
-      const btn = event.target.closest('[data-group-remove]');
-      if (!btn) return;
-      const name = btn.dataset.groupRemove;
-      if (!confirm(`Удалить группу «${name}»? Камеры останутся без группы.`)) return;
-      groups = groups.filter((g) => g !== name);
-      for (const camera of Object.keys(cameraGroups)) {
-        if (cameraGroups[camera] === name) delete cameraGroups[camera];
-      }
-      renderGroupControls();
-      renderGroupSections();
-      for (const g of allCameraLists()) {
-        for (const card of g.querySelectorAll('.card[data-camera]')) toggleEditCard(card, true);
-      }
-      orderStatus.textContent = `Группа «${name}» удалена (нажмите «Сохранить»)`;
-    });
+        for (const g of allCameraLists()) {
+          for (const card of g.querySelectorAll('.card[data-camera]')) toggleEditCard(card, true);
+        }
+        orderStatus.textContent = `Группа «${name}» удалена (нажмите «Сохранить»)`;
+      });
+      document.getElementById('camera-group-add').addEventListener('click', () => {
+        const input = document.getElementById('camera-group-new');
+        const name = input.value.trim();
+        if (!name || name.length > 128) {
+          orderStatus.textContent = 'Название группы должно быть 1..128 символов';
+          return;
+        }
+        if (groups.includes(name)) {
+          orderStatus.textContent = `Группа «${name}» уже существует`;
+          return;
+        }
+        groups.push(name);
+        renderGroupControls();
+        renderGroupSections();
+        for (const g of allCameraLists()) {
+          for (const card of g.querySelectorAll('.card[data-camera]')) toggleEditCard(card, true);
+        }
+        orderStatus.textContent = `Группа «${name}» добавлена (нажмите «Сохранить»)`;
+      });
+      groupListInitialized = true;
+    }
+    document.getElementById('camera-group-list').innerHTML = groups
+      .map((g) => `<span class="pill group-order-item" draggable="true" data-group-name="${escapeHtml(g)}">${escapeHtml(g)} <button type="button" class="icon-btn" data-group-remove="${escapeHtml(g)}" title="Удалить группу">×</button></span>`)
+      .join('');
   }
 
   const editBtn = document.getElementById('camera-order-edit');
@@ -782,6 +786,7 @@ async function renderDashboard() {
     for (const section of sections) groupSectionsWrap.appendChild(section);
     if (ungrouped) groupSectionsWrap.insertBefore(ungrouped, groupSectionsWrap.firstChild);
     groups = sections.map((el) => el.dataset.group);
+    orderedGroupNames = () => groups.slice();
     renderGroupControls();
     orderStatus.textContent = 'Порядок групп изменён (нажмите «Сохранить»)';
   });
