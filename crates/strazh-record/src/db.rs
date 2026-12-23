@@ -166,6 +166,53 @@ impl RecordDb {
         Ok(db)
     }
 
+    /// Online backup of a live WAL database to `dest` using SQLite's backup
+    /// API. Unlike copying the file, this produces a consistent snapshot even
+    /// while the recorder is writing.
+    pub fn backup_to(source: impl AsRef<Path>, dest: impl AsRef<Path>) -> Result<(), DbError> {
+        let source = source.as_ref();
+        let dest = dest.as_ref();
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let from = Connection::open_with_flags(
+            source,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        )?;
+        let mut to = Connection::open(dest)?;
+        let backup = rusqlite::backup::Backup::new(&from, &mut to)?;
+        backup.run_to_completion(100, std::time::Duration::from_millis(10), None)?;
+        Ok(())
+    }
+
+    /// Restore a backup into `dest` (via a temp file in the same directory,
+    /// then rename). Stop Strazh before restoring over its live database.
+    pub fn restore_from(backup: impl AsRef<Path>, dest: impl AsRef<Path>) -> Result<(), DbError> {
+        let backup = backup.as_ref();
+        let dest = dest.as_ref();
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let temp = dest.with_extension(format!(
+            "restore-tmp-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        {
+            let from = Connection::open_with_flags(
+                backup,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+            )?;
+            let mut to = Connection::open(&temp)?;
+            let b = rusqlite::backup::Backup::new(&from, &mut to)?;
+            b.run_to_completion(100, std::time::Duration::from_millis(10), None)?;
+        }
+        std::fs::rename(&temp, dest)?;
+        Ok(())
+    }
+
     fn init(&self) -> Result<(), DbError> {
         self.conn.execute_batch(
             "
@@ -992,6 +1039,50 @@ fn map_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<EventRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn online_backup_and_restore_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("strazh-backup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("live.db");
+        let backup = dir.join("backup.db");
+        let restored = dir.join("restored.db");
+
+        {
+            let db = RecordDb::open(&live).unwrap();
+            db.set_setting("camera_names", r#"{"cam":"Тест"}"#).unwrap();
+            db.insert_recording(&NewRecording {
+                camera: "cam".into(),
+                path: "/tmp/cam@1.mp4".into(),
+                start_time: 100.0,
+                end_time: 110.0,
+                duration: 10.0,
+                motion: 0,
+                objects: 1,
+                stream_type: "main".into(),
+                local_date: "2026-12-24".into(),
+                local_hour: "12".into(),
+            })
+            .unwrap();
+        }
+
+        RecordDb::backup_to(&live, &backup).unwrap();
+        assert!(backup.exists());
+        RecordDb::restore_from(&backup, &restored).unwrap();
+
+        let db = RecordDb::open(&restored).unwrap();
+        assert_eq!(
+            db.get_setting("camera_names").unwrap().unwrap(),
+            r#"{"cam":"Тест"}"#
+        );
+        let count: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM recordings", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn recording(path: &str, start: f64, day: &str, hour: &str) -> NewRecording {
         NewRecording {

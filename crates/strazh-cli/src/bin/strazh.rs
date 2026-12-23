@@ -641,6 +641,34 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         aligned_size: u32,
     },
+
+    /// Online SQLite backup / restore (M16.1).
+    Db {
+        #[command(subcommand)]
+        action: DbAction,
+    },
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum DbAction {
+    /// Create a consistent online backup of a live WAL database.
+    Backup {
+        /// Source SQLite database (e.g. /media/frigate/strazh/strazh.db).
+        #[arg(long)]
+        db: String,
+        /// Destination backup file.
+        #[arg(long)]
+        output: String,
+    },
+    /// Restore a backup over a stopped database (atomic rename).
+    Restore {
+        /// Backup file created by `db backup`.
+        #[arg(long)]
+        backup: String,
+        /// Destination SQLite database (Strazh must be stopped).
+        #[arg(long)]
+        db: String,
+    },
 }
 
 fn main() -> Result<()> {
@@ -859,6 +887,18 @@ fn main() -> Result<()> {
                 anyhow::bail!("face benchmarking requires a build with --features ort-dynamic")
             }
         }
+        Command::Db { action } => match action {
+            DbAction::Backup { db, output } => {
+                strazh_record::RecordDb::backup_to(&db, &output)?;
+                println!("backup ok: {output}");
+                Ok(())
+            }
+            DbAction::Restore { backup, db } => {
+                strazh_record::RecordDb::restore_from(&backup, &db)?;
+                println!("restore ok: {db} (restart Strazh to use it)");
+                Ok(())
+            }
+        },
     }
 }
 
