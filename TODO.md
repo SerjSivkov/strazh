@@ -14,25 +14,25 @@
 - 57 камер в `/opt/strazh/config.yml` (43 активные, 14 удалённых в UI),
   `strazh.db` ~96 МБ (239k записей, 60k событий), 6 групп камер.
 - Frigate остановлен и контейнеры удалены, watchdog в cron отключён.
-- Пользовательские настройки (имена, группы, порядок, запись, retention,
-  motion-маски) хранятся в SQLite; базовое описание камер и `auth` — в YAML.
-- Бэкап конфига делается ночью (`/opt/nvr/scripts/backup_config.sh`),
-  **бэкапа `strazh.db` сейчас нет** → см. M16.1.
+- Канонический конфиг (камеры, `auth`, USER-настройки) может храниться в SQLite
+  (`config` table) и импортируется из YAML через `strazh config import`;
+  YAML остаётся для обратной совместимости.
+- Бэкап `strazh.db` — `strazh db backup` / `scripts/backup-db.sh` (docs/76).
 
 ## M16. Надёжность и данные (приоритет 1)
 
-- [ ] **M16.1** Бэкап `strazh.db` (SQLite online backup через `.backup()` или
+- [x] **M16.1** Бэкап `strazh.db` (SQLite online backup через `.backup()` или
       `sqlite3 .backup`, не копировать файл на работающем WAL) + проверка
       восстановления; включить в `backup_config.sh` и задокументировать
       runbook отката. Сейчас при потере БД теряются все пользовательские
       настройки, события и индекс записей.
-- [ ] **M16.2** Версионируемые миграции SQLite: таблица `schema_version`,
+- [x] **M16.2** Версионируемые миграции SQLite: таблица `schema_version`,
       мигратор в `RecordDb::init()` (`crates/strazh-record/src/db.rs`),
       вместо ad-hoc `ALTER TABLE`. Явный `PRAGMA busy_timeout=5000`.
-- [ ] **M16.3** Запретить дрейф конфига: убрать декоративные поля
+- [x] **M16.3** Запретить дрейф конфига: убрать декоративные поля
       `camera_groups`/`group` из `/opt/strazh/config.yml` (Rust их не читает)
       или сделать их каноническими; один источник правды для имён/групп.
-- [ ] **M16.4** `stale`/health по камерам в UI: показывать время последнего
+- [x] **M16.4** `stale`/health по камерам в UI: показывать время последнего
       кадра/сегмента на карточке и в `/api/stats`, чтобы «record» без сегментов
       был виден сразу (как это было с `gcom_00000037`).
 
@@ -40,19 +40,19 @@
 
 Цель: камеры и настройки хранятся только в БД; YAML остаётся импортом/экспортом.
 
-- [ ] **M17.1** Таблица `config (id=1, version, json, updated_at)` + `NvrConfig::to_json`/
+- [x] **M17.1** Таблица `config (id=1, version, json, updated_at)` + `NvrConfig::to_json`/
       `from_json` в `strazh-core`, команда `strazh config import --config … --db …`
       с переносом всех 7 ключей `settings` в канонический JSON.
-- [ ] **M17.2** `ApiState.config` → `Arc<RwLock<NvrConfig>>` с загрузкой из БД;
+- [x] **M17.2** `ApiState.config` → `Arc<RwLock<NvrConfig>>` с загрузкой из БД;
       `auth_middleware` читает auth из кэша с инвалидацией на записи;
       `/api/settings/*` пишут в канонический конфиг в одной транзакции.
-- [ ] **M17.3** Убрать обязательный `--config` из `run()`/`serve()` и проверку
+- [x] **M17.3** Убрать обязательный `--config` из `run()`/`serve()` и проверку
       файла в `docker/entrypoint.sh`; bootstrap пути к БД и админа через env.
-- [ ] **M17.4** Секреты (`auth.password`, `mqtt.password`, `telegram.bot_token`):
+- [x] **M17.4** Секреты (`auth.password`, `mqtt.password`, `telegram.bot_token`):
       либо env (`STRAZH_ADMIN_PASSWORD`, `STRAZH_TELEGRAM_TOKEN`, …), либо
       отдельная таблица `secrets` с запретом экспорта. Реализовать обещанный
       `!env` или убрать его упоминания из docs/example.
-- [ ] **M17.5** Hot reload камерных циклов по `config.version` (применение
+- [x] **M17.5** Hot reload камерных циклов по `config.version` (применение
       имени/группы/записи без полного перезапуска контейнера).
 
 ## M18. Безопасность и авторизация
