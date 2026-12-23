@@ -92,6 +92,18 @@
       и распознанных персон.
 - [ ] **M20.5** PTZ/autotracking — отдельный ADR, только для камер с PTZ.
 - [ ] **M20.6** Preview clips / Object export UI (сейчас только кадры и clip.mp4).
+- [ ] **M20.7** Region grid settings в UI (сейчас только YAML `regions:`).
+- [ ] **M20.8** TensorRT / CUDA blocking sync detector (нужен GPU для smoke-теста).
+- [ ] **M20.9** Blur confidence filter: параметр `face_recognition.blur_confidence_filter`
+      есть в конфиге, но эффект не применяется.
+- [ ] **M20.10** Face training UI + reprocess существующих событий (сейчас
+      синхронизация каталога `faces_dir` + рестарт).
+- [ ] **M20.11** nginx-vod manifest / bootstrap ladder для VOD (сейчас упрощённый HLS).
+- [ ] **M20.12** Cloud storage / SMB shares для архивов (по ANALOG/MINIO/SMB).
+- [ ] **M20.13** Классы аудиодетекции (bark/speech/yell) из коробки: сейчас
+      нужен внешний `audio.classifier_url` HTTP-сайдкар.
+- [ ] **M20.14** Генератор конфига / мастер добавления камер для новых
+      пользователей (как config generator в Frigate); частично закрывается M19.3.
 
 ## M21. Инфраструктура и качество
 
