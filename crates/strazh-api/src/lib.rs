@@ -801,6 +801,16 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
         .flatten()
         .and_then(|json| serde_json::from_str(&json).ok())
         .unwrap_or_default();
+    // Effective recording allow-list (same source the runner uses).
+    let record_allowed: Vec<String> = state
+        .db_path
+        .as_ref()
+        .and_then(|path| RecordDb::open(path).ok())
+        .and_then(|db| db.get_setting("record_cameras").ok())
+        .flatten()
+        .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+        .unwrap_or_else(|| state.record_cameras.clone());
+
     let cameras = state
         .config
         .cameras
@@ -825,6 +835,8 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
             fps: camera.detect.fps,
             zones: camera.zones.keys().cloned().collect(),
             record_enabled: camera.record_enabled(&state.config.record)
+                && (record_allowed.is_empty()
+                    || record_allowed.iter().any(|name| name == &camera.name))
                 && !cam_state.record_disabled.contains(&camera.name),
             motion_threshold: camera.motion.threshold,
             motion_frame_height: camera.motion.frame_height,

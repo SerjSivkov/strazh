@@ -204,8 +204,20 @@ async function deleteCamera(cameraName) {
 async function setCameraRecording(cameraName, enabled) {
   const state = await getCameraState();
   state.record_disabled = state.record_disabled || [];
-  if (enabled) state.record_disabled = state.record_disabled.filter((c) => c !== cameraName);
-  else if (!state.record_disabled.includes(cameraName)) state.record_disabled.push(cameraName);
+  if (enabled) {
+    state.record_disabled = state.record_disabled.filter((c) => c !== cameraName);
+    // Enable recording in the allow-list too (empty list means all cameras).
+    const rec = await api('/api/settings/record-cameras');
+    if (rec.cameras.length && !rec.cameras.includes(cameraName)) {
+      await api('/api/settings/record-cameras', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cameras: rec.cameras.concat([cameraName]) }),
+      });
+    }
+  } else if (!state.record_disabled.includes(cameraName)) {
+    state.record_disabled.push(cameraName);
+  }
   await saveCameraState(state);
 }
 
@@ -2109,10 +2121,12 @@ async function renderSystem() {
   let retention;
   let retentionCameras;
   let cameraNames = {};
+  let camState = { record_disabled: [] };
   try {
-    [stats, version, recSettings, retention, retentionCameras, cameraNames] = await Promise.all([
+    [stats, version, recSettings, retention, retentionCameras, cameraNames, camState] = await Promise.all([
       api('/api/stats'), api('/api/version'), api('/api/settings/record-cameras'),
-      api('/api/settings/retention'), api('/api/settings/retention/cameras'), getCameraNames(),
+      api('/api/settings/retention'), api('/api/settings/retention/cameras'),
+      getCameraNames(), getCameraState(),
     ]);
   } catch (error) {
     app.innerHTML = errorHtml(error.message, 'Повторить');
@@ -2161,11 +2175,13 @@ async function renderSystem() {
         Источник: ${escapeHtml(recSettings.source)} · выбранных камер: ${recSettings.cameras.length} из ${recSettings.all.length}
       </div>
       <div class="multi-cameras" style="margin-top:.6rem">
-        ${recSettings.all.map((name) => `
-          <label class="multi-cam">
-            <input type="checkbox" data-record-cam="${escapeAttr(name)}" ${recSettings.cameras.includes(name) ? 'checked' : ''}>
-            <span title="${escapeAttr(name)}">${escapeHtml(cameraLabel(name))}</span>
-          </label>`).join('')}
+        ${recSettings.all.map((name) => {
+          const active = recSettings.cameras.includes(name) && !(camState.record_disabled || []).includes(name);
+          return `<label class="multi-cam">
+            <input type="checkbox" data-record-cam="${escapeAttr(name)}" ${active ? 'checked' : ''}>
+            <span title="${escapeAttr(name)}">${escapeHtml(cameraLabel(name))} ${active ? '<span class="badge on">запись</span>' : '<span class="badge off">нет записи</span>'}</span>
+          </label>`;
+        }).join('')}
       </div>
       <div class="row" style="margin-top:.7rem">
         <button id="record-save">Сохранить выбор</button>
@@ -2270,12 +2286,27 @@ async function renderSystem() {
 
   document.getElementById('record-save').addEventListener('click', async () => {
     try {
+      const selected = checkedRecords();
       const result = await api('/api/settings/record-cameras', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cameras: checkedRecords() }),
+        body: JSON.stringify({ cameras: selected }),
       });
+      // Keep per-camera record_disabled in sync with the allow-list.
+      const disabled = new Set(camState.record_disabled || []);
+      for (const name of result.all) {
+        if (selected.includes(name)) disabled.delete(name);
+        else if (selected.length > 0) disabled.add(name);
+      }
+      await saveCameraState(camState);
       recordStatus.textContent = `Сохранено: ${result.cameras.length} из ${result.all.length} (источник: ${result.source})`;
+      for (const input of document.querySelectorAll('[data-record-cam]')) {
+        const badge = input.parentElement.querySelector('.badge');
+        if (badge) {
+          badge.className = input.checked ? 'badge on' : 'badge off';
+          badge.textContent = input.checked ? 'запись' : 'нет записи';
+        }
+      }
     } catch (error) {
       recordStatus.textContent = `Ошибка сохранения: ${error.message}`;
     }
