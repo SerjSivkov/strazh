@@ -354,7 +354,6 @@ async function renderDashboard() {
   const totalEvents = Object.values(counters).reduce((sum, item) => sum + (item.events || 0), 0);
 
   // Group definitions: keep saved order, then any groups from camera mappings.
-  let orderedGroupNames = () => [];
   const initialGroups = groupSettings.groups.slice();
   const initialCameraGroups = Object.assign({}, groupSettings.camera_groups);
   for (const name of Object.values(initialCameraGroups)) {
@@ -468,19 +467,18 @@ async function renderDashboard() {
       groups.map((g) => `<option value="${escapeHtml(g)}"${selected === g ? ' selected' : ''}>${escapeHtml(g)}</option>`).join('');
   }
 
+  const orderedGroupNames = () => groups.slice();
+
   function renderGroupSections() {
-    orderedGroupNames = () => groups.slice();
     const wrap = document.getElementById('camera-groups-sections');
     if (!wrap) return;
     wrap.innerHTML = groupSections(groups, cameraGroups).replace(/^<div id="camera-groups-sections">|<\/div>$/g, '');
-    const order = orderedGroupNames();
     for (const g of allCameraLists()) {
       for (const card of g.querySelectorAll('.card[data-camera]')) {
         const select = card.querySelector('.camera-group-select');
         if (select) select.innerHTML = groupOptions(cameraGroups[card.dataset.camera] || '');
       }
     }
-    return order;
   }
 
   let groupListInitialized = false;
@@ -786,7 +784,6 @@ async function renderDashboard() {
     for (const section of sections) groupSectionsWrap.appendChild(section);
     if (ungrouped) groupSectionsWrap.insertBefore(ungrouped, groupSectionsWrap.firstChild);
     groups = sections.map((el) => el.dataset.group);
-    orderedGroupNames = () => groups.slice();
     renderGroupControls();
     orderStatus.textContent = 'Порядок групп изменён (нажмите «Сохранить»)';
   });
