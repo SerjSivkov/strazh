@@ -2140,19 +2140,58 @@ async function renderSystem() {
     return friendly && friendly !== name ? `${friendly} (${name})` : name;
   };
   const cameras = stats.cameras || {};
-  const rows = Object.entries(cameras).map(([name, counters]) => `
-    <tr>
-      <td>${escapeHtml(cameraLabel(name))}</td>
-      <td>${(counters.capture_fps || 0).toFixed(1)}</td>
-      <td>${counters.frames || 0}</td>
-      <td>${counters.detections || 0}</td>
-      <td>${counters.tracks || 0}</td>
-      <td>${counters.events || 0}</td>
-      <td>${counters.snapshots || 0}</td>
-      <td>${(counters.read_wait_ms || 0).toFixed(1)} мс</td>
-      <td>${counters.pool_available ?? '—'}/${counters.pool_capacity ?? '—'}</td>
-      <td>${counters.last_frame_time ? `${Math.max(0, Math.floor(Date.now() / 1000 - counters.last_frame_time))} с` : '—'}</td>
-    </tr>`).join('');
+  const sortColumns = [
+    { key: 'name', label: 'Камера' },
+    { key: 'capture_fps', label: 'fps' },
+    { key: 'frames', label: 'Кадры' },
+    { key: 'detections', label: 'Детекции' },
+    { key: 'tracks', label: 'Треки' },
+    { key: 'events', label: 'События' },
+    { key: 'snapshots', label: 'Снапшоты' },
+    { key: 'read_wait_ms', label: 'Read wait' },
+    { key: 'pool_available', label: 'Пул' },
+    { key: 'frame_age', label: 'Кадр' },
+  ];
+  let sortKey = 'name';
+  let sortAsc = true;
+  const cellValue = (name, counters, key) => {
+    if (key === 'name') return cameraLabel(name).toLowerCase();
+    if (key === 'frame_age') {
+      return counters.last_frame_time
+        ? Math.max(0, Date.now() / 1000 - counters.last_frame_time)
+        : Number.MAX_SAFE_INTEGER;
+    }
+    return Number(counters[key] || 0);
+  };
+  const renderTableRows = () => {
+    const entries = Object.entries(cameras).sort((a, b) => {
+      const av = cellValue(a[0], a[1], sortKey);
+      const bv = cellValue(b[0], b[1], sortKey);
+      const cmp = typeof av === 'string' ? av.localeCompare(bv) : av - bv;
+      return sortAsc ? cmp : -cmp;
+    });
+    return entries.map(([name, counters]) => `
+      <tr>
+        <td>${escapeHtml(cameraLabel(name))}</td>
+        <td>${(counters.capture_fps || 0).toFixed(1)}</td>
+        <td>${counters.frames || 0}</td>
+        <td>${counters.detections || 0}</td>
+        <td>${counters.tracks || 0}</td>
+        <td>${counters.events || 0}</td>
+        <td>${counters.snapshots || 0}</td>
+        <td>${(counters.read_wait_ms || 0).toFixed(1)} мс</td>
+        <td>${counters.pool_available ?? '—'}/${counters.pool_capacity ?? '—'}</td>
+        <td>${counters.last_frame_time ? `${Math.max(0, Math.floor(Date.now() / 1000 - counters.last_frame_time))} с` : '—'}</td>
+      </tr>`).join('');
+  };
+  const tableHeaders = () => sortColumns.map((col) => {
+    const active = sortKey === col.key;
+    const arrow = active ? (sortAsc ? ' ▲' : ' ▼') : '';
+    return `<th><button type="button" class="sort-btn" data-sort="${col.key}">${col.label}${arrow}</button></th>`;
+  }).join('');
+  const recordingActive = (name) =>
+    recSettings.cameras.includes(name) && !(camState.record_disabled || []).includes(name);
+  const retentionCamerasList = retentionCameras.all.filter(recordingActive);
 
   app.innerHTML = `
     <section class="summary">
@@ -2206,13 +2245,16 @@ async function renderSystem() {
           ? `Оценка архива: ~${(retention.estimated_bytes_per_day / 1024 / 1024 / 1024).toFixed(1)} ГБ/день для ${retention.cameras.length || 'всех'} камер; при ${retention.days} днях ~${(retention.estimated_bytes_per_day * retention.days / 1024 / 1024 / 1024).toFixed(1)} ГБ`
           : 'Оценка появится после появления записей'}
       </div>
-      <div class="muted small" style="margin-top:.8rem">Индивидуальный срок для камер (пусто = общий):</div>
-      <div class="multi-cameras" style="margin-top:.4rem">
-        ${retentionCameras.all.map((name) => `
+      <div class="muted small" style="margin-top:.8rem">Индивидуальный срок для камер с включённой записью (пусто = общий):</div>
+      <div class="multi-cameras" style="margin-top:.4rem" id="retention-cameras-list">
+        ${retentionCamerasList.map((name) => `
           <label class="multi-cam" style="gap:.3rem">
             <span title="${escapeAttr(name)}">${escapeHtml(cameraLabel(name))}</span>
             <input type="number" min="1" max="365" placeholder="${retentionCameras.default_days}" data-ret-cam="${escapeAttr(name)}" value="${retentionCameras.days[name] || ''}" style="width:4rem">
-          </label>`).join('')}
+          </label>`).join('') || '<span class="muted small">Нет камер с включённой записью</span>'}
+      </div>
+      <div class="muted small" style="margin-top:.4rem">
+        Для камер, у которых запись будет включена позже, автоматически применяется значение «Хранить дней» выше, пока для них не задан индивидуальный срок.
       </div>
       <div class="row" style="margin-top:.6rem">
         <button id="retention-cam-save">Сохранить сроки камер</button>
@@ -2235,11 +2277,8 @@ async function renderSystem() {
       <h3 class="section-title">Камеры</h3>
       <div class="table-scroll">
         <table class="table">
-          <thead><tr>
-            <th>Камера</th><th>fps</th><th>Кадры</th><th>Детекции</th>
-            <th>Треки</th><th>События</th><th>Снапшоты</th><th>Read wait</th><th>Пул</th><th>Кадр</th>
-          </tr></thead>
-          <tbody>${rows || '<tr><td colspan="10" class="muted">Нет данных</td></tr>'}</tbody>
+          <thead><tr id="system-cameras-head">${tableHeaders()}</tr></thead>
+          <tbody id="system-cameras-body">${renderTableRows() || '<tr><td colspan="10" class="muted">Нет данных</td></tr>'}</tbody>
         </table>
       </div>
     </section>
@@ -2250,6 +2289,17 @@ async function renderSystem() {
       <a href="/api/cameras">cameras</a>
     </p>
   `;
+
+  document.getElementById('system-cameras-head')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-sort]');
+    if (!btn) return;
+    const key = btn.dataset.sort;
+    if (sortKey === key) sortAsc = !sortAsc;
+    else { sortKey = key; sortAsc = true; }
+    document.getElementById('system-cameras-head').innerHTML = tableHeaders();
+    document.getElementById('system-cameras-body').innerHTML =
+      renderTableRows() || '<tr><td colspan="10" class="muted">Нет данных</td></tr>';
+  });
 
   // Self-restart (requires STRAZH_RESTART_SOCK on the server).
   document.getElementById('strazh-restart')?.addEventListener('click', async () => {
@@ -2302,12 +2352,24 @@ async function renderSystem() {
       }
       await saveCameraState(camState);
       recordStatus.textContent = `Сохранено: ${result.cameras.length} из ${result.all.length} (источник: ${result.source})`;
+      const recordOn = new Set(selected);
       for (const input of document.querySelectorAll('[data-record-cam]')) {
+        const active = recordOn.has(input.dataset.recordCam);
         const badge = input.parentElement.querySelector('.badge');
         if (badge) {
-          badge.className = input.checked ? 'badge on' : 'badge off';
-          badge.textContent = input.checked ? 'запись' : 'нет записи';
+          badge.className = active ? 'badge on' : 'badge off';
+          badge.textContent = active ? 'запись' : 'нет записи';
         }
+      }
+      // Refresh per-camera retention list to match the new recording set.
+      const box = document.getElementById('retention-cameras-list');
+      if (box) {
+        const visible = retentionCameras.all.filter((name) => recordOn.has(name));
+        box.innerHTML = visible.map((name) => `
+          <label class="multi-cam" style="gap:.3rem">
+            <span title="${escapeAttr(name)}">${escapeHtml(cameraLabel(name))}</span>
+            <input type="number" min="1" max="365" placeholder="${retentionCameras.default_days}" data-ret-cam="${escapeAttr(name)}" value="${retentionCameras.days[name] || ''}" style="width:4rem">
+          </label>`).join('') || '<span class="muted small">Нет камер с включённой записью</span>';
       }
     } catch (error) {
       recordStatus.textContent = `Ошибка сохранения: ${error.message}`;

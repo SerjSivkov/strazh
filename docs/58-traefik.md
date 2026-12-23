@@ -73,7 +73,7 @@ certbot renew --cert-name strazh.example.com --non-interactive
 
 ```bash
 curl -s https://strazh.example.com/api/version
-# {"service":"strazh","version":"0.4.34"}
+# {"service":"strazh","version":"0.4.35"}
 
 curl -s https://strazh.example.com/api/stats | head -c 200
 ```

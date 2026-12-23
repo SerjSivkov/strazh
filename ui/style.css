@@ -538,6 +538,17 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   background: #111722 center / cover no-repeat url('/assets/no-signal.svg');
 }
 
+.sort-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.sort-btn:hover { color: var(--accent); }
+
 /* Login screen */
 .login-screen {
   min-height: calc(100vh - 60px);
