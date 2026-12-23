@@ -212,9 +212,9 @@ auth:
 
 Секреты (`auth.password`, `auth.token`, `mqtt.password`, `telegram.bot_token`)
 не коммитьте: держите `config.yml` вне git с правами `600` или задавайте их
-через переменные окружения на reverse proxy. YAML-тег `!env` **не поддерживается**
-(секреты берутся только из файла; `STRAZH_TELEGRAM_TOKEN` пока не читается
-Rust-кодом — см. [docs/74-audit-2026-12.md](docs/74-audit-2026-12.md)).
+через переменные окружения на reverse proxy. Поддерживаются `!env VAR` в YAML и переменные окружения
+`STRAZH_ADMIN_PASSWORD`, `STRAZH_ADMIN_USER`, `STRAZH_TELEGRAM_TOKEN`,
+`STRAZH_MQTT_PASSWORD` (имеют приоритет над файлом и не попадают в БД).
 Если Traefik стоит перед Strazh, не вешайте на ingress `basicAuth` middleware —
 он перехватывает запросы раньше формы входа (пример настройки:
 [docs/58-traefik.md](docs/58-traefik.md)).

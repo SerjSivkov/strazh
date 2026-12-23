@@ -810,11 +810,49 @@ pub struct NvrConfig {
     pub cameras: BTreeMap<String, CameraConfig>,
 }
 
+/// Replace `!env VAR` YAML tags with the environment variable's value (M17.4).
+/// Quotes the result as a YAML scalar so special characters are safe.
+fn resolve_env_tags(yaml: &str) -> Result<String, ConfigError> {
+    if !yaml.contains("!env") {
+        return Ok(yaml.to_string());
+    }
+    let mut out = String::with_capacity(yaml.len());
+    for line in yaml.lines() {
+        if let Some(pos) = line.find("!env") {
+            let before = &line[..pos];
+            let rest = line[pos + 4..].trim();
+            let var = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches('"')
+                .trim_matches('\'');
+            if var.is_empty() {
+                return Err(ConfigError::Invalid("!env requires a variable name".into()));
+            }
+            let value = std::env::var(var)
+                .map_err(|_| ConfigError::Invalid(format!("!env variable {var} is not set")))?;
+            let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+            out.push_str(before);
+            out.push('"');
+            out.push_str(&escaped);
+            out.push('"');
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 impl NvrConfig {
-    /// Parse YAML and attach map keys as camera names.
+    /// Parse YAML and attach map keys as camera names. Supports `!env VAR`
+    /// tags for secret values (M17.4).
     pub fn from_yaml_str(yaml: &str) -> Result<Self, ConfigError> {
-        let mut config: NvrConfig = serde_yaml::from_str(yaml)?;
+        let yaml = resolve_env_tags(yaml)?;
+        let mut config: NvrConfig = serde_yaml::from_str(&yaml)?;
         config.attach_names();
+        config.apply_env_secrets();
         config.validate()?;
         Ok(config)
     }
@@ -824,8 +862,34 @@ impl NvrConfig {
     pub fn from_json_str(json: &str) -> Result<Self, ConfigError> {
         let mut config: NvrConfig = serde_json::from_str(json)?;
         config.attach_names();
+        config.apply_env_secrets();
         config.validate()?;
         Ok(config)
+    }
+
+    /// Environment overrides for secrets (M17.4). Never overwrite an env
+    /// value into the canonical JSON blob — secrets stay out of SQLite.
+    pub fn apply_env_secrets(&mut self) {
+        if let Ok(value) = std::env::var("STRAZH_ADMIN_PASSWORD") {
+            if !value.is_empty() {
+                self.auth.password = value;
+            }
+        }
+        if let Ok(value) = std::env::var("STRAZH_ADMIN_USER") {
+            if !value.is_empty() {
+                self.auth.user = value;
+            }
+        }
+        if let Ok(value) = std::env::var("STRAZH_TELEGRAM_TOKEN") {
+            if !value.is_empty() {
+                self.telegram.bot_token = value;
+            }
+        }
+        if let Ok(value) = std::env::var("STRAZH_MQTT_PASSWORD") {
+            if !value.is_empty() {
+                self.mqtt.password = value;
+            }
+        }
     }
 
     /// Serialize to canonical JSON for SQLite (M17).
@@ -904,6 +968,23 @@ impl NvrConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn env_tag_and_env_overrides_for_secrets() {
+        std::env::set_var("STRAZH_TEST_SECRET", "p@ss:word");
+        let yaml = "auth:\n  enabled: true\n  user: admin\n  password: !env STRAZH_TEST_SECRET\ncameras:\n  cam:\n    input: /tmp/x.mp4\n";
+        let cfg = NvrConfig::from_yaml_str(yaml).unwrap();
+        assert_eq!(cfg.auth.password, "p@ss:word");
+
+        std::env::set_var("STRAZH_ADMIN_PASSWORD", "from-env");
+        std::env::set_var("STRAZH_TELEGRAM_TOKEN", "123:token");
+        let cfg = NvrConfig::from_yaml_str(yaml).unwrap();
+        assert_eq!(cfg.auth.password, "from-env");
+        assert_eq!(cfg.telegram.bot_token, "123:token");
+        std::env::remove_var("STRAZH_ADMIN_PASSWORD");
+        std::env::remove_var("STRAZH_TELEGRAM_TOKEN");
+        std::env::remove_var("STRAZH_TEST_SECRET");
+    }
 
     const REAL_WORLD: &str = r#"
 auth:

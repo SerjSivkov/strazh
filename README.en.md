@@ -214,9 +214,10 @@ do not show a native credential popup instead of the login form.
 
 Secrets (`auth.password`, `auth.token`, `mqtt.password`, `telegram.bot_token`)
 must not be committed: keep `config.yml` outside git with mode `600`, or use
-environment variables on the reverse proxy. The `!env` YAML tag is **not
-supported** (secrets come only from the file; `STRAZH_TELEGRAM_TOKEN` is not
-read by Rust code yet — see [docs/74-audit-2026-12.md](docs/74-audit-2026-12.md)).
+environment variables on the reverse proxy. `!env VAR` in YAML and the environment variables
+`STRAZH_ADMIN_PASSWORD`, `STRAZH_ADMIN_USER`, `STRAZH_TELEGRAM_TOKEN`,
+`STRAZH_MQTT_PASSWORD` are supported (they take precedence over the file and
+are never written to SQLite).
 If Traefik sits in front of Strazh, do not attach a `basicAuth` middleware to
 its ingress — it intercepts requests before the login form (see
 [docs/58-traefik.md](docs/58-traefik.md)).

@@ -11,14 +11,14 @@ auth:
   # user: admin
   # password: change-me
   # token: change-me-too   # альтернатива: Authorization: Bearer <token>
-  # Секреты не коммитьте: держите config.yml вне git или используйте env
-  # на reverse proxy.
+  # Секреты не коммитьте: !env STRAZH_ADMIN_PASSWORD или переменная
+  # STRAZH_ADMIN_PASSWORD (приоритет над файлом, не попадает в БД).
 
 mqtt:
   enabled: false
 
 # Telegram-уведомления по распознанным персонам.
-# Токен — только через env: STRAZH_TELEGRAM_TOKEN (не в git).
+# Токен — только через env: STRAZH_TELEGRAM_TOKEN или bot_token: !env STRAZH_TELEGRAM_TOKEN.
 telegram:
   enabled: false
   bot_token: ""
