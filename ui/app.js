@@ -2108,20 +2108,26 @@ async function renderSystem() {
   let recSettings;
   let retention;
   let retentionCameras;
+  let cameraList = [];
   try {
-    [stats, version, recSettings, retention, retentionCameras] = await Promise.all([
+    [stats, version, recSettings, retention, retentionCameras, cameraList] = await Promise.all([
       api('/api/stats'), api('/api/version'), api('/api/settings/record-cameras'),
-      api('/api/settings/retention'), api('/api/settings/retention/cameras'),
+      api('/api/settings/retention'), api('/api/settings/retention/cameras'), api('/api/cameras'),
     ]);
   } catch (error) {
     app.innerHTML = errorHtml(error.message, 'Повторить');
     return;
   }
 
+  const friendlyByCode = Object.fromEntries(cameraList.map((c) => [c.name, c.friendly_name || c.name]));
+  const cameraLabel = (name) => {
+    const friendly = friendlyByCode[name];
+    return friendly && friendly !== name ? `${friendly} (${name})` : name;
+  };
   const cameras = stats.cameras || {};
   const rows = Object.entries(cameras).map(([name, counters]) => `
     <tr>
-      <td>${escapeHtml(name)}</td>
+      <td>${escapeHtml(cameraLabel(name))}</td>
       <td>${(counters.capture_fps || 0).toFixed(1)}</td>
       <td>${counters.frames || 0}</td>
       <td>${counters.detections || 0}</td>
@@ -2158,7 +2164,7 @@ async function renderSystem() {
         ${recSettings.all.map((name) => `
           <label class="multi-cam">
             <input type="checkbox" data-record-cam="${escapeAttr(name)}" ${recSettings.cameras.includes(name) ? 'checked' : ''}>
-            <span>${escapeHtml(name)}</span>
+            <span title="${escapeAttr(name)}">${escapeHtml(cameraLabel(name))}</span>
           </label>`).join('')}
       </div>
       <div class="row" style="margin-top:.7rem">
@@ -2186,7 +2192,7 @@ async function renderSystem() {
       <div class="multi-cameras" style="margin-top:.4rem">
         ${retentionCameras.all.map((name) => `
           <label class="multi-cam" style="gap:.3rem">
-            <span>${escapeHtml(name)}</span>
+            <span title="${escapeAttr(name)}">${escapeHtml(cameraLabel(name))}</span>
             <input type="number" min="1" max="365" placeholder="${retentionCameras.default_days}" data-ret-cam="${escapeAttr(name)}" value="${retentionCameras.days[name] || ''}" style="width:4rem">
           </label>`).join('')}
       </div>
