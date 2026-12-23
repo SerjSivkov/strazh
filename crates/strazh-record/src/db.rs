@@ -130,7 +130,7 @@ impl RecordDb {
         }
 
         let conn = Connection::open(path)?;
-        let db = Self { conn };
+        let mut db = Self { conn };
         let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let set =
             INITIALIZED.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
@@ -161,7 +161,7 @@ impl RecordDb {
 
     pub fn in_memory() -> Result<Self, DbError> {
         let conn = Connection::open_in_memory()?;
-        let db = Self { conn };
+        let mut db = Self { conn };
         db.init()?;
         Ok(db)
     }
@@ -213,7 +213,12 @@ impl RecordDb {
         Ok(())
     }
 
-    fn init(&self) -> Result<(), DbError> {
+    /// Current schema version (M16.2). Increment when adding a migration.
+    pub const SCHEMA_VERSION: i64 = 2;
+
+    fn init(&mut self) -> Result<(), DbError> {
+        // Apply explicit busy timeout to every connection (M16.2).
+        self.conn.busy_timeout(std::time::Duration::from_secs(5))?;
         self.conn.execute_batch(
             "
             PRAGMA journal_mode=WAL;
@@ -281,22 +286,96 @@ impl RecordDb {
             ",
         )?;
 
-        // Migration: older databases do not have the LPR column.
-        let has_plate: i64 = self
+        self.migrate()?;
+        Ok(())
+    }
+
+    /// Versioned migrations (M16.2). Every migration is idempotent and runs
+    /// inside a transaction; `schema_version` is updated at the end.
+    fn migrate(&mut self) -> Result<(), DbError> {
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS schema_version (
+                version INTEGER PRIMARY KEY,
+                applied_at REAL NOT NULL
+            );",
+        )?;
+        let current: i64 = self
             .conn
             .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('events')
-                 WHERE name = 'recognized_license_plate'",
+                "SELECT COALESCE(MAX(version), 0) FROM schema_version",
                 [],
                 |row| row.get(0),
             )
             .unwrap_or(0);
-        if has_plate == 0 {
-            self.conn
-                .execute_batch("ALTER TABLE events ADD COLUMN recognized_license_plate TEXT;")?;
+        if current >= Self::SCHEMA_VERSION {
+            return Ok(());
+        }
+        if current > Self::SCHEMA_VERSION {
+            return Err(DbError::Other(format!(
+                "database schema version {current} is newer than supported {}",
+                Self::SCHEMA_VERSION
+            )));
+        }
+
+        // v1: LPR column on older databases (previously ad-hoc ALTER TABLE).
+        if current < 1 {
+            let tx = self.conn.transaction()?;
+            let has_plate: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM pragma_table_info('events')
+                     WHERE name = 'recognized_license_plate'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap_or(0);
+            if has_plate == 0 {
+                tx.execute_batch("ALTER TABLE events ADD COLUMN recognized_license_plate TEXT;")?;
+            }
+            Self::mark_version(&tx, 1)?;
+            tx.commit()?;
+        }
+
+        // v2: canonical config blob (M17), created empty so migration is safe
+        // even before M17 populates it.
+        if current < 2 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS config (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    version INTEGER NOT NULL DEFAULT 1,
+                    json TEXT NOT NULL,
+                    updated_at REAL NOT NULL
+                );",
+            )?;
+            Self::mark_version(&tx, 2)?;
+            tx.commit()?;
         }
 
         Ok(())
+    }
+
+    fn mark_version(tx: &rusqlite::Transaction<'_>, version: i64) -> Result<(), DbError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        tx.execute(
+            "INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (?1, ?2)",
+            params![version, now],
+        )?;
+        Ok(())
+    }
+
+    /// Current schema version stored in the database.
+    pub fn schema_version(&self) -> Result<i64, DbError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(version), 0) FROM schema_version",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0))
     }
 
     pub fn insert_recording(&self, recording: &NewRecording) -> Result<(), DbError> {
@@ -1039,6 +1118,30 @@ fn map_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<EventRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versioned_migrations_are_idempotent() {
+        let path =
+            std::env::temp_dir().join(format!("strazh-migrate-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let db = RecordDb::open(&path).unwrap();
+            assert_eq!(db.schema_version().unwrap(), RecordDb::SCHEMA_VERSION);
+            db.set_setting("camera_names", "{}").unwrap();
+        }
+        // Re-open (simulates process restart) — must not fail or re-run DDL.
+        {
+            let db = RecordDb::open(&path).unwrap();
+            assert_eq!(db.schema_version().unwrap(), RecordDb::SCHEMA_VERSION);
+            assert_eq!(db.get_setting("camera_names").unwrap().unwrap(), "{}");
+            let versions: i64 = db
+                .conn
+                .query_row("SELECT COUNT(*) FROM schema_version", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(versions, RecordDb::SCHEMA_VERSION);
+        }
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn online_backup_and_restore_roundtrip() {
