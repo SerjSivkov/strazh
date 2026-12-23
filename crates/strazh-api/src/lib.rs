@@ -27,6 +27,7 @@ use strazh_record::{
 use tokio::sync::broadcast;
 
 pub mod restart;
+pub mod session;
 pub mod system;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -289,6 +290,8 @@ pub struct ApiState {
     config_write_lock: Arc<Mutex<()>>,
     /// Short-lived on-demand frames for disabled cameras.
     frame_cache: FrameCache,
+    /// Web login cookie sessions.
+    pub sessions: Arc<session::SessionStore>,
 }
 
 impl ApiState {
@@ -314,6 +317,7 @@ impl ApiState {
             cgroup_prev: Arc::new(Mutex::new(None)),
             config_write_lock: Arc::new(Mutex::new(())),
             frame_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            sessions: Arc::new(session::SessionStore::default()),
         }
     }
 }
@@ -349,10 +353,46 @@ pub async fn csrf_middleware(request: Request<axum::body::Body>, next: Next) -> 
     next.run(request).await
 }
 
+const SESSION_COOKIE: &str = "strazh_session";
+
+fn cookie_token(headers: &HeaderMap, name: &str) -> Option<String> {
+    for value in headers.get_all(header::COOKIE) {
+        let Ok(raw) = value.to_str() else { continue };
+        for part in raw.split(';') {
+            let part = part.trim();
+            if let Some((key, val)) = part.split_once('=') {
+                if key == name {
+                    return Some(val.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (left, right) in a.iter().zip(b) {
+        diff |= left ^ right;
+    }
+    diff == 0
+}
+
+fn session_cookie_header(token: &str, max_age: u32) -> HeaderValue {
+    HeaderValue::from_str(&format!(
+        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+    ))
+    .unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
 /// Optional authentication middleware. When `auth.enabled` is false the
 /// request passes through unchanged (backwards compatible). When enabled it
-/// accepts either `Authorization: Bearer <token>` (if configured) or HTTP
-/// Basic with the configured user/password.
+/// accepts a `strazh_session` cookie issued by `/api/auth/login`,
+/// `Authorization: Bearer <token>` (if configured), or HTTP Basic with the
+/// configured user/password.
 pub async fn auth_middleware(
     State(state): State<ApiState>,
     request: Request<axum::body::Body>,
@@ -362,11 +402,21 @@ pub async fn auth_middleware(
     // P0.2: liveness endpoints must stay public so the Docker HEALTHCHECK and
     // basic readiness probes work even when auth is enabled.
     let path = request.uri().path();
-    if path == "/api/version" || path == "/status" || path == "/" {
+    if path == "/api/version"
+        || path == "/status"
+        || path == "/"
+        || path == "/api/auth/login"
+        || path == "/api/auth/session"
+    {
         return next.run(request).await;
     }
     if !auth.configured() {
         return next.run(request).await;
+    }
+    if let Some(token) = cookie_token(request.headers(), SESSION_COOKIE) {
+        if state.sessions.validate(&token) {
+            return next.run(request).await;
+        }
     }
 
     let header = request
@@ -374,6 +424,9 @@ pub async fn auth_middleware(
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
+
+    // P2.1: constant-time byte comparison to avoid leaking credentials via
+    // early-exit timing.
 
     // P2.1: constant-time byte comparison to avoid leaking credentials via
     // early-exit timing.
@@ -414,6 +467,11 @@ pub async fn auth_middleware(
             header::WWW_AUTHENTICATE,
             HeaderValue::from_static("Basic realm=\"Strazh\""),
         );
+        if path.starts_with("/api/") {
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        }
         return response;
     }
     next.run(request).await
@@ -462,6 +520,9 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
+        .route("/api/auth/login", post(auth_login_handler))
+        .route("/api/auth/logout", post(auth_logout_handler))
+        .route("/api/auth/session", get(auth_session_handler))
         .route("/api/system/restart", post(restart_handler))
         .route(
             "/api/config",
@@ -1096,6 +1157,109 @@ async fn version_handler() -> Json<VersionResponse> {
         service: "strazh",
         version: VERSION,
     })
+}
+
+#[derive(Deserialize)]
+struct LoginBody {
+    user: String,
+    password: String,
+}
+
+fn auth_enabled(state: &ApiState) -> bool {
+    state.config.auth.configured()
+}
+
+fn has_session_or_basic(state: &ApiState, headers: &HeaderMap) -> bool {
+    if let Some(token) = cookie_token(headers, SESSION_COOKIE) {
+        if state.sessions.validate(&token) {
+            return true;
+        }
+    }
+    let header = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    if !state.config.auth.token.is_empty()
+        && ct_eq(
+            header.as_bytes(),
+            format!("Bearer {}", state.config.auth.token).as_bytes(),
+        )
+    {
+        return true;
+    }
+    if let Some(encoded) = header.strip_prefix("Basic ") {
+        if let Ok(decoded) =
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded)
+        {
+            if let Ok(pair) = std::str::from_utf8(&decoded) {
+                if let Some((user, password)) = pair.split_once(':') {
+                    return ct_eq(user.as_bytes(), state.config.auth.user.as_bytes())
+                        && ct_eq(password.as_bytes(), state.config.auth.password.as_bytes());
+                }
+            }
+        }
+    }
+    false
+}
+
+async fn auth_session_handler(State(state): State<ApiState>, headers: HeaderMap) -> Response {
+    if !auth_enabled(&state) {
+        return Json(serde_json::json!({"auth_required": false, "authenticated": true}))
+            .into_response();
+    }
+    let authenticated = has_session_or_basic(&state, &headers);
+    let mut response =
+        Json(serde_json::json!({"auth_required": true, "authenticated": authenticated}))
+            .into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn auth_login_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<LoginBody>,
+) -> Response {
+    if !auth_enabled(&state) {
+        return Json(serde_json::json!({"success": true})).into_response();
+    }
+    let user_ok = ct_eq(body.user.as_bytes(), state.config.auth.user.as_bytes());
+    let pass_ok = ct_eq(
+        body.password.as_bytes(),
+        state.config.auth.password.as_bytes(),
+    );
+    if !user_ok || !pass_ok {
+        let mut response = (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"success": false, "message": "Неверный логин или пароль"})),
+        )
+            .into_response();
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return response;
+    }
+    let token = state.sessions.create();
+    let mut response = Json(serde_json::json!({"success": true})).into_response();
+    response
+        .headers_mut()
+        .insert(header::SET_COOKIE, session_cookie_header(&token, 12 * 3600));
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn auth_logout_handler(State(state): State<ApiState>, headers: HeaderMap) -> Response {
+    if let Some(token) = cookie_token(&headers, SESSION_COOKIE) {
+        state.sessions.revoke(&token);
+    }
+    let mut response = Json(serde_json::json!({"success": true})).into_response();
+    response
+        .headers_mut()
+        .insert(header::SET_COOKIE, session_cookie_header("", 0));
+    response
 }
 
 async fn restart_handler() -> Result<Json<serde_json::Value>, ApiError> {
@@ -3379,6 +3543,103 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn login_cookie_grants_access_and_logout_revokes() {
+        let mut state = auth_state();
+        state.db_path =
+            Some(std::env::temp_dir().join(format!("strazh-login-{}.db", std::process::id())));
+        let _ = std::fs::remove_file(state.db_path.as_ref().unwrap());
+        // Session endpoint is public and reports auth state.
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/auth/session")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(json["auth_required"], true);
+        assert_eq!(json["authenticated"], false);
+
+        // Wrong password is rejected.
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"user":"admin","password":"wrong"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+        // Correct credentials issue a session cookie.
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"user":"admin","password":"secret"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        assert!(cookie.starts_with("strazh_session="));
+
+        // Cookie grants access to protected API.
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events")
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // Logout revokes the session.
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/logout")
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events")
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let _ = std::fs::remove_file(format!("strazh-login-{}.db", std::process::id()));
     }
 
     #[tokio::test]

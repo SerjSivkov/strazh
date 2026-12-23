@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+## [0.4.29] — 2026-12-23
+
+### Добавлено
+- Вместо браузерного Basic-окна — форма входа на странице с полями «Логин»
+  и «Пароль», cookie-сессией (HttpOnly, SameSite=Lax, 12 ч) и кнопкой «Выйти».
+  API: `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/session`.
+  Basic/Bearer и публичные healthcheck-эндпоинты сохранены для совместимости.
+
+
 ## [0.4.28] — 2026-12-23
 
 ### Исправления

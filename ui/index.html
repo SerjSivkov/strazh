@@ -25,9 +25,23 @@
     </nav>
     <div class="topbar-end">
       <button id="theme-toggle" class="theme-toggle" type="button" title="Переключить тему" aria-label="Переключить тему">🌙</button>
+      <button id="logout-btn" class="pill" type="button" style="display:none">Выйти</button>
       <span id="service-status" class="pill">…</span>
     </div>
   </header>
+  <div id="login-screen" class="login-screen" style="display:none">
+    <form id="login-form" class="login-card panel" autocomplete="on">
+      <img class="login-logo" src="/assets/favicon.svg" alt="">
+      <h1>Strazh</h1>
+      <p class="muted small">Вход в панель управления</p>
+      <label for="login-user">Логин</label>
+      <input id="login-user" name="username" type="text" autocomplete="username" required>
+      <label for="login-password">Пароль</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      <div id="login-error" class="login-error muted small"></div>
+      <button id="login-submit" type="submit">Войти</button>
+    </form>
+  </div>
   <main id="app" class="app"></main>
   <script src="/assets/hls.min.js"></script>
   <script src="/assets/app.js"></script>

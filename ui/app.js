@@ -2710,7 +2710,82 @@ function route() {
   render();
 }
 
-window.addEventListener('hashchange', route);
+// Web login form with HttpOnly cookie session (replaces the browser Basic popup).
+let authRequired = false;
+let authenticated = true;
+
+function showLoginScreen(show) {
+  const screen = document.getElementById('login-screen');
+  const logout = document.getElementById('logout-btn');
+  if (screen) screen.style.display = show ? 'flex' : 'none';
+  app.style.display = show ? 'none' : '';
+  document.querySelector('.topbar nav').style.display = show ? 'none' : '';
+  if (logout) logout.style.display = authRequired && !show ? 'inline-flex' : 'none';
+  if (show) {
+    document.getElementById('login-password')?.focus();
+  }
+}
+
+async function checkAuthSession() {
+  try {
+    const r = await fetch('/api/auth/session', { credentials: 'same-origin' });
+    const data = await r.json();
+    authRequired = !!data.auth_required;
+    authenticated = !!data.authenticated;
+  } catch {
+    authRequired = false;
+    authenticated = true;
+  }
+  showLoginScreen(authRequired && !authenticated);
+  return authRequired && !authenticated;
+}
+
+function initLoginForm() {
+  const form = document.getElementById('login-form');
+  const error = document.getElementById('login-error');
+  const submit = document.getElementById('login-submit');
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    submit.disabled = true;
+    submit.textContent = 'Вход…';
+    try {
+      const r = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user: document.getElementById('login-user').value.trim(),
+          password: document.getElementById('login-password').value,
+        }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || !data.success) {
+        error.textContent = data.message || 'Неверный логин или пароль';
+        return;
+      }
+      authenticated = true;
+      document.getElementById('login-password').value = '';
+      showLoginScreen(false);
+      route();
+    } catch (e) {
+      error.textContent = `Ошибка входа: ${e.message}`;
+    } finally {
+      submit.disabled = false;
+      submit.textContent = 'Войти';
+    }
+  });
+  document.getElementById('logout-btn')?.addEventListener('click', async () => {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+    authenticated = false;
+    showLoginScreen(true);
+  });
+}
+
+window.addEventListener('hashchange', () => {
+  if (!authenticated) return;
+  route();
+});
 // Register the PWA service worker (M14.3); failures are non-fatal.
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -2718,6 +2793,12 @@ if ('serviceWorker' in navigator) {
   });
 }
 initTheme();
-refreshStatus();
-setInterval(refreshStatus, 30000);
-route();
+initLoginForm();
+(async () => {
+  await checkAuthSession();
+  if (authenticated) {
+    refreshStatus();
+    setInterval(refreshStatus, 30000);
+    route();
+  }
+})();
