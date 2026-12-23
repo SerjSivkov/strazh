@@ -25,15 +25,18 @@ mkdir -p "$CACHE_DIR" "$PREVIEW_DIR" "$VOD_DIR" "$SNAPSHOT_DIR"
 export STRAZH_TELEGRAM_TOKEN="${STRAZH_TELEGRAM_TOKEN:-}"
 
 # Keep user-provided arguments (e.g. --duration 120) and append our flags.
+USER_ARGS="$*"
+set -- run
 if [ -f "$CONFIG" ]; then
-    set -- --config "$CONFIG"
+    set -- "$@" --config "$CONFIG"
 fi
-set -- run "$@" \
+set -- "$@" \
     --ffmpeg "${STRAZH_FFMPEG:-ffmpeg}" \
     --api-addr "$API_ADDR" \
     --stats-interval "${STRAZH_STATS_INTERVAL:-10}" \
-    --stall-timeout "${STRAZH_STALL_TIMEOUT:-20}" \
-    "$@"
+    --stall-timeout "${STRAZH_STALL_TIMEOUT:-20}"
+# shellcheck disable=SC2086
+set -- "$@" $USER_ARGS
 
 if [ -n "${STRAZH_LIVE_URL:-}" ]; then
     set -- "$@" --live-url "$STRAZH_LIVE_URL"
