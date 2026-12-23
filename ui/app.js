@@ -295,6 +295,7 @@ function cameraCard(camera, counters, editing = false, groups = [], currentGroup
     camera.detect_enabled ? '<span class="badge on">detect</span>' : '<span class="badge">motion</span>',
     camera.record_enabled ? '<span class="badge on">record</span>' : '<span class="badge">no record</span>',
     online ? '' : '<span class="badge off">disabled</span>',
+    online && camera.stale ? '<span class="badge off" title="Нет свежего кадра">&nbsp;нет кадра</span>' : '',
   ].join('');
 
   return `
@@ -2150,6 +2151,7 @@ async function renderSystem() {
       <td>${counters.snapshots || 0}</td>
       <td>${(counters.read_wait_ms || 0).toFixed(1)} мс</td>
       <td>${counters.pool_available ?? '—'}/${counters.pool_capacity ?? '—'}</td>
+      <td>${counters.last_frame_time ? `${Math.max(0, Math.floor(Date.now() / 1000 - counters.last_frame_time))} с` : '—'}</td>
     </tr>`).join('');
 
   app.innerHTML = `
@@ -2235,9 +2237,9 @@ async function renderSystem() {
         <table class="table">
           <thead><tr>
             <th>Камера</th><th>fps</th><th>Кадры</th><th>Детекции</th>
-            <th>Треки</th><th>События</th><th>Снапшоты</th><th>Read wait</th><th>Пул</th>
+            <th>Треки</th><th>События</th><th>Снапшоты</th><th>Read wait</th><th>Пул</th><th>Кадр</th>
           </tr></thead>
-          <tbody>${rows || '<tr><td colspan="9" class="muted">Нет данных</td></tr>'}</tbody>
+          <tbody>${rows || '<tr><td colspan="10" class="muted">Нет данных</td></tr>'}</tbody>
         </table>
       </div>
     </section>

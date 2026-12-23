@@ -207,6 +207,14 @@ impl Stats {
         });
     }
 
+    pub fn last_frame_time(&self, camera: &str) -> Option<f64> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(camera)
+            .and_then(|c| c.last_frame_time)
+    }
+
     pub fn snapshot_json(&self, sys: system::SystemMetrics) -> StatsSnapshot {
         StatsSnapshot {
             service: "strazh",
@@ -715,6 +723,10 @@ struct CameraInfo {
     motion_threshold: u8,
     motion_frame_height: u32,
     motion_mask_count: usize,
+    /// Seconds since the last captured frame (None = no frames yet).
+    last_frame_age_seconds: Option<f64>,
+    /// True when no frame arrived for more than 30 seconds (M16.4).
+    stale: bool,
     /// go2rtc HLS URL for live view (when configured).
     live_url: Option<String>,
 }
@@ -792,6 +804,10 @@ impl CameraState {
 
 async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>> {
     let cam_state = CameraState::load(state.db_path.as_deref());
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
     // P0: name overrides saved by the UI editor (falls back to config YAML).
     let name_overrides: std::collections::BTreeMap<String, String> = state
         .db_path
@@ -841,6 +857,15 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
             motion_threshold: camera.motion.threshold,
             motion_frame_height: camera.motion.frame_height,
             motion_mask_count: camera.motion.mask.len(),
+            last_frame_age_seconds: state
+                .stats
+                .last_frame_time(&camera.name)
+                .map(|t| (now - t).max(0.0)),
+            stale: state
+                .stats
+                .last_frame_time(&camera.name)
+                .map(|t| now - t > 30.0)
+                .unwrap_or(false),
             // Serve live through our own proxy so go2rtc's relative playlist
             // URLs resolve correctly in hls.js (avoids cross-origin path bugs).
             live_url: state
