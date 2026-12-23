@@ -353,26 +353,28 @@ async function renderDashboard() {
   const counters = stats.cameras || {};
   const totalEvents = Object.values(counters).reduce((sum, item) => sum + (item.events || 0), 0);
 
-  // Group definitions: always include groups referenced by cameras, in saved order.
-  const groupNames = groupSettings.groups.slice();
-  for (const name of Object.values(groupSettings.camera_groups)) {
-    if (name && !groupNames.includes(name)) groupNames.push(name);
+  // Group definitions: keep saved order, then any groups from camera mappings.
+  let orderedGroupNames = () => [];
+  const initialGroups = groupSettings.groups.slice();
+  const initialCameraGroups = Object.assign({}, groupSettings.camera_groups);
+  for (const name of Object.values(initialCameraGroups)) {
+    if (name && !initialGroups.includes(name)) initialGroups.push(name);
   }
-  const groupOf = (camera) => groupSettings.camera_groups[camera.name] || '';
-  const groupSections = () => {
-    const sections = groupNames.map((name) => {
-      const items = visible.filter((camera) => groupOf(camera) === name);
+  const groupOf = (camera) => initialCameraGroups[camera.name] || '';
+  const groupSections = (groups, cameraGroups) => {
+    const sections = groups.map((name) => {
+      const items = visible.filter((camera) => (cameraGroups[camera.name] || '') === name);
       return `<section class="camera-group" data-group="${escapeHtml(name)}">
         <h3 class="section-title group-title">${escapeHtml(name)} <span class="muted small">(${items.length})</span></h3>
-        <section class="grid camera-list" data-group-grid="${escapeHtml(name)}">${items.map((c) => cameraCard(c, counters, false, groupNames, name)).join('')}</section>
+        <section class="grid camera-list" data-group-grid="${escapeHtml(name)}">${items.map((c) => cameraCard(c, counters, false, groups, name)).join('')}</section>
       </section>`;
     }).join('');
-    const ungrouped = visible.filter((camera) => !groupOf(camera));
-    const ungroupedHtml = `<section class="camera-group" data-group="">
-      ${groupNames.length ? '<h3 class="section-title group-title">Без группы <span class="muted small">(' + ungrouped.length + ')</span></h3>' : ''}
-      <section class="grid camera-list" id="cameras-grid">${ungrouped.map((c) => cameraCard(c, counters, false, groupNames, '')).join('')}</section>
+    const ungrouped = visible.filter((camera) => !cameraGroups[camera.name]);
+    const ungroupedHtml = `<section class="camera-group" data-group="" id="camera-group-ungrouped">
+      ${groups.length ? '<h3 class="section-title group-title">Без группы <span class="muted small">(' + ungrouped.length + ')</span></h3>' : ''}
+      <section class="grid camera-list" id="cameras-grid">${ungrouped.map((c) => cameraCard(c, counters, false, groups, '')).join('')}</section>
     </section>`;
-    return ungroupedHtml + sections;
+    return `<div id="camera-groups-sections">${ungroupedHtml}${sections}</div>`;
   };
 
   app.innerHTML = `
@@ -404,17 +406,17 @@ async function renderDashboard() {
       </div>
       <div id="camera-groups-panel" style="display:none"></div>
     </section>
-    ${groupSections()}
+    ${groupSections(initialGroups, initialCameraGroups)}
     ${disabledCameras.length ? `
     <h3 class="section-title" style="margin-top:1.5rem">Выключенные камеры (${disabledCameras.length})</h3>
-    <section class="grid camera-list" id="disabled-cameras-grid">${disabledCameras.map((camera) => cameraCard(camera, counters, false, groupNames, groupOf(camera))).join('')}</section>` : ''}
+    <section class="grid camera-list" id="disabled-cameras-grid">${disabledCameras.map((camera) => cameraCard(camera, counters, false, initialGroups, groupOf(camera))).join('')}</section>` : ''}
   `;
 
   // M14.8/M14.9: drag-and-drop reordering, rename, disable/enable and delete.
   const grid = document.getElementById('cameras-grid');
   let disabledGrid = document.getElementById('disabled-cameras-grid');
-  let groups = groupNames.slice();
-  let cameraGroups = Object.assign({}, groupSettings.camera_groups);
+  let groups = initialGroups.slice();
+  let cameraGroups = Object.assign({}, initialCameraGroups);
 
   function allCameraLists() {
     return Array.from(document.querySelectorAll('.camera-list'));
@@ -466,6 +468,21 @@ async function renderDashboard() {
       groups.map((g) => `<option value="${escapeHtml(g)}"${selected === g ? ' selected' : ''}>${escapeHtml(g)}</option>`).join('');
   }
 
+  function renderGroupSections() {
+    orderedGroupNames = () => groups.slice();
+    const wrap = document.getElementById('camera-groups-sections');
+    if (!wrap) return;
+    wrap.innerHTML = groupSections(groups, cameraGroups).replace(/^<div id="camera-groups-sections">|<\/div>$/g, '');
+    const order = orderedGroupNames();
+    for (const g of allCameraLists()) {
+      for (const card of g.querySelectorAll('.card[data-camera]')) {
+        const select = card.querySelector('.camera-group-select');
+        if (select) select.innerHTML = groupOptions(cameraGroups[card.dataset.camera] || '');
+      }
+    }
+    return order;
+  }
+
   function renderGroupControls() {
     const box = document.getElementById('camera-groups-panel');
     if (!box) return;
@@ -474,9 +491,37 @@ async function renderDashboard() {
         <input id="camera-group-new" class="camera-name-input" placeholder="Новая группа" maxlength="128" aria-label="Название новой группы">
         <button type="button" id="camera-group-add">Добавить группу</button>
       </div>
-      <div class="row" id="camera-group-list" style="margin-top:.5rem;flex-wrap:wrap">
-        ${groups.map((g) => `<span class="pill">${escapeHtml(g)} <button type="button" class="icon-btn" data-group-remove="${escapeHtml(g)}" title="Удалить группу">×</button></span>`).join('')}
+      <div class="muted small" style="margin-top:.45rem">Перетащите группы для изменения порядка отображения:</div>
+      <div class="group-order-list" id="camera-group-list">
+        ${groups.map((g) => `<span class="pill group-order-item" draggable="true" data-group-name="${escapeHtml(g)}">${escapeHtml(g)} <button type="button" class="icon-btn" data-group-remove="${escapeHtml(g)}" title="Удалить группу">×</button></span>`).join('')}
       </div>`;
+    const list = document.getElementById('camera-group-list');
+    let draggedGroup = null;
+    list.addEventListener('dragstart', (event) => {
+      if (!reordering) return;
+      draggedGroup = event.target.closest('.group-order-item');
+      if (draggedGroup) event.dataTransfer.effectAllowed = 'move';
+    });
+    list.addEventListener('dragover', (event) => {
+      if (!reordering || !draggedGroup) return;
+      event.preventDefault();
+      const target = event.target.closest('.group-order-item');
+      if (target && target !== draggedGroup) {
+        const rect = target.getBoundingClientRect();
+        const after = event.clientX > rect.left + rect.width / 2;
+        list.insertBefore(draggedGroup, after ? target.nextSibling : target);
+        groups = Array.from(list.querySelectorAll('.group-order-item')).map((el) => el.dataset.groupName);
+        renderGroupSections();
+        orderStatus.textContent = 'Порядок групп изменён (нажмите «Сохранить»)';
+      }
+    });
+    list.addEventListener('drop', (event) => {
+      if (!reordering) return;
+      event.preventDefault();
+      draggedGroup = null;
+    });
+    list.addEventListener('dragend', () => { draggedGroup = null; });
+
     document.getElementById('camera-group-add').addEventListener('click', () => {
       const input = document.getElementById('camera-group-new');
       const name = input.value.trim();
@@ -490,8 +535,9 @@ async function renderDashboard() {
       }
       groups.push(name);
       renderGroupControls();
+      renderGroupSections();
       for (const g of allCameraLists()) {
-        for (const card of g.querySelectorAll('.card[data-camera]')) renderGroupSelect(card, true);
+        for (const card of g.querySelectorAll('.card[data-camera]')) toggleEditCard(card, true);
       }
       orderStatus.textContent = `Группа «${name}» добавлена (нажмите «Сохранить»)`;
     });
@@ -505,8 +551,9 @@ async function renderDashboard() {
         if (cameraGroups[camera] === name) delete cameraGroups[camera];
       }
       renderGroupControls();
+      renderGroupSections();
       for (const g of allCameraLists()) {
-        for (const card of g.querySelectorAll('.card[data-camera]')) renderGroupSelect(card, true);
+        for (const card of g.querySelectorAll('.card[data-camera]')) toggleEditCard(card, true);
       }
       orderStatus.textContent = `Группа «${name}» удалена (нажмите «Сохранить»)`;
     });
@@ -592,9 +639,11 @@ async function renderDashboard() {
     }
     const panel = document.getElementById('camera-groups-panel');
     if (panel) panel.style.display = reordering ? 'block' : 'none';
+    const sectionsWrap = document.getElementById('camera-groups-sections');
+    if (sectionsWrap) sectionsWrap.classList.toggle('group-reordering', reordering);
     if (reordering) {
       controls.innerHTML = '<button id="camera-order-save">Сохранить</button><button id="camera-order-cancel">Отмена</button>';
-      orderStatus.textContent = 'Перетащите камеры, измените названия и группы, выключите или удалите, затем «Сохранить»';
+      orderStatus.textContent = 'Перетащите камеры или группы, измените названия, выключите или удалите, затем «Сохранить»';
       renderGroupControls();
       document.getElementById('camera-order-save').addEventListener('click', async () => {
         const order = orderedNames();
@@ -618,7 +667,7 @@ async function renderDashboard() {
         try {
           await saveCameraOrder(order);
           await saveCameraNames(names);
-          await saveCameraGroups(groups, groupMap);
+          await saveCameraGroups(orderedGroupNames(), groupMap);
           await applyCameraState();
           orderStatus.textContent = 'Изменения сохранены. Перезапустите Strazh для применения выключенных/удаленных камер.';
           location.reload();
@@ -703,9 +752,54 @@ async function renderDashboard() {
     });
   }
 
+  // Drag-and-drop reordering of group sections themselves (like camera cards).
+  const groupSectionsWrap = document.getElementById('camera-groups-sections');
+  let draggedSection = null;
+  groupSectionsWrap?.addEventListener('dragstart', (event) => {
+    if (!reordering) return;
+    const title = event.target.closest('.camera-group .group-title');
+    if (!title) return;
+    draggedSection = title.closest('.camera-group[data-group]:not([data-group=""])');
+    if (draggedSection) event.dataTransfer.effectAllowed = 'move';
+  });
+  groupSectionsWrap?.addEventListener('dragover', (event) => {
+    if (!reordering || !draggedSection) return;
+    const targetTitle = event.target.closest('.camera-group .group-title');
+    const target = targetTitle?.closest('.camera-group[data-group]:not([data-group=""])');
+    if (!target || target === draggedSection) return;
+    event.preventDefault();
+    const rect = targetTitle.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    for (const el of groupSectionsWrap.querySelectorAll('.drop-target')) el.classList.remove('drop-target');
+    target.classList.add('drop-target');
+    const sections = Array.from(groupSectionsWrap.querySelectorAll('.camera-group[data-group]:not([data-group=""])'));
+    const idx = sections.indexOf(draggedSection);
+    if (idx < 0) return;
+    sections.splice(idx, 1);
+    const targetIdx = sections.indexOf(target);
+    sections.splice(after ? targetIdx + 1 : targetIdx, 0, draggedSection);
+    const ungrouped = groupSectionsWrap.querySelector('#camera-group-ungrouped');
+    for (const section of sections) groupSectionsWrap.appendChild(section);
+    if (ungrouped) groupSectionsWrap.insertBefore(ungrouped, groupSectionsWrap.firstChild);
+    groups = sections.map((el) => el.dataset.group);
+    renderGroupControls();
+    orderStatus.textContent = 'Порядок групп изменён (нажмите «Сохранить»)';
+  });
+  groupSectionsWrap?.addEventListener('drop', (event) => {
+    if (!reordering) return;
+    event.preventDefault();
+    draggedSection = null;
+    for (const el of groupSectionsWrap.querySelectorAll('.drop-target')) el.classList.remove('drop-target');
+  });
+  groupSectionsWrap?.addEventListener('dragend', () => {
+    draggedSection = null;
+    for (const el of groupSectionsWrap.querySelectorAll('.drop-target')) el.classList.remove('drop-target');
+  });
+
   for (const g of allGrids()) {
     g.addEventListener('dragstart', (event) => {
       if (!reordering) return;
+      if (event.target.closest('.camera-group .group-title')) { event.stopPropagation(); return; }
       dragged = event.target.closest('.card[data-camera]');
       if (dragged) event.dataTransfer.effectAllowed = 'move';
     });
