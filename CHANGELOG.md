@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [0.4.44] — 2026-12-24
+
+### Добавлено (M20)
+- Расширенные метрики capture (`skipped`, `decode_ms`, `queue`, `drops`)
+  в `/api/stats` и таблице «Система» (M20.3).
+- Исходящие webhooks (`webhooks:` в конфиге, POST JSON с фильтром по
+  `labels` и заголовком `X-Strazh-Secret`) для событий (M20.4).
+- Отдельный `record`-вход камеры в собственном FFmpeg-процессе (M20.2).
+- Экспорт preview-кадров в timelapse MP4 (M20.6).
+- Оверрайд `detect_fps` на камеру в motion tuner (M20.7).
+- Встроенный аудиоклассификатор `classifier_url: builtin` для
+  bark/speech/yell на основе полосовых энергий (M20.13).
+- `blur_confidence_filter` для лиц: отказ от размытых кропов по
+  дисперсии Лапласиана (M20.9).
+
+### Документация
+- Обновлены `docs/60-frigate-parity.md` и `TODO.md` (M0–M20 закрыты,
+  новый план M21–M23).
+
 ## [0.4.43] — 2026-12-24
 
 ### Исправления

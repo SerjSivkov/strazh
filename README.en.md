@@ -27,12 +27,12 @@ Frigate. It was started as a lower-CPU alternative to Frigate.
   with HTTP Range seeking and audio preservation, VOD/HLS, 1 fps preview frames.
 - **Faces and plates:** YuNet + FaceNet/ArcFace, person identities with a photo
   gallery; LPR (YOLOv9 + PaddleOCR) with known plates.
-- **Extensions:** audio detection, speech transcription (Whisper/sherpa-onnx)
+- **Extensions:** webhooks, built-in audio classifier (bark/speech/yell), speech transcription (Whisper/sherpa-onnx)
   with conversation search, GenAI descriptions and semantic search via
   optional HTTP sidecars.
 - **UI:** cameras (with go2rtc Live), events, recordings, multiview (up to 9
   cameras at once + ZIP download), persons, timeline, logs, system, motion
-  tuner with a mask editor; login form (login/password, cookie session),
+  tuner with a mask editor and `detect_fps`; login form (login/password, cookie session),
   camera groups, renaming, recording/retention controls, "no signal" placeholder.
 - **Docker:** Debian-based image, API on `:5000`, healthcheck, example
   docker-compose and k3s/Traefik manifests.
