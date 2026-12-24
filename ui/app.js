@@ -1945,9 +1945,12 @@ async function setupMotionTuner(name) {
   const overlay = document.getElementById('mask-overlay');
 
   function renderMasks() {
-    overlay.innerHTML = masks.map((points) => {
+    overlay.innerHTML = masks.map((points, mi) => {
       const pts = points.map(([x, y]) => `${x},${y}`).join(' ');
-      return `<polygon points="${pts}" fill="rgba(242,85,90,.25)" stroke="#f2555a" stroke-width="0.5"/>`;
+      const handles = points.map(([x, y], pi) =>
+        `<circle class="mask-handle" data-mask="${mi}" data-point="${pi}" cx="${x}" cy="${y}" r="1.5" fill="#fff" stroke="#f2555a" stroke-width="0.5"/>`
+      ).join('');
+      return `<polygon points="${pts}" fill="rgba(242,85,90,.25)" stroke="#f2555a" stroke-width="0.5"/>${handles}`;
     }).join('');
   }
 
@@ -2036,12 +2039,37 @@ async function setupMotionTuner(name) {
     masks = [];
     renderMasks();
   });
-  overlay.addEventListener('click', (event) => {
+  // M19.2: drag mask vertices with pointer events; click on empty area adds a point.
+  let dragVertex = null;
+  const pointerToPercent = (event) => {
     const rect = overlay.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 100;
-    const y = ((event.clientY - rect.top) / rect.height) * 100;
+    return [
+      Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / rect.width) * 100))),
+      Math.max(0, Math.min(100, Math.round(((event.clientY - rect.top) / rect.height) * 100))),
+    ];
+  };
+  overlay.addEventListener('pointerdown', (event) => {
+    const handle = event.target.closest('.mask-handle');
+    if (!handle) return;
+    event.preventDefault();
+    dragVertex = [Number(handle.dataset.mask), Number(handle.dataset.point)];
+    overlay.setPointerCapture(event.pointerId);
+  });
+  overlay.addEventListener('pointermove', (event) => {
+    if (!dragVertex) return;
+    const [mi, pi] = dragVertex;
+    if (!masks[mi]?.[pi]) return;
+    masks[mi][pi] = pointerToPercent(event);
+    renderMasks();
+  });
+  const stopDrag = () => { dragVertex = null; };
+  overlay.addEventListener('pointerup', stopDrag);
+  overlay.addEventListener('pointercancel', stopDrag);
+  overlay.addEventListener('click', (event) => {
+    if (event.target.closest('.mask-handle')) return;
+    const [x, y] = pointerToPercent(event);
     if (!masks.length) masks.push([]);
-    masks[masks.length - 1].push([Math.round(x), Math.round(y)]);
+    masks[masks.length - 1].push([x, y]);
     renderMasks();
   });
 }
