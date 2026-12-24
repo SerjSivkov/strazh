@@ -14,18 +14,19 @@
   <header class="topbar">
     <a class="brand" href="#/"><img class="brand-icon" src="/assets/favicon.svg" alt="">Strazh</a>
     <nav>
-      <a href="#/" data-page="dashboard">Камеры</a>
-      <a href="#/events" data-page="events">События</a>
-      <a href="#/recordings" data-page="recordings">Записи</a>
-      <a href="#/multiview" data-page="multiview">Мультивью</a>
-      <a href="#/persons" data-page="persons">Персоны</a>
-      <a href="#/timeline" data-page="timeline">Таймлайн</a>
-      <a href="#/log" data-page="log">Логи</a>
-      <a href="#/system" data-page="system">Система</a>
+      <a href="#/" data-page="dashboard" data-i18n="nav.dashboard">Камеры</a>
+      <a href="#/events" data-page="events" data-i18n="nav.events">События</a>
+      <a href="#/recordings" data-page="recordings" data-i18n="nav.recordings">Записи</a>
+      <a href="#/multiview" data-page="multiview" data-i18n="nav.multiview">Мультивью</a>
+      <a href="#/persons" data-page="persons" data-i18n="nav.persons">Персоны</a>
+      <a href="#/timeline" data-page="timeline" data-i18n="nav.timeline">Таймлайн</a>
+      <a href="#/log" data-page="log" data-i18n="nav.log">Логи</a>
+      <a href="#/system" data-page="system" data-i18n="nav.system">Система</a>
     </nav>
     <div class="topbar-end">
+      <button id="lang-toggle" class="theme-toggle" type="button" title="Language" aria-label="Language">EN</button>
       <button id="theme-toggle" class="theme-toggle" type="button" title="Переключить тему" aria-label="Переключить тему">🌙</button>
-      <button id="logout-btn" class="pill" type="button" style="display:none">Выйти</button>
+      <button id="logout-btn" class="pill" type="button" style="display:none" data-i18n="logout">Выйти</button>
       <span id="service-status" class="pill">…</span>
     </div>
   </header>
@@ -33,17 +34,18 @@
     <form id="login-form" class="login-card panel" autocomplete="on">
       <img class="login-logo" src="/assets/favicon.svg" alt="">
       <h1>Strazh</h1>
-      <p class="muted small">Вход в панель управления</p>
-      <label for="login-user">Логин</label>
+      <p class="muted small" data-i18n="login.title">Вход в панель управления</p>
+      <label for="login-user" data-i18n="login.user">Логин</label>
       <input id="login-user" name="username" type="text" autocomplete="username" required>
-      <label for="login-password">Пароль</label>
+      <label for="login-password" data-i18n="login.password">Пароль</label>
       <input id="login-password" name="password" type="password" autocomplete="current-password" required>
       <div id="login-error" class="login-error muted small"></div>
-      <button id="login-submit" type="submit">Войти</button>
+      <button id="login-submit" type="submit" data-i18n="login.submit">Войти</button>
     </form>
   </div>
   <main id="app" class="app"></main>
   <script src="/assets/hls.min.js"></script>
+  <script src="/assets/i18n.js"></script>
   <script src="/assets/app.js"></script>
 </body>
 </html>

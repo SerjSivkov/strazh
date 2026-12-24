@@ -34,6 +34,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const UI_INDEX: &str = include_str!("../../../ui/index.html");
 const UI_APP_JS: &str = include_str!("../../../ui/app.js");
+const UI_I18N_JS: &str = include_str!("../../../ui/i18n.js");
 const UI_STYLE_CSS: &str = include_str!("../../../ui/style.css");
 const UI_HLS_JS: &str = include_str!("../../../ui/hls.min.js");
 const UI_FAVICON: &str = include_str!("../../../ui/assets/favicon.svg");
@@ -585,6 +586,7 @@ pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/", get(ui_index_handler))
         .route("/assets/app.js", get(ui_js_handler))
+        .route("/assets/i18n.js", get(ui_i18n_handler))
         .route("/assets/style.css", get(ui_css_handler))
         .route("/assets/hls.min.js", get(ui_hls_handler))
         .route("/assets/favicon.svg", get(ui_favicon_handler))
@@ -756,6 +758,20 @@ async fn ui_index_handler() -> Response {
             (header::CACHE_CONTROL, "no-store"),
         ],
         UI_INDEX,
+    )
+        .into_response()
+}
+
+async fn ui_i18n_handler() -> Response {
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        UI_I18N_JS,
     )
         .into_response()
 }

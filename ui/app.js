@@ -2939,7 +2939,7 @@ function initLoginForm() {
     event.preventDefault();
     error.textContent = '';
     submit.disabled = true;
-    submit.textContent = 'Вход…';
+    submit.textContent = t('login.in_progress');
     try {
       const r = await fetch('/api/auth/login', {
         method: 'POST',
@@ -2952,7 +2952,7 @@ function initLoginForm() {
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok || !data.success) {
-        error.textContent = data.message || 'Неверный логин или пароль';
+        error.textContent = data.message || t('login.error');
         return;
       }
       authenticated = true;
@@ -2964,7 +2964,7 @@ function initLoginForm() {
       error.textContent = `Ошибка входа: ${e.message}`;
     } finally {
       submit.disabled = false;
-      submit.textContent = 'Войти';
+      submit.textContent = t('login.submit');
     }
   });
   document.getElementById('logout-btn')?.addEventListener('click', async () => {
@@ -2989,6 +2989,8 @@ if ('serviceWorker' in navigator) {
   });
 }
 initTheme();
+applyI18n();
+document.getElementById("lang-toggle")?.addEventListener("click", () => setLang(currentLang === "ru" ? "en" : "ru"));
 initLoginForm();
 (async () => {
   await checkAuthSession();
