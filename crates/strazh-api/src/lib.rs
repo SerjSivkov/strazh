@@ -695,6 +695,10 @@ pub fn router(state: ApiState) -> Router {
             get(preview_frames_handler),
         )
         .route("/api/preview/:camera/:file", get(preview_frame_handler))
+        .route(
+            "/api/preview/:camera/start/:start/end/:end/clip.mp4",
+            get(preview_clip_handler),
+        )
         .route("/api/events", get(events_handler))
         .route("/api/events/search", get(events_search_handler))
         .route("/api/events/summary", get(events_summary_handler))
@@ -2917,6 +2921,89 @@ async fn preview_frames_handler(
             })
             .collect(),
     ))
+}
+
+/// Export preview frames for a period as a timelapse MP4 (M20.6).
+async fn preview_clip_handler(
+    State(state): State<ApiState>,
+    AxumPath((camera, start, end)): AxumPath<(String, f64, f64)>,
+) -> Result<Response, ApiError> {
+    ensure_camera(&state, &camera)?;
+    if end <= start || end - start > 86400.0 * 7.0 {
+        return Err(ApiError::bad_request("range must be 1 sec .. 7 days"));
+    }
+    let root = state
+        .preview_dir
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("preview frames are not configured"))?;
+    let ffmpeg = state.ffmpeg.clone();
+    let camera_for_task = camera.clone();
+
+    let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
+        let frames = list_frames(&root, &camera_for_task, start, end)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        if frames.is_empty() {
+            return Err(ApiError::not_found("no preview frames in range"));
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "strazh-preview-clip-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).map_err(|e| ApiError::internal(e.to_string()))?;
+        for (i, frame) in frames.iter().enumerate() {
+            std::fs::copy(&frame.path, dir.join(format!("{:05}.jpg", i)))
+                .map_err(|e| ApiError::internal(e.to_string()))?;
+        }
+        let out = dir.join("preview.mp4");
+        let mut cmd = std::process::Command::new(&ffmpeg);
+        cmd.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-framerate",
+            "5",
+            "-i",
+            dir.join("%05d.jpg").to_string_lossy().as_ref(),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            out.to_string_lossy().as_ref(),
+        ]);
+        let result = strazh_record::ffmpeg_timeout::output_with_timeout(
+            &mut cmd,
+            std::time::Duration::from_secs(60),
+        );
+        let data = match result {
+            Ok(output) if output.status.success() => std::fs::read(&out).ok(),
+            _ => None,
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        data.ok_or_else(|| ApiError::internal("preview clip export failed"))
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("video/mp4")),
+            (
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_str(&format!("attachment; filename=\"{camera}_preview.mp4\""))
+                    .unwrap_or_else(|_| HeaderValue::from_static("attachment")),
+            ),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 async fn preview_frame_handler(

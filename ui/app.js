@@ -1554,7 +1554,10 @@ async function renderRecordings() {
     <section class="player">
       <h3 id="player-title">Выберите час</h3>
       <video id="rec-player" controls playsinline poster="${NO_SIGNAL_URL}"></video>
-      <div id="player-status" class="muted"></div>
+      <div class="row" style="margin-top:.5rem">
+        <button id="rec-preview-export" type="button" style="display:none">Скачать превью MP4</button>
+        <span id="player-status" class="muted"></span>
+      </div>
     </section>
   `;
 
@@ -1659,6 +1662,12 @@ function playHour(camera, start, duration, label) {
   const status = document.getElementById('player-status');
   document.getElementById('player-title').textContent = `Запись ${label}`;
   status.textContent = 'Готовим HLS…';
+  const exportBtn = document.getElementById('rec-preview-export');
+  exportBtn.style.display = 'inline-flex';
+  exportBtn.onclick = () => {
+    const e = start + Math.max(duration, 10);
+    window.location.href = `/api/preview/${encodeURIComponent(camera)}/start/${start}/end/${e}/clip.mp4`;
+  };
   video.pause();
 
   if (hlsPlayer) {
