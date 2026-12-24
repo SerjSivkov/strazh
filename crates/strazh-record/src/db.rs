@@ -1211,6 +1211,15 @@ impl RecordDb {
         Ok(recordings)
     }
 
+    /// Timestamp of the most recent recording segment for a camera (M19.4).
+    pub fn last_segment_time(&self, camera: &str) -> Result<Option<f64>, DbError> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(start_time) FROM recordings WHERE camera = ?1",
+            params![camera],
+            |row| row.get::<_, Option<f64>>(0),
+        )?)
+    }
+
     pub fn summary(&self, camera: &str) -> Result<Vec<DaySummary>, DbError> {
         let mut statement = self.conn.prepare(
             "SELECT local_date, local_hour, MIN(start_time), SUM(duration), SUM(motion), SUM(objects)

@@ -1676,10 +1676,21 @@ async function renderCamera(name) {
       <div class="camera-actions">
         <button type="button" id="camera-frame">Получить кадр</button>
         <button type="button" id="camera-detect">${camera.detect_enabled ? 'Отключить распознавание' : 'Включить распознавание'}</button>
-        <button type="button" id="camera-record">${camera.record_enabled ? 'Отключить запись' : 'Включить запись'}</button>
         <button type="button" id="camera-power">${camera.enabled ? 'Выключить' : 'Включить'}</button>
         <button type="button" id="camera-remove" class="danger">Удалить</button>
         <a class="muted" href="#/">← все камеры</a>
+      </div>
+    </section>
+    <section class="panel" id="camera-record-panel" style="margin-bottom:1rem">
+      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.4rem">
+        <div>
+          <h3 class="section-title" style="margin:0">Запись</h3>
+          <div class="muted small" id="camera-record-status">—</div>
+        </div>
+        <div class="row">
+          <button type="button" id="camera-record-toggle">${camera.record_enabled ? 'Отключить запись' : 'Включить запись'}</button>
+          <a class="button" href="#/recordings">Записи</a>
+        </div>
       </div>
     </section>
     <div id="camera-action-status" class="muted small" style="margin-bottom:.8rem"></div>
@@ -1822,7 +1833,7 @@ async function renderCamera(name) {
       actionStatus.textContent = `Ошибка: ${error.message}`;
     }
   });
-  document.getElementById('camera-record')?.addEventListener('click', async () => {
+  document.getElementById('camera-record-toggle')?.addEventListener('click', async () => {
     const nextRecord = !camera.record_enabled;
     try {
       await setCameraRecording(camera.name, nextRecord);
@@ -1893,6 +1904,15 @@ async function renderCamera(name) {
   document.getElementById('bulk-delete').addEventListener('click', () => bulkAction('delete'));
   document.getElementById('bulk-clear').addEventListener('click', () => { selectedEvents.clear(); renderCamera(name); });
 
+  {
+    const el = document.getElementById('camera-record-status');
+    if (el) {
+      if (!camera.record_enabled) el.textContent = 'Запись на диск отключена';
+      else if (camera.last_segment_age_seconds == null) el.textContent = 'Сегментов пока нет (запись включена)';
+      else if (camera.last_segment_age_seconds > 120) el.textContent = `Нет новых сегментов уже ${Math.floor(camera.last_segment_age_seconds / 60)} мин — проверьте запись на странице «Система»`;
+      else el.textContent = `Сегменты идут · последний ${Math.floor(camera.last_segment_age_seconds)} с назад`;
+    }
+  }
   setupMotionTuner(name);
   updateCameraPreview();
   refreshTimer = setInterval(updateCameraPreview, 2000);

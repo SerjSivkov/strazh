@@ -866,6 +866,8 @@ struct CameraInfo {
     last_frame_age_seconds: Option<f64>,
     /// True when no frame arrived for more than 30 seconds (M16.4).
     stale: bool,
+    /// Seconds since the last recording segment in the SQLite index (M19.4).
+    last_segment_age_seconds: Option<f64>,
     /// go2rtc HLS URL for live view (when configured).
     live_url: Option<String>,
 }
@@ -1069,6 +1071,25 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
         .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
         .unwrap_or_else(|| state.record_cameras.clone());
 
+    let last_segments: std::collections::BTreeMap<String, f64> = state
+        .db_path
+        .as_ref()
+        .and_then(|path| RecordDb::open(path).ok())
+        .map(|db| {
+            state
+                .config_snapshot()
+                .cameras
+                .keys()
+                .filter_map(|name| {
+                    db.last_segment_time(name)
+                        .ok()
+                        .flatten()
+                        .map(|t| (name.clone(), t))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     let cameras = state
         .config_snapshot()
         .cameras
@@ -1108,6 +1129,7 @@ async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>>
                 .last_frame_time(&camera.name)
                 .map(|t| now - t > 30.0)
                 .unwrap_or(false),
+            last_segment_age_seconds: last_segments.get(&camera.name).map(|t| (now - t).max(0.0)),
             // Serve live through our own proxy so go2rtc's relative playlist
             // URLs resolve correctly in hls.js (avoids cross-origin path bugs).
             live_url: state
