@@ -392,14 +392,18 @@ pub async fn csrf_middleware(
     // M18.2: cookie-authenticated mutations require a CSRF token matching the
     // session-bound token (double-submit cookie + header). API clients using
     // Basic/Bearer are unaffected.
-    if let Some(session) = cookie_token(request.headers(), SESSION_COOKIE) {
-        let provided = request
-            .headers()
-            .get("x-csrf-token")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if !state.sessions.verify_csrf(&session, provided) {
-            return (StatusCode::FORBIDDEN, "invalid CSRF token").into_response();
+    // Login establishes a new session + CSRF token, so a stale cookie must not
+    // block the login request itself.
+    if request.uri().path() != "/api/auth/login" {
+        if let Some(session) = cookie_token(request.headers(), SESSION_COOKIE) {
+            let provided = request
+                .headers()
+                .get("x-csrf-token")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            if !state.sessions.verify_csrf(&session, provided) {
+                return (StatusCode::FORBIDDEN, "invalid CSRF token").into_response();
+            }
         }
     }
     if let Some(origin) = request
