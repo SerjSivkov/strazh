@@ -2682,11 +2682,58 @@ async function renderLog(camera = null, personId = null, personName = null) {
       <h3 class="section-title" style="margin:0">${personName ? `Персона: ${escapeHtml(personName)}` : camera ? `Камера: ${escapeHtml(camera)}` : 'Лог обнаружений'}</h3>
       ${camera || personId ? '<button id="log-all">Все события</button>' : ''}
     </section>
+    ${!camera && !personId ? `
+    <section class="panel" id="log-purge-panel" style="margin-bottom:1rem">
+      <h3 class="section-title" style="margin:0 0 .5rem">Очистить логи за период</h3>
+      <div class="row" style="flex-wrap:wrap;align-items:center;gap:.5rem">
+        <label>с <input id="log-purge-after" type="date" value="${new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)}"></label>
+        <label>по <input id="log-purge-before" type="date" value="${new Date(Date.now() + 86400000).toISOString().slice(0, 10)}"></label>
+        <button id="log-purge-count" type="button">Показать количество</button>
+        <button id="log-purge" class="danger" type="button">Удалить события за период</button>
+        <span id="log-purge-status" class="muted small"></span>
+      </div>
+      <div class="muted small" style="margin-top:.4rem">Удаляются события лога и связанные снапшоты за выбранные дни (записи видео не затрагиваются).</div>
+    </section>` : ''}
     <pre id="log-output" class="log-output">Загрузка…</pre>
   `;
 
   if (camera || personId) {
     document.getElementById('log-all').addEventListener('click', () => renderLog());
+  }
+
+  if (!camera && !personId) {
+    const range = () => ({
+      after: document.getElementById('log-purge-after').value,
+      before: document.getElementById('log-purge-before').value,
+    });
+    const status = document.getElementById('log-purge-status');
+    const countEvents = async () => {
+      const { after, before } = range();
+      const a = Math.floor(new Date(after + 'T00:00:00Z').getTime() / 1000);
+      const b = Math.floor(new Date(before + 'T00:00:00Z').getTime() / 1000);
+      if (!(b > a)) { status.textContent = 'Дата «по» должна быть позже «с»'; return null; }
+      const entries = await api(`/api/log?after=${a}&limit=5000`);
+      return entries.filter((e) => e.time >= a && e.time < b);
+    };
+    document.getElementById('log-purge-count')?.addEventListener('click', async () => {
+      try {
+        const entries = await countEvents();
+        if (entries) status.textContent = `Найдено событий: ${entries.length}`;
+      } catch (e) { status.textContent = `Ошибка: ${e.message}`; }
+    });
+    document.getElementById('log-purge')?.addEventListener('click', async () => {
+      const { after, before } = range();
+      if (!confirm(`Удалить все события лога с ${after} по ${before}? Это действие нельзя отменить.`)) return;
+      try {
+        const res = await api('/api/events/purge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ after, before }),
+        });
+        status.textContent = `Удалено событий: ${res.deleted}`;
+        renderLog();
+      } catch (e) { status.textContent = `Ошибка: ${e.message}`; }
+    });
   }
 
   try {

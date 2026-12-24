@@ -690,6 +690,7 @@ pub fn router(state: ApiState) -> Router {
             patch(bulk_false_positive_handler),
         )
         .route("/api/events/bulk/delete", post(bulk_delete_handler))
+        .route("/api/events/purge", post(events_purge_handler))
         .route(
             "/api/events/:event_id",
             get(event_handler).delete(event_delete_handler),
@@ -3272,6 +3273,117 @@ async fn bulk_delete_handler(
         .to_string(),
     );
 
+    Ok(Json(
+        serde_json::json!({"success": true, "deleted": deleted}),
+    ))
+}
+
+/// Manually purge events (and their log lines) for a date range (M20.15).
+#[derive(Deserialize)]
+struct PurgeEventsBody {
+    /// Inclusive start (Unix seconds or YYYY-MM-DD).
+    after: String,
+    /// Exclusive end (Unix seconds or YYYY-MM-DD).
+    before: String,
+}
+
+fn parse_purge_time(raw: &str) -> Result<f64, ApiError> {
+    if let Ok(secs) = raw.parse::<f64>() {
+        return Ok(secs);
+    }
+    let parts: Vec<&str> = raw.split('-').collect();
+    if parts.len() != 3
+        || parts
+            .iter()
+            .any(|p| p.len() != 2 || !p.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(ApiError::bad_request("use YYYY-MM-DD or Unix seconds"));
+    }
+    let y: i64 = parts[0]
+        .parse()
+        .map_err(|_| ApiError::bad_request("invalid year"))?;
+    let m: u32 = parts[1]
+        .parse()
+        .map_err(|_| ApiError::bad_request("invalid month"))?;
+    let d: u32 = parts[2]
+        .parse()
+        .map_err(|_| ApiError::bad_request("invalid day"))?;
+    let month_days = match m {
+        1 => 0,
+        2 => 31,
+        3 => 59,
+        4 => 90,
+        5 => 120,
+        6 => 151,
+        7 => 181,
+        8 => 212,
+        9 => 243,
+        10 => 273,
+        11 => 304,
+        12 => 334,
+        _ => return Err(ApiError::bad_request("invalid month")),
+    };
+    if !(1..=31).contains(&d) {
+        return Err(ApiError::bad_request("invalid day"));
+    }
+    let leap = if m > 2 && (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) {
+        1
+    } else {
+        0
+    };
+    let days = (y - 1970) * 365 + ((y - 1969) / 4) - ((y - 1901) / 100)
+        + ((y - 1601) / 400)
+        + month_days as i64
+        + d as i64
+        - 1
+        + leap;
+    Ok((days * 86400) as f64)
+}
+
+async fn events_purge_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<PurgeEventsBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let after = parse_purge_time(&body.after)?;
+    let before = parse_purge_time(&body.before)?;
+    if before <= after {
+        return Err(ApiError::bad_request("before must be greater than after"));
+    }
+    if before - after > 366.0 * 86400.0 {
+        return Err(ApiError::bad_request("range must not exceed 366 days"));
+    }
+    let db_path = events_db(&state)?;
+    let persons_path = persons_db(&state)?;
+    let deleted = tokio::task::spawn_blocking(move || -> Result<usize, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let ids = db.event_ids_in_range(after, before)?;
+        let snapshots: Vec<String> = ids
+            .iter()
+            .filter_map(|id| db.event(id).ok().flatten())
+            .filter_map(|row| row.snapshot_path)
+            .collect();
+        let deleted = db.delete_events(&ids)?;
+        for path in snapshots {
+            let _ = std::fs::remove_file(path);
+        }
+        if let Ok(store) = strazh_record::PersonStore::open(&persons_path) {
+            for id in &ids {
+                let _ = store.remove_event_links(id);
+            }
+        }
+        Ok(deleted)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    auth_log(
+        state.db_path.as_deref(),
+        "system",
+        "events_purged",
+        &format!("{}..{} deleted={}", body.after, body.before, deleted),
+    );
+    state.events.publish(
+        serde_json::json!({"type": "event", "kind": "purge", "count": deleted}).to_string(),
+    );
     Ok(Json(
         serde_json::json!({"success": true, "deleted": deleted}),
     ))

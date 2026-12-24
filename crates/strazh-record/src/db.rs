@@ -974,6 +974,19 @@ impl RecordDb {
     }
 
     /// Delete many events in one transaction. Returns the number removed.
+    /// Event IDs with start_time in [after, before) (M20.15).
+    pub fn event_ids_in_range(&self, after: f64, before: f64) -> Result<Vec<String>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM events WHERE start_time >= ?1 AND start_time < ?2 ORDER BY start_time",
+        )?;
+        let rows = stmt.query_map(params![after, before], |row| row.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     pub fn delete_events(&self, ids: &[String]) -> Result<usize, DbError> {
         let mut deleted = 0;
         let transaction = self.conn.unchecked_transaction()?;
