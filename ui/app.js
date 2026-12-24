@@ -1574,6 +1574,17 @@ async function renderRecordings() {
   }
 
   // Manual recordings purge (M20.16).
+  // Ensure the purge camera dropdown mirrors #rec-camera even if this page was
+  // rendered before authentication completed.
+  const purgeSelect = document.getElementById('rec-purge-camera');
+  if (purgeSelect && purgeSelect.options.length <= 1) {
+    for (const option of document.getElementById('rec-camera').options) {
+      const copy = document.createElement('option');
+      copy.value = option.value;
+      copy.textContent = option.textContent;
+      purgeSelect.appendChild(copy);
+    }
+  }
   const purgeRange = () => {
     const after = document.getElementById('rec-purge-after').value;
     const before = document.getElementById('rec-purge-before').value;
