@@ -3293,9 +3293,10 @@ fn parse_purge_time(raw: &str) -> Result<f64, ApiError> {
     }
     let parts: Vec<&str> = raw.split('-').collect();
     if parts.len() != 3
-        || parts
-            .iter()
-            .any(|p| p.len() != 2 || !p.chars().all(|c| c.is_ascii_digit()))
+        || parts[0].len() != 4
+        || parts[1].len() != 2
+        || parts[2].len() != 2
+        || parts.iter().any(|p| !p.chars().all(|c| c.is_ascii_digit()))
     {
         return Err(ApiError::bad_request("use YYYY-MM-DD or Unix seconds"));
     }
