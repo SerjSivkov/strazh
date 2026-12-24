@@ -2271,6 +2271,10 @@ async function renderSystem() {
     { key: 'read_wait_ms', label: 'Read wait' },
     { key: 'pool_available', label: 'Пул' },
     { key: 'frame_age', label: 'Кадр' },
+    { key: 'skipped', label: 'Skip' },
+    { key: 'decode_ms', label: 'Decode' },
+    { key: 'queue', label: 'Queue' },
+    { key: 'drops', label: 'Drops' },
   ];
   let sortKey = 'name';
   let sortAsc = true;
@@ -2302,6 +2306,10 @@ async function renderSystem() {
         <td>${(counters.read_wait_ms || 0).toFixed(1)} мс</td>
         <td>${counters.pool_available ?? '—'}/${counters.pool_capacity ?? '—'}</td>
         <td>${counters.last_frame_time ? `${Math.max(0, Math.floor(Date.now() / 1000 - counters.last_frame_time))} с` : '—'}</td>
+        <td>${counters.skipped || 0}</td>
+        <td>${(counters.decode_ms || 0).toFixed(0)} мс</td>
+        <td>${counters.queue ?? 0}</td>
+        <td>${counters.drops || 0}</td>
       </tr>`).join('');
   };
   const tableHeaders = () => sortColumns.map((col) => {
@@ -2438,7 +2446,7 @@ async function renderSystem() {
       <div class="table-scroll">
         <table class="table">
           <thead><tr id="system-cameras-head">${tableHeaders()}</tr></thead>
-          <tbody id="system-cameras-body">${renderTableRows() || '<tr><td colspan="10" class="muted">Нет данных</td></tr>'}</tbody>
+          <tbody id="system-cameras-body">${renderTableRows() || '<tr><td colspan="14" class="muted">Нет данных</td></tr>'}</tbody>
         </table>
       </div>
     </section>

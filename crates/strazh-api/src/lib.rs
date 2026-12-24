@@ -125,6 +125,14 @@ pub struct CameraCounters {
     pub read_wait_ms: f64,
     pub pool_available: u64,
     pub pool_capacity: u64,
+    /// Frames skipped by capture/detection throttling (M20.3).
+    pub skipped: u64,
+    /// Average decode/read time over the interval (ms).
+    pub decode_ms: f64,
+    /// Frames waiting in the buffer pool (capacity - available).
+    pub queue: u64,
+    /// Frames dropped due to a full pool or stalled pipeline.
+    pub drops: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -200,6 +208,7 @@ impl Stats {
         self.with(camera, |counters| counters.preview_frames += 1);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn capture(
         &self,
         camera: &str,
@@ -207,12 +216,19 @@ impl Stats {
         read_wait_ms: f64,
         pool_available: usize,
         pool_capacity: usize,
+        skipped: u64,
+        decode_ms: f64,
+        drops: u64,
     ) {
         self.with(camera, |counters| {
             counters.capture_fps = fps;
             counters.read_wait_ms = read_wait_ms;
             counters.pool_available = pool_available as u64;
             counters.pool_capacity = pool_capacity as u64;
+            counters.skipped = skipped;
+            counters.decode_ms = decode_ms;
+            counters.queue = pool_capacity.saturating_sub(pool_available) as u64;
+            counters.drops = drops;
         });
     }
 

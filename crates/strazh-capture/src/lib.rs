@@ -122,6 +122,10 @@ pub struct CaptureMetrics {
 }
 
 impl CaptureMetrics {
+    pub fn read_max_ms(&self) -> f64 {
+        self.read_max_ms
+    }
+
     pub fn avg_read_ms(&self) -> f64 {
         if self.frames == 0 {
             0.0

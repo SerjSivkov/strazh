@@ -2993,12 +2993,16 @@ fn run_camera_once(
             let capture = source.metrics();
             let fps = interval_frames as f64 / interval;
 
+            let skipped = interval_frames.saturating_sub((fps * interval).round() as u64);
             options.stats.capture(
                 &camera.name,
                 fps,
                 capture.avg_read_ms(),
                 capture.pool_available,
                 capture.pool_capacity,
+                skipped,
+                capture.read_max_ms(),
+                0,
             );
 
             tracing::info!(
