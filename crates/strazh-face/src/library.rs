@@ -457,7 +457,16 @@ mod tests {
         let alice = root.join("alice");
         std::fs::create_dir_all(&alice).unwrap();
 
-        let image = image::RgbImage::from_pixel(64, 64, image::Rgb([200, 150, 120]));
+        let mut image = image::RgbImage::from_pixel(64, 64, image::Rgb([200, 150, 120]));
+        for y in 0..64 {
+            for x in 0..64 {
+                image.put_pixel(
+                    x,
+                    y,
+                    image::Rgb([if (x + y) % 2 == 0 { 40 } else { 220 }, 150, 120]),
+                );
+            }
+        }
         image.save(alice.join("a.png")).unwrap();
 
         let library = FaceLibrary::open(root.join("faces.db")).unwrap();
