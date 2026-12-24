@@ -2571,7 +2571,7 @@ fn run_camera_once(
     let record_disabled = strazh_api::CameraState::load(options.db_path.as_deref()).record_disabled;
     let record_allowed =
         record_camera_allowed(&allowed, &camera.name) && !record_disabled.contains(&camera.name);
-    let record = if record_allowed && camera.record_enabled(&config.record) {
+    let record_output = if record_allowed && camera.record_enabled(&config.record) {
         options.record_dir.as_ref().map(|directory| RecordOutput {
             directory: directory.clone(),
             filename_pattern: format!("{}@%Y%m%d%H%M%S%z.mp4", camera.name),
@@ -2580,6 +2580,29 @@ fn run_camera_once(
         })
     } else {
         None
+    };
+    // M20.2: a separate `record` input runs in its own FFmpeg copy process.
+    let mut separate_record_child = None;
+    let record = if let Some(path) = camera.record_input_path() {
+        if let Some(out) = &record_output {
+            match strazh_capture::spawn_record_only(
+                path,
+                out,
+                &options.ffmpeg,
+                &camera.input_args(),
+            ) {
+                Ok(child) => {
+                    tracing::info!(camera = %camera.name, input = %path, "separate recording input started");
+                    separate_record_child = Some(child);
+                }
+                Err(error) => {
+                    tracing::warn!(camera = %camera.name, error = %error, "separate recording input failed")
+                }
+            }
+        }
+        None
+    } else {
+        record_output
     };
 
     let hwaccel = HwAccel::parse(&options.hwaccel, options.hwaccel_device.as_deref());
@@ -3074,6 +3097,11 @@ fn run_camera_once(
             interval_frames = 0;
             last_report = Instant::now();
         }
+    }
+
+    if let Some(mut child) = separate_record_child {
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     Ok(())

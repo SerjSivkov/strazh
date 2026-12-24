@@ -146,6 +146,15 @@ impl FfmpegConfig {
             .find(|input| input.has_role(CameraRole::Detect))
             .or_else(|| self.inputs.first())
     }
+
+    /// First input with the `record` role (M20.2), if distinct from detect.
+    pub fn record_input(&self) -> Option<&FfmpegInput> {
+        let detect = self.detect_input();
+        self.inputs.iter().find(|input| {
+            input.has_role(CameraRole::Record)
+                && detect.map(|d| d.path.as_str()) != Some(input.path.as_str())
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -727,6 +736,14 @@ impl CameraConfig {
 
     /// Input URL: `ffmpeg.inputs[detect].path`, else the first input, else the
     /// legacy `input` field.
+    /// Separate recording input URL when configured (M20.2).
+    pub fn record_input_path(&self) -> Option<&str> {
+        self.ffmpeg
+            .record_input()
+            .map(|input| input.path.as_str())
+            .filter(|path| !path.is_empty())
+    }
+
     pub fn input_path(&self) -> Option<&str> {
         self.detect_input()
             .map(|input| input.path.as_str())

@@ -304,3 +304,44 @@ impl Drop for FfmpegSource {
         let _ = self.child.wait();
     }
 }
+
+/// Spawn a dedicated FFmpeg process that copies a separate recording input
+/// into timed MP4 segments (M20.2). Returns the child handle; kill it when the
+/// camera loop stops.
+pub fn spawn_record_only(
+    input: &str,
+    record: &RecordOutput,
+    ffmpeg_path: &str,
+    input_args: &[String],
+) -> Result<std::process::Child> {
+    std::fs::create_dir_all(&record.directory)?;
+    let pattern = std::path::Path::new(&record.directory).join(&record.filename_pattern);
+    let mut cmd = Command::new(ffmpeg_path);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-re"])
+        .args(input_args)
+        .args(["-i", input])
+        .args([
+            "-map",
+            "0:v:0",
+            "-c:v",
+            "copy",
+            "-f",
+            "segment",
+            "-segment_time",
+            &record.segment_time.to_string(),
+            "-segment_format",
+            "mp4",
+            "-reset_timestamps",
+            "1",
+            "-strftime",
+            "1",
+        ]);
+    if record.copy_audio {
+        cmd.args(["-map", "0:a:0?", "-c:a", "copy"]);
+    } else {
+        cmd.arg("-an");
+    }
+    cmd.arg(pattern.to_string_lossy().to_string());
+    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.spawn().map_err(Into::into)
+}
