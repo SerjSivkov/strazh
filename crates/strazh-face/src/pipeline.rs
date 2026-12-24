@@ -98,7 +98,7 @@ fn laplacian_variance(rgb: &[u8], size: usize) -> f32 {
     }
     let lum = |x: usize, y: usize| -> f32 {
         let i = (y * size + x) * 3;
-        (rgb[i] as f32 * 0.299 + rgb[i + 1] as f32 * 0.587 + rgb[i + 2] as f32 * 0.114)
+        rgb[i] as f32 * 0.299 + rgb[i + 1] as f32 * 0.587 + rgb[i + 2] as f32 * 0.114
     };
     let mut sum = 0.0f32;
     let mut sum_sq = 0.0f32;
@@ -202,8 +202,10 @@ mod tests {
         assert_eq!(faces.len(), 0);
 
         // ...and accepted when the filter is disabled.
-        let mut cfg = FaceConfig::default();
-        cfg.blur_confidence_filter = false;
+        let cfg = FaceConfig {
+            blur_confidence_filter: false,
+            ..Default::default()
+        };
         let mut detector = FixedDetector(vec![detection(Rect::new(10, 10, 40, 40))]);
         let faces = recognize_faces(&mut detector, &mut embedder, &gray, 64, 64, &cfg).unwrap();
         assert_eq!(faces.len(), 1);
