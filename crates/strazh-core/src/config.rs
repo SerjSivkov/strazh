@@ -561,6 +561,23 @@ pub struct TelegramConfig {
     pub public_url: Option<String>,
 }
 
+/// Outbound webhooks for events (M20.4).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebhooksConfig {
+    pub enabled: bool,
+    /// Endpoint accepting POST JSON.
+    pub url: String,
+    /// Optional shared secret sent as `X-Strazh-Secret` header.
+    pub secret: String,
+    /// Only send these event types (empty = all), e.g. [person, car, sound].
+    pub labels: Vec<String>,
+    /// Only send for started events (false = started + ended).
+    pub started_only: bool,
+    /// Timeout in seconds.
+    pub timeout_secs: u64,
+}
+
 /// GenAI enrichment settings (M11.6). Optional HTTP sidecar that produces a
 /// text description for an event; stored in `events.data.genai`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -792,6 +809,7 @@ pub struct NvrConfig {
     pub auth: AuthConfig,
     pub mqtt: MqttConfig,
     pub telegram: TelegramConfig,
+    pub webhooks: WebhooksConfig,
     pub detectors: BTreeMap<String, serde_yaml::Value>,
     pub objects: ObjectsConfig,
     pub record: RecordConfig,

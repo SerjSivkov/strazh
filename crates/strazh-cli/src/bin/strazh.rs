@@ -1751,6 +1751,8 @@ fn run(
         public_url: config.telegram.public_url.clone(),
     }));
 
+    let webhooks = strazh_events::webhooks::WebhookSender::new(&config.webhooks).map(Arc::new);
+
     // P0.4: sidecar enrichment runs on a dedicated worker, never on the
     // per-frame camera loop. db_path may be set later by recording setup, so
     // pass a clone of the configured path (if any).
@@ -1954,11 +1956,19 @@ fn run(
         let audio_config = Arc::clone(&config);
         let audio_options = options.clone();
         let audio_mqtt = mqtt.clone();
+        let audio_webhooks = webhooks.clone();
         handles.push(std::thread::spawn(move || {
-            run_audio(audio_camera, audio_config, audio_options, audio_mqtt);
+            run_audio(
+                audio_camera,
+                audio_config,
+                audio_options,
+                audio_mqtt,
+                audio_webhooks,
+            );
         }));
 
         let enrichment_for_camera = enrichment.clone();
+        let camera_webhooks = webhooks.clone();
         handles.push(std::thread::spawn(move || {
             #[cfg(feature = "ort-dynamic")]
             run_camera(
@@ -1969,6 +1979,7 @@ fn run(
                 mqtt,
                 enrichment_for_camera,
                 telegram_for_camera,
+                camera_webhooks,
             );
             #[cfg(not(feature = "ort-dynamic"))]
             run_camera(
@@ -1978,6 +1989,7 @@ fn run(
                 detector,
                 mqtt,
                 enrichment_for_camera,
+                camera_webhooks,
             );
         }));
     }
@@ -2152,6 +2164,7 @@ fn run_audio(
     config: Arc<NvrConfig>,
     options: RunOptions,
     mqtt: Option<Arc<MqttPublisher>>,
+    webhooks: Option<Arc<strazh_events::webhooks::WebhookSender>>,
 ) {
     let audio = camera.audio.clone().unwrap_or_else(|| config.audio.clone());
     if !audio.enabled {
@@ -2269,11 +2282,22 @@ fn run_audio(
             mqtt.publish_event(kind, &event);
         }
 
+        let ev_json = event_json(&event);
+        if let Some(sender) = &webhooks {
+            sender.send(
+                if event.end_time.is_some() {
+                    "end"
+                } else {
+                    "start"
+                },
+                &ev_json,
+            );
+        }
         events.publish(
             serde_json::json!({
                 "type": "event",
                 "kind": if event.end_time.is_some() { "end" } else { "new" },
-                "event": event_json(&event),
+                "event": ev_json,
             })
             .to_string(),
         );
@@ -2380,6 +2404,7 @@ fn run_camera(
     mqtt: Option<Arc<MqttPublisher>>,
     enrichment: Arc<EnrichmentWorker>,
     #[cfg(feature = "ort-dynamic")] telegram: Arc<TelegramNotifier>,
+    webhooks: Option<Arc<strazh_events::webhooks::WebhookSender>>,
 ) {
     let mut backoff = 1u64;
 
@@ -2395,6 +2420,7 @@ fn run_camera(
             Some(enrichment.as_ref()),
             #[cfg(feature = "ort-dynamic")]
             Some(telegram.as_ref()),
+            webhooks.as_deref(),
         ) {
             Ok(()) => tracing::info!(camera = %camera.name, "source ended"),
             Err(err) => tracing::warn!(camera = %camera.name, error = %err, "camera error"),
@@ -2514,6 +2540,7 @@ fn run_camera_once(
     mqtt: Option<&MqttPublisher>,
     enrichment: Option<&EnrichmentWorker>,
     #[cfg(feature = "ort-dynamic")] telegram: Option<&TelegramNotifier>,
+    webhooks: Option<&strazh_events::webhooks::WebhookSender>,
 ) -> Result<()> {
     let input = camera
         .input_path()
@@ -2850,11 +2877,22 @@ fn run_camera_once(
                         }
                     }
 
+                    let ev_json = event_json(&change.event);
+                    if let Some(sender) = &webhooks {
+                        sender.send(
+                            if change.kind == EventChangeKind::Started {
+                                "start"
+                            } else {
+                                "end"
+                            },
+                            &ev_json,
+                        );
+                    }
                     options.events.publish(
                         serde_json::json!({
                             "type": "event",
                             "kind": kind_str(change.kind),
-                            "event": event_json(&change.event),
+                            "event": ev_json,
                         })
                         .to_string(),
                     );

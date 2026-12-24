@@ -10,6 +10,7 @@ pub mod frame;
 pub use config::{
     ArgList, AudioConfig, CameraConfig, CameraRole, ConfigError, DetectConfig, FfmpegConfig,
     FfmpegInput, GenAiConfig, LprConfig, MaskEntry, MotionConfig, MqttConfig, NvrConfig,
-    ObjectsConfig, RecordConfig, RecordMode, SemanticSearchConfig, TranscriptionConfig,
+    ObjectsConfig, RecordConfig, RecordMode, SemanticSearchConfig, TelegramConfig,
+    TranscriptionConfig, WebhooksConfig,
 };
 pub use frame::{Frame, FrameBuffer, FrameError, FramePool, PixelFormat, PoolStats, Rect};

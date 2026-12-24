@@ -10,6 +10,7 @@ pub mod mqtt;
 pub mod semantic;
 pub mod sidecar_http;
 pub mod snapshot;
+pub mod webhooks;
 
 pub use event::{Event, EventChange, EventChangeKind, EventConfig, EventData, EventManager};
 pub use genai::enrich_event;
