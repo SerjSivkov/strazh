@@ -82,6 +82,58 @@ impl Classifier for HttpClassifier {
     }
 }
 
+/// Built-in lightweight audio classifier (M20.13). Uses Goertzel energy in
+/// low/mid/high bands to distinguish `bark`, `speech` and `yell` without an
+/// external model or sidecar. Activated with `audio.classifier_url: builtin`.
+#[derive(Debug, Default)]
+pub struct BandClassifier;
+
+fn goertzel_energy(samples: &[f32], sample_rate: u32, freq: f32) -> f32 {
+    let omega = 2.0 * std::f32::consts::PI * freq / sample_rate as f32;
+    let coeff = 2.0 * omega.cos();
+    let mut s0 = 0.0f32;
+    let mut s1 = 0.0f32;
+    let mut s2 = 0.0f32;
+    for &x in samples {
+        s0 = x + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    (s1 * s1 + s2 * s2 - coeff * s1 * s2).max(0.0) / samples.len().max(1) as f32
+}
+
+impl Classifier for BandClassifier {
+    fn classify(&mut self, waveform: &[f32], _config: &AudioConfig) -> Vec<AudioDetection> {
+        if waveform.len() < 256 {
+            return Vec::new();
+        }
+        let sr = crate::SAMPLE_RATE;
+        let low = goertzel_energy(waveform, sr, 250.0);
+        let mid = goertzel_energy(waveform, sr, 1000.0);
+        let high = goertzel_energy(waveform, sr, 3000.0);
+        let total = (low + mid + high).max(1e-6);
+        let loud = waveform.iter().map(|x| x.abs()).sum::<f32>() / waveform.len() as f32;
+        let mut out = Vec::new();
+        if low / total > 0.5 && mid / total > 0.15 {
+            out.push(AudioDetection {
+                label: "bark".into(),
+                score: (low / total).min(1.0),
+            });
+        } else if mid / total > 0.45 && high / total > 0.1 && loud > 0.02 {
+            out.push(AudioDetection {
+                label: "yell".into(),
+                score: (mid / total).min(1.0),
+            });
+        } else if mid / total > 0.25 {
+            out.push(AudioDetection {
+                label: "speech".into(),
+                score: (mid / total).min(1.0),
+            });
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

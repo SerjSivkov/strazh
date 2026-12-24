@@ -12,7 +12,7 @@ pub mod events;
 pub mod transcribe;
 
 pub use capture::{AudioCapture, AudioCaptureConfig};
-pub use classifier::HttpClassifier;
+pub use classifier::{BandClassifier, HttpClassifier};
 pub use events::{AudioEventChange, AudioEventTracker};
 pub use transcribe::TranscriptBuffer;
 

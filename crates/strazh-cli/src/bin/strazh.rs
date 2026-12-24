@@ -2303,12 +2303,16 @@ fn run_audio(
         );
     };
 
-    let mut http_classifier = audio
-        .classifier_url
-        .as_ref()
-        .map(|url| strazh_audio::HttpClassifier::new(url.clone()));
+    let mut http_classifier = audio.classifier_url.as_ref().map(|url| {
+        if url.eq_ignore_ascii_case("builtin") {
+            Box::new(strazh_audio::BandClassifier) as Box<dyn strazh_audio::Classifier>
+        } else {
+            Box::new(strazh_audio::HttpClassifier::new(url.clone()))
+                as Box<dyn strazh_audio::Classifier>
+        }
+    });
     let classifier: &mut dyn strazh_audio::Classifier = match &mut http_classifier {
-        Some(classifier) => classifier,
+        Some(classifier) => classifier.as_mut(),
         None => &mut strazh_audio::SoundClassifier,
     };
 
