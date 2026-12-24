@@ -985,11 +985,15 @@ async function renderEvents() {
     const select = document.getElementById('filter-camera');
     const purgeSelect = document.getElementById('rec-purge-camera');
     for (const camera of cameras) {
+      const label = camera.friendly_name || camera.name;
       const option = document.createElement('option');
       option.value = camera.name;
-      option.textContent = camera.friendly_name || camera.name;
+      option.textContent = label;
       select.appendChild(option);
-      purgeSelect.appendChild(option.cloneNode(true));
+      const purgeOption = document.createElement('option');
+      purgeOption.value = camera.name;
+      purgeOption.textContent = label;
+      purgeSelect.appendChild(purgeOption);
     }
   } catch {
     /* фильтр по камерам не критичен */
