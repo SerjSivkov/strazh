@@ -620,6 +620,8 @@ pub fn router(state: ApiState) -> Router {
             "/api/settings/camera-groups",
             get(camera_groups_handler).put(camera_groups_update_handler),
         )
+        .route("/api/settings/export", get(settings_export_handler))
+        .route("/api/settings/import", post(settings_import_handler))
         .route("/api/cameras/:camera/frame", get(camera_frame_handler))
         .route(
             "/api/cameras/:camera/motion",
@@ -948,19 +950,29 @@ async fn camera_create_handler(
         if config.cameras.contains_key(&name_for_closure) {
             return Err(ApiError::bad_request("camera already exists"));
         }
-        let mut camera = strazh_core::CameraConfig::default();
-        camera.name = name_for_closure.clone();
-        camera.friendly_name = if friendly.is_empty() {
-            name_for_closure.clone()
-        } else {
-            friendly
+        let detect = strazh_core::DetectConfig {
+            enabled: detect_enabled,
+            fps,
+            width,
+            height,
+            ..Default::default()
         };
-        camera.input = Some(input);
-        camera.detect.enabled = detect_enabled;
-        camera.detect.fps = fps;
-        camera.detect.width = width;
-        camera.detect.height = height;
-        camera.record.enabled = record_enabled;
+        let record = strazh_core::RecordConfig {
+            enabled: record_enabled,
+            ..Default::default()
+        };
+        let camera = strazh_core::CameraConfig {
+            name: name_for_closure.clone(),
+            friendly_name: if friendly.is_empty() {
+                name_for_closure.clone()
+            } else {
+                friendly
+            },
+            input: Some(input),
+            detect,
+            record,
+            ..Default::default()
+        };
         config.cameras.insert(name_for_closure.clone(), camera);
         let canonical = config
             .to_json_string()
@@ -2666,6 +2678,112 @@ async fn camera_groups_update_handler(
         camera_groups,
         all: state.config_snapshot().cameras.keys().cloned().collect(),
     }))
+}
+
+/// Export all user settings as a single JSON document (M19.5).
+async fn settings_export_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db_path = events_db(&state)?;
+    let keys = [
+        "camera_order",
+        "camera_names",
+        "camera_groups",
+        "camera_state",
+        "record_cameras",
+        "retention",
+        "retention_cameras",
+    ];
+    let settings = tokio::task::spawn_blocking(
+        move || -> Result<std::collections::BTreeMap<String, serde_json::Value>, ApiError> {
+            let db = RecordDb::open(&db_path)?;
+            let mut out = std::collections::BTreeMap::new();
+            for key in keys {
+                if let Some(json) = db.get_setting(key)? {
+                    if let Ok(value) = serde_json::from_str(&json) {
+                        out.insert(key.to_string(), value);
+                    }
+                }
+            }
+            Ok(out)
+        },
+    )
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(serde_json::json!({
+        "strazh_settings_version": 1,
+        "version": VERSION,
+        "settings": settings,
+    })))
+}
+
+/// Import user settings from a JSON document exported by `/api/settings/export` (M19.5).
+async fn settings_import_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let settings = body
+        .get("settings")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| ApiError::bad_request("settings object is required"))?;
+    let allowed = [
+        "camera_order",
+        "camera_names",
+        "camera_groups",
+        "camera_state",
+        "record_cameras",
+        "retention",
+        "retention_cameras",
+    ];
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for (key, value) in settings {
+        if !allowed.contains(&key.as_str()) {
+            return Err(ApiError::bad_request(format!("unknown setting: {key}")));
+        }
+        let value_str =
+            serde_json::to_string(value).map_err(|e| ApiError::internal(e.to_string()))?;
+        entries.push((key.clone(), value_str));
+    }
+    // Validate camera references before writing anything.
+    for (key, value) in &entries {
+        let cameras: Vec<String> = match key.as_str() {
+            "camera_names" | "camera_groups" => serde_json::from_str::<serde_json::Value>(value)
+                .ok()
+                .and_then(|v| v.get("camera_groups").or_else(|| v.get("names")).cloned())
+                .and_then(|v| v.as_object().map(|m| m.keys().cloned().collect()))
+                .unwrap_or_default(),
+            "camera_order" | "record_cameras" => {
+                serde_json::from_str::<Vec<String>>(value).unwrap_or_default()
+            }
+            "camera_state" => serde_json::from_str::<CameraState>(value)
+                .map(|s| {
+                    s.disabled
+                        .into_iter()
+                        .chain(s.deleted)
+                        .chain(s.record_disabled)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        for camera in cameras {
+            ensure_camera(&state, &camera)?;
+        }
+    }
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        for (key, value) in entries {
+            db.set_setting(&key, &value)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    state.reload_config_from_db().await?;
+    Ok(Json(
+        serde_json::json!({"success": true, "imported": settings.len()}),
+    ))
 }
 
 async fn recordings_summary_handler(

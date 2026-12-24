@@ -2350,6 +2350,15 @@ async function renderSystem() {
       </div>
     </section>
     <section class="panel">
+      <h3 class="section-title">Экспорт / импорт настроек</h3>
+      <div class="muted small" id="settings-io-status">Настройки камер, групп, порядка, записи и хранения в JSON (без секретов).</div>
+      <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
+        <button id="settings-export" type="button">Скачать JSON</button>
+        <input id="settings-import-file" type="file" accept="application/json,.json">
+        <button id="settings-import" type="button">Импортировать JSON</button>
+      </div>
+    </section>
+    <section class="panel">
       <h3 class="section-title">Редактор конфига (YAML)</h3>
       <div class="muted small" id="config-editor-status">
         Изменения проверяются и сохраняются с бэкапом; применяются после перезапуска Strazh.
@@ -2446,6 +2455,35 @@ async function renderSystem() {
       } catch (e) { authStatus.textContent = `Ошибка: ${e.message}`; }
     });
   }
+
+  // Settings export / import (M19.5).
+  document.getElementById('settings-export')?.addEventListener('click', async () => {
+    const status = document.getElementById('settings-io-status');
+    try {
+      const data = await api('/api/settings/export');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `strazh-settings-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      status.textContent = 'Настройки выгружены';
+    } catch (e) { status.textContent = `Ошибка экспорта: ${e.message}`; }
+  });
+  document.getElementById('settings-import')?.addEventListener('click', async () => {
+    const status = document.getElementById('settings-io-status');
+    const file = document.getElementById('settings-import-file')?.files?.[0];
+    if (!file) { status.textContent = 'Выберите JSON-файл'; return; }
+    if (!confirm('Импортировать настройки? Текущие значения будут перезаписаны.')) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const res = await api('/api/settings/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      status.textContent = `Импортировано разделов: ${res.imported}. Обновите страницу.`;
+    } catch (e) { status.textContent = `Ошибка импорта: ${e.message}`; }
+  });
 
   // Add camera into canonical SQLite config (M19.3).
   const canonical = await api('/api/config/canonical').catch(() => ({ version: 0 }));
