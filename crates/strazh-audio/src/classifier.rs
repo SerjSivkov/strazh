@@ -91,11 +91,10 @@ pub struct BandClassifier;
 fn goertzel_energy(samples: &[f32], sample_rate: u32, freq: f32) -> f32 {
     let omega = 2.0 * std::f32::consts::PI * freq / sample_rate as f32;
     let coeff = 2.0 * omega.cos();
-    let mut s0 = 0.0f32;
     let mut s1 = 0.0f32;
     let mut s2 = 0.0f32;
     for &x in samples {
-        s0 = x + coeff * s1 - s2;
+        let s0 = x + coeff * s1 - s2;
         s2 = s1;
         s1 = s0;
     }
