@@ -644,6 +644,40 @@ impl RecordDb {
         Ok(recordings)
     }
 
+    /// Recording rows with start_time in [after, before), optionally per camera (M20.16).
+    pub fn recordings_in_range(
+        &self,
+        camera: Option<&str>,
+        after: f64,
+        before: f64,
+    ) -> Result<Vec<RecordingRow>, DbError> {
+        let mut statement = match camera {
+            Some(_) => self.conn.prepare(
+                "SELECT id, camera, path, start_time, end_time, duration, motion, objects,
+                        stream_type, local_date, local_hour
+                 FROM recordings
+                 WHERE camera = ?1 AND start_time >= ?2 AND start_time < ?3
+                 ORDER BY start_time",
+            )?,
+            None => self.conn.prepare(
+                "SELECT id, camera, path, start_time, end_time, duration, motion, objects,
+                        stream_type, local_date, local_hour
+                 FROM recordings
+                 WHERE start_time >= ?1 AND start_time < ?2
+                 ORDER BY start_time",
+            )?,
+        };
+        let rows = match camera {
+            Some(name) => statement.query_map(params![name, after, before], map_recording)?,
+            None => statement.query_map(params![after, before], map_recording)?,
+        };
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     pub fn delete_recordings(&self, ids: &[i64]) -> Result<(), DbError> {
         if ids.is_empty() {
             return Ok(());

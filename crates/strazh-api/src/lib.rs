@@ -691,6 +691,8 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/events/bulk/delete", post(bulk_delete_handler))
         .route("/api/events/purge", post(events_purge_handler))
+        .route("/api/recordings/purge", post(recordings_purge_handler))
+        .route("/api/recordings/count", get(recordings_count_handler))
         .route(
             "/api/events/:event_id",
             get(event_handler).delete(event_delete_handler),
@@ -3387,6 +3389,109 @@ async fn events_purge_handler(
     );
     Ok(Json(
         serde_json::json!({"success": true, "deleted": deleted}),
+    ))
+}
+
+/// Manually purge recording segments for a date range and optional camera (M20.16).
+#[derive(Deserialize)]
+struct PurgeRecordingsBody {
+    after: String,
+    before: String,
+    camera: Option<String>,
+}
+
+/// Count recording segments in a range before manual purge (M20.16).
+#[derive(Deserialize)]
+struct RecordingsCountParams {
+    after: String,
+    before: String,
+    camera: Option<String>,
+}
+
+async fn recordings_count_handler(
+    State(state): State<ApiState>,
+    Query(params): Query<RecordingsCountParams>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let after = parse_purge_time(&params.after)?;
+    let before = parse_purge_time(&params.before)?;
+    if before <= after {
+        return Err(ApiError::bad_request("before must be greater than after"));
+    }
+    if let Some(camera) = &params.camera {
+        ensure_camera(&state, camera)?;
+    }
+    let db_path = events_db(&state)?;
+    let camera = params.camera.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<(usize, u64), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let rows = db.recordings_in_range(camera.as_deref(), after, before)?;
+        let bytes = rows
+            .iter()
+            .map(|r| std::fs::metadata(&r.path).map(|m| m.len()).unwrap_or(0))
+            .sum();
+        Ok((rows.len(), bytes))
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(
+        serde_json::json!({"recordings": result.0, "bytes": result.1}),
+    ))
+}
+
+async fn recordings_purge_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<PurgeRecordingsBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let after = parse_purge_time(&body.after)?;
+    let before = parse_purge_time(&body.before)?;
+    if before <= after {
+        return Err(ApiError::bad_request("before must be greater than after"));
+    }
+    if before - after > 366.0 * 86400.0 {
+        return Err(ApiError::bad_request("range must not exceed 366 days"));
+    }
+    if let Some(camera) = &body.camera {
+        ensure_camera(&state, camera)?;
+    }
+    let db_path = events_db(&state)?;
+    let camera = body.camera.clone();
+    let stats = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let rows = db.recordings_in_range(camera.as_deref(), after, before)?;
+        let mut bytes = 0u64;
+        for row in &rows {
+            if let Ok(meta) = std::fs::metadata(&row.path) {
+                bytes += meta.len();
+            }
+            match std::fs::remove_file(&row.path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    tracing::warn!(path = %row.path, error = %error, "failed to delete recording")
+                }
+            }
+        }
+        let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+        db.delete_recordings(&ids)?;
+        Ok(serde_json::json!({"recordings": rows.len(), "bytes": bytes}))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    auth_log(
+        state.db_path.as_deref(),
+        "system",
+        "recordings_purged",
+        &format!(
+            "{}..{} camera={} recordings={} bytes={}",
+            body.after,
+            body.before,
+            body.camera.as_deref().unwrap_or("all"),
+            stats["recordings"],
+            stats["bytes"]
+        ),
+    );
+    Ok(Json(
+        serde_json::json!({"success": true, "recordings": stats["recordings"], "bytes": stats["bytes"]}),
     ))
 }
 

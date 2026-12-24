@@ -983,11 +983,13 @@ async function renderEvents() {
   try {
     const cameras = await api('/api/cameras');
     const select = document.getElementById('filter-camera');
+    const purgeSelect = document.getElementById('rec-purge-camera');
     for (const camera of cameras) {
       const option = document.createElement('option');
       option.value = camera.name;
       option.textContent = camera.friendly_name || camera.name;
       select.appendChild(option);
+      purgeSelect.appendChild(option.cloneNode(true));
     }
   } catch {
     /* фильтр по камерам не критичен */
@@ -1532,6 +1534,18 @@ async function renderRecordings() {
       <button id="rec-refresh">Обновить</button>
       <span id="rec-status" class="muted"></span>
     </section>
+    <section class="panel" id="rec-purge-panel" style="margin-bottom:1rem">
+      <h3 class="section-title" style="margin:0 0 .5rem">Очистить записи за период</h3>
+      <div class="row" style="flex-wrap:wrap;align-items:center;gap:.5rem">
+        <label>камера <select id="rec-purge-camera"><option value="">Все камеры</option></select></label>
+        <label>с <input id="rec-purge-after" type="date" value="${new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)}"></label>
+        <label>по <input id="rec-purge-before" type="date" value="${new Date(Date.now() + 86400000).toISOString().slice(0, 10)}"></label>
+        <button id="rec-purge-count" type="button">Показать объём</button>
+        <button id="rec-purge" class="danger" type="button">Удалить записи за период</button>
+        <span id="rec-purge-status" class="muted small"></span>
+      </div>
+      <div class="muted small" style="margin-top:.4rem">Удаляются файлы сегментов и строки индекса; события лога не затрагиваются.</div>
+    </section>
     <section id="recordings-list"><div class="empty">Загрузка…</div></section>
     <section class="player">
       <h3 id="player-title">Выберите час</h3>
@@ -1554,6 +1568,39 @@ async function renderRecordings() {
       `<div class="empty">Ошибка: ${escapeHtml(error.message)}</div>`;
     return;
   }
+
+  // Manual recordings purge (M20.16).
+  const purgeRange = () => {
+    const after = document.getElementById('rec-purge-after').value;
+    const before = document.getElementById('rec-purge-before').value;
+    const camera = document.getElementById('rec-purge-camera').value || null;
+    return { after, before, camera };
+  };
+  const purgeUrl = (base, p) => {
+    const q = new URLSearchParams({ after: p.after, before: p.before });
+    if (p.camera) q.set('camera', p.camera);
+    return `${base}?${q}`;
+  };
+  const purgeStatus = document.getElementById('rec-purge-status');
+  document.getElementById('rec-purge-count')?.addEventListener('click', async () => {
+    try {
+      const r = await api(purgeUrl('/api/recordings/count', purgeRange()));
+      purgeStatus.textContent = `Найдено: ${r.recordings} сегм. · ${(r.bytes / 1024 / 1024 / 1024).toFixed(2)} ГБ`;
+    } catch (e) { purgeStatus.textContent = `Ошибка: ${e.message}`; }
+  });
+  document.getElementById('rec-purge')?.addEventListener('click', async () => {
+    const p = purgeRange();
+    const camText = p.camera || 'все камеры';
+    if (!confirm(`Удалить записи с ${p.after} по ${p.before} для «${camText}»? Это нельзя отменить.`)) return;
+    try {
+      const r = await api('/api/recordings/purge', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p),
+      });
+      purgeStatus.textContent = `Удалено: ${r.recordings} сегм. · ${(r.bytes / 1024 / 1024 / 1024).toFixed(2)} ГБ`;
+      loadRecordings();
+    } catch (e) { purgeStatus.textContent = `Ошибка: ${e.message}`; }
+  });
 
   document.getElementById('rec-refresh').addEventListener('click', loadRecordings);
   document.getElementById('rec-camera').addEventListener('change', loadRecordings);
