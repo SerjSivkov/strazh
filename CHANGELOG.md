@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [0.4.37] — 2026-12-24
+
+### Добавлено (M18)
+- Пользователи с ролями `admin`/`viewer` в SQLite (PBKDF2-HMAC-SHA256),
+  смена пароля и управление пользователями на странице «Система»,
+  rate limit на `/api/auth/login`, журнал входа `/api/auth/log`.
+- CSRF-токен для cookie-сессии (`X-CSRF-Token`) на все мутирующие запросы.
+- `/api/system/restart` — только admin, аудит, отключается через
+  `STRAZH_RESTART_ENABLED=0`.
+
+### Добавлено (M19)
+- Локализация RU/EN с переключателем в topbar (`ui/i18n.js`).
+- Drag&drop вершин масок в motion tuner.
+- Добавление камеры через UI (`POST /api/cameras`, канонический конфиг SQLite).
+- Единый блок «Запись» на странице камеры со статусом сегментов
+  (`last_segment_age_seconds` в `/api/cameras`).
+- Экспорт/импорт пользовательских настроек JSON
+  (`GET /api/settings/export`, `POST /api/settings/import`).
+
 ## [0.4.36] — 2026-12-24
 
 ### Исправления
