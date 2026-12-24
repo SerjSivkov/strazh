@@ -2028,7 +2028,7 @@ async function renderCamera(name) {
 
 /** Interactive motion tuner: scalar sliders + polygon mask editor. */
 async function setupMotionTuner(name) {
-  const ids = ['motion-threshold', 'motion-area', 'motion-height', 'motion-alpha'];
+  const ids = ['motion-threshold', 'motion-area', 'motion-height', 'motion-alpha', 'motion-detect-fps'];
   const controls = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
   if (!controls['motion-threshold']) return;
 
@@ -2050,6 +2050,7 @@ async function setupMotionTuner(name) {
     document.getElementById('motion-area-val').textContent = cfg.contour_area;
     document.getElementById('motion-height-val').textContent = cfg.frame_height;
     document.getElementById('motion-alpha-val').textContent = Number(cfg.frame_alpha).toFixed(2);
+    document.getElementById('motion-detect-fps').value = cfg.detect_fps || 0;
   }
 
   try {

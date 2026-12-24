@@ -1192,6 +1192,8 @@ struct MotionConfigResponse {
     frame_alpha: f32,
     improve_contrast: bool,
     lightning_threshold: f32,
+    /// Inference rate override (M20.7); 0 = every frame.
+    detect_fps: u32,
     mask: Vec<strazh_core::MaskEntry>,
     overridden: bool,
 }
@@ -1221,6 +1223,7 @@ fn motion_config_response(
             if let Some(v) = value.get("lightning_threshold").and_then(|v| v.as_f64()) {
                 cfg.lightning_threshold = v as f32;
             }
+            let _ = value;
             if let Some(mask) = value.get("mask") {
                 if let Ok(entries) =
                     serde_json::from_value::<Vec<strazh_core::MaskEntry>>(mask.clone())
@@ -1238,6 +1241,10 @@ fn motion_config_response(
         frame_alpha: cfg.frame_alpha,
         improve_contrast: cfg.improve_contrast,
         lightning_threshold: cfg.lightning_threshold,
+        detect_fps: override_json
+            .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+            .and_then(|v| v.get("detect_fps").and_then(|x| x.as_u64()))
+            .unwrap_or(0) as u32,
         mask: cfg.mask,
         overridden: override_json.is_some(),
     }

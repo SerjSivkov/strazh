@@ -2558,6 +2558,7 @@ fn run_camera_once(
         CaptureMode::Keyframe
     };
 
+    // M20.7: per-camera detect_fps override stored in motion_config.
     let mut allowed = options.record_cameras.clone();
     if let Some(db_path) = &options.db_path {
         if let Ok(db) = strazh_record::RecordDb::open(db_path) {
