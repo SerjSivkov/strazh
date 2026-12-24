@@ -68,10 +68,20 @@ function destroyMultiHls() {
   multiHls = [];
 }
 
+let csrfToken = '';
+function apiHeaders(options) {
+  const headers = { Accept: 'application/json', ...(options?.headers || {}) };
+  const method = (options?.method || 'GET').toUpperCase();
+  if (csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    headers['X-CSRF-Token'] = csrfToken;
+  }
+  return headers;
+}
+
 async function api(path, options) {
   const response = await fetch(path, {
-    headers: { Accept: 'application/json', ...(options?.headers || {}) },
     ...options,
+    headers: apiHeaders(options),
   });
   if (response.status === 401 && authRequired) {
     authenticated = false;
@@ -91,7 +101,7 @@ async function loadConfigYaml() {
 async function saveConfigYaml(text) {
   const response = await fetch('/api/config', {
     method: 'PUT',
-    headers: { 'Content-Type': 'text/yaml; charset=utf-8', Accept: 'application/json' },
+    headers: { 'Content-Type': 'text/yaml; charset=utf-8', Accept: 'application/json', ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}) },
     body: text,
   });
   const body = await response.json().catch(() => ({}));
@@ -2912,6 +2922,7 @@ async function checkAuthSession() {
     const data = await r.json();
     authRequired = !!data.auth_required;
     authenticated = !!data.authenticated;
+    csrfToken = data.csrf_token || '';
   } catch {
     authRequired = false;
     authenticated = true;
@@ -2945,6 +2956,7 @@ function initLoginForm() {
         return;
       }
       authenticated = true;
+      csrfToken = data.csrf_token || '';
       document.getElementById('login-password').value = '';
       showLoginScreen(false);
       route();
@@ -2956,8 +2968,12 @@ function initLoginForm() {
     }
   });
   document.getElementById('logout-btn')?.addEventListener('click', async () => {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+    await fetch('/api/auth/logout', {
+      method: 'POST', credentials: 'same-origin',
+      headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+    }).catch(() => {});
     authenticated = false;
+    csrfToken = '';
     showLoginScreen(true);
   });
 }

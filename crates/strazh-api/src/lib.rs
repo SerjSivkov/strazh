@@ -379,10 +379,27 @@ impl ApiState {
 /// P1.11: reject cross-origin state-changing requests (CSRF) when an Origin
 /// header is present and does not match the request's Host. Requests without
 /// Origin (curl, same-origin fetch, server-to-server) pass through.
-pub async fn csrf_middleware(request: Request<axum::body::Body>, next: Next) -> Response {
+pub async fn csrf_middleware(
+    State(state): State<ApiState>,
+    request: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
     let method = request.method().clone();
     if matches!(method, Method::GET | Method::HEAD | Method::OPTIONS) {
         return next.run(request).await;
+    }
+    // M18.2: cookie-authenticated mutations require a CSRF token matching the
+    // session-bound token (double-submit cookie + header). API clients using
+    // Basic/Bearer are unaffected.
+    if let Some(session) = cookie_token(request.headers(), SESSION_COOKIE) {
+        let provided = request
+            .headers()
+            .get("x-csrf-token")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !state.sessions.verify_csrf(&session, provided) {
+            return (StatusCode::FORBIDDEN, "invalid CSRF token").into_response();
+        }
     }
     if let Some(origin) = request
         .headers()
@@ -408,6 +425,7 @@ pub async fn csrf_middleware(request: Request<axum::body::Body>, next: Next) -> 
 }
 
 const SESSION_COOKIE: &str = "strazh_session";
+const CSRF_COOKIE: &str = "strazh_csrf";
 
 fn cookie_token(headers: &HeaderMap, name: &str) -> Option<String> {
     for value in headers.get_all(header::COOKIE) {
@@ -438,6 +456,13 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 fn session_cookie_header(token: &str, max_age: u32) -> HeaderValue {
     HeaderValue::from_str(&format!(
         "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+    ))
+    .unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn csrf_cookie_header(token: &str, max_age: u32) -> HeaderValue {
+    HeaderValue::from_str(&format!(
+        "{CSRF_COOKIE}={token}; Path=/; SameSite=Lax; Max-Age={max_age}"
     ))
     .unwrap_or_else(|_| HeaderValue::from_static(""))
 }
@@ -717,7 +742,10 @@ pub fn router(state: ApiState) -> Router {
         // P1.11: cross-origin mutating requests are rejected when they carry
         // an Origin header that does not match the request's Host (basic auth
         // is sent automatically by browsers, so CSRF needs an explicit guard).
-        .layer(axum::middleware::from_fn(csrf_middleware))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            csrf_middleware,
+        ))
         .with_state(state)
 }
 
@@ -1435,11 +1463,15 @@ async fn auth_login_handler(
     };
     state.sessions.clear_failures(&key);
     auth_log(state.db_path.as_deref(), &body.user, "login_ok", &ip);
-    let token = state.sessions.create(&body.user, &role);
-    let mut response = Json(serde_json::json!({"success": true, "role": role})).into_response();
+    let (token, csrf) = state.sessions.create(&body.user, &role);
+    let mut response = Json(serde_json::json!({"success": true, "role": role, "csrf_token": csrf}))
+        .into_response();
     response
         .headers_mut()
         .insert(header::SET_COOKIE, session_cookie_header(&token, 12 * 3600));
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, csrf_cookie_header(&csrf, 12 * 3600));
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -1457,6 +1489,9 @@ async fn auth_logout_handler(State(state): State<ApiState>, headers: HeaderMap) 
     response
         .headers_mut()
         .insert(header::SET_COOKIE, session_cookie_header("", 0));
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, csrf_cookie_header("", 0));
     response
 }
 
@@ -4082,6 +4117,11 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(cookie.starts_with("strazh_session="));
+        let body = body_string(response).await;
+        let csrf: String = serde_json::from_str::<serde_json::Value>(&body).unwrap()["csrf_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         // Cookie grants access to protected API.
         let response = router(state.clone())
@@ -4103,6 +4143,7 @@ mod tests {
                     .method("POST")
                     .uri("/api/auth/logout")
                     .header("cookie", &cookie)
+                    .header("x-csrf-token", &csrf)
                     .body(Body::empty())
                     .unwrap(),
             )

@@ -17,8 +17,8 @@ const PBKDF2_ROUNDS: u32 = 100_000;
 
 #[derive(Default)]
 pub struct SessionStore {
-    /// token -> (issued_at, username, role)
-    tokens: Mutex<HashMap<String, (Instant, String, String)>>,
+    /// token -> (issued_at, username, role, csrf_token)
+    tokens: Mutex<HashMap<String, (Instant, String, String, String)>>,
     /// Login attempts per key (username/IP) for rate limiting (M18.1).
     attempts: Mutex<HashMap<String, Vec<Instant>>>,
 }
@@ -70,32 +70,51 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 impl SessionStore {
-    pub fn create(&self, username: &str, role: &str) -> String {
+    pub fn create(&self, username: &str, role: &str) -> (String, String) {
         let token = random_token();
+        let csrf = random_token();
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
-        tokens.retain(|_, (issued, _, _)| now.duration_since(*issued) < TTL);
-        tokens.insert(token.clone(), (now, username.to_string(), role.to_string()));
-        token
+        tokens.retain(|_, (issued, _, _, _)| now.duration_since(*issued) < TTL);
+        tokens.insert(
+            token.clone(),
+            (now, username.to_string(), role.to_string(), csrf.clone()),
+        );
+        (token, csrf)
     }
 
     pub fn identity(&self, token: &str) -> Option<(String, String)> {
+        self.lookup(token).map(|(_, user, role, _)| (user, role))
+    }
+
+    fn lookup(&self, token: &str) -> Option<(String, String, String, String)> {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
-        tokens.retain(|_, (issued, _, _)| now.duration_since(*issued) < TTL);
+        tokens.retain(|_, (issued, _, _, _)| now.duration_since(*issued) < TTL);
         tokens
             .iter()
             .find(|(known, _)| ct_eq(known.as_bytes(), token.as_bytes()))
-            .map(|(_, (_, user, role))| (user.clone(), role.clone()))
+            .map(|(t, (_, user, role, csrf))| (t.clone(), user.clone(), role.clone(), csrf.clone()))
     }
 
     pub fn validate(&self, token: &str) -> bool {
         self.identity(token).is_some()
     }
 
+    /// Verify a CSRF token against the session it belongs to (M18.2).
+    pub fn lookup_csrf(&self, token: &str) -> Option<String> {
+        self.lookup(token).map(|(_, _, _, csrf)| csrf)
+    }
+
+    pub fn verify_csrf(&self, session: &str, csrf: &str) -> bool {
+        self.lookup(session)
+            .map(|(_, _, _, expected)| ct_eq(expected.as_bytes(), csrf.as_bytes()))
+            .unwrap_or(false)
+    }
+
     pub fn revoke_user(&self, username: &str) {
         if let Ok(mut tokens) = self.tokens.lock() {
-            tokens.retain(|_, (_, user, _)| user != username);
+            tokens.retain(|_, (_, user, _, _)| user != username);
         }
     }
 
@@ -135,9 +154,12 @@ mod tests {
     #[test]
     fn create_validate_and_revoke() {
         let store = SessionStore::default();
-        let token = store.create("admin", "admin");
+        let (token, csrf) = store.create("admin", "admin");
         assert_eq!(token.len(), 43);
+        assert_eq!(csrf.len(), 43);
         assert!(store.validate(&token));
+        assert!(store.verify_csrf(&token, &csrf));
+        assert!(!store.verify_csrf(&token, "invalid"));
         assert!(!store.validate("invalid"));
         store.revoke(&token);
         assert!(!store.validate(&token));
