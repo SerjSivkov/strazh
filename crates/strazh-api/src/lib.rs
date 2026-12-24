@@ -1658,7 +1658,13 @@ async fn auth_log_handler(
     Ok(Json(serde_json::json!({"entries": entries})))
 }
 
-async fn restart_handler() -> Result<Json<serde_json::Value>, ApiError> {
+async fn restart_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    // M18.3: restart is an admin-only, audited operation.
+    let (user, _) = require_admin(&state, &headers)?;
+    auth_log(state.db_path.as_deref(), &user, "restart_requested", "");
     let result = tokio::task::spawn_blocking(restart::restart_self)
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?;
@@ -1666,7 +1672,10 @@ async fn restart_handler() -> Result<Json<serde_json::Value>, ApiError> {
         Ok(()) => Ok(Json(
             serde_json::json!({"success": true, "message": "restarting"}),
         )),
-        Err(error) => Err(ApiError::unavailable(error)),
+        Err(error) => {
+            auth_log(state.db_path.as_deref(), &user, "restart_failed", &error);
+            Err(ApiError::unavailable(error))
+        }
     }
 }
 

@@ -13,6 +13,12 @@ use std::time::Duration;
 /// Returns `Ok(())` when Docker accepted the restart request, or an error
 /// message suitable for the API response.
 pub fn restart_self() -> Result<(), String> {
+    // M18.3: explicit kill switch for deployments that mount docker.sock for
+    // other reasons but do not want UI-triggered restarts.
+    let enabled = std::env::var("STRAZH_RESTART_ENABLED").unwrap_or_else(|_| "1".into());
+    if enabled != "1" && !enabled.eq_ignore_ascii_case("true") {
+        return Err("restart is disabled by STRAZH_RESTART_ENABLED".to_string());
+    }
     let sock = std::env::var("STRAZH_RESTART_SOCK").map_err(|_| {
         "restart is disabled (set STRAZH_RESTART_SOCK and mount docker.sock)".to_string()
     })?;
