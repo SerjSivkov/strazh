@@ -2316,6 +2316,19 @@ async function renderSystem() {
         <button id="retention-cam-save">Сохранить сроки камер</button>
       </div>
     </section>
+    <section class="panel" id="camera-add-panel" style="display:none">
+      <h3 class="section-title">Добавить камеру</h3>
+      <div class="muted small" id="camera-add-status">Камера добавляется в канонический конфиг SQLite; после сохранения перезапустите Strazh.</div>
+      <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
+        <input id="cam-new-name" placeholder="Код (cam_1)" style="width:9rem">
+        <input id="cam-new-friendly" placeholder="Название">
+        <input id="cam-new-input" placeholder="rtsp://… или https://…/index.m3u8" style="flex:1;min-width:16rem">
+        <input id="cam-new-fps" type="number" min="1" max="30" value="5" style="width:4rem" title="fps">
+        <label class="multi-cam"><input id="cam-new-detect" type="checkbox"> detect</label>
+        <label class="multi-cam"><input id="cam-new-record" type="checkbox" checked> record</label>
+        <button id="cam-new-add" type="button">Добавить камеру</button>
+      </div>
+    </section>
     <section class="panel">
       <h3 class="section-title">Редактор конфига (YAML)</h3>
       <div class="muted small" id="config-editor-status">
@@ -2411,6 +2424,32 @@ async function renderSystem() {
         await api(`/api/auth/users/${encodeURIComponent(btn.dataset.delUser)}`, { method: 'DELETE' });
         await renderUsers();
       } catch (e) { authStatus.textContent = `Ошибка: ${e.message}`; }
+    });
+  }
+
+  // Add camera into canonical SQLite config (M19.3).
+  const canonical = await api('/api/config/canonical').catch(() => ({ version: 0 }));
+  if (canonical.version > 0) {
+    const panel = document.getElementById('camera-add-panel');
+    if (panel) panel.style.display = 'block';
+    document.getElementById('cam-new-add')?.addEventListener('click', async () => {
+      const status = document.getElementById('camera-add-status');
+      try {
+        const res = await api('/api/cameras', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: document.getElementById('cam-new-name').value.trim(),
+            friendly_name: document.getElementById('cam-new-friendly').value.trim(),
+            input: document.getElementById('cam-new-input').value.trim(),
+            fps: Number(document.getElementById('cam-new-fps').value) || 5,
+            detect_enabled: document.getElementById('cam-new-detect').checked,
+            record_enabled: document.getElementById('cam-new-record').checked,
+          }),
+        });
+        status.textContent = `Камера ${res.camera} добавлена (конфиг v${res.config_version}). Перезапустите Strazh.`;
+        for (const id of ['cam-new-name', 'cam-new-friendly', 'cam-new-input']) document.getElementById(id).value = '';
+      } catch (error) { status.textContent = `Ошибка: ${error.message}`; }
     });
   }
 

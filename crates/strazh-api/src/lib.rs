@@ -594,7 +594,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/manifest.webmanifest", get(ui_manifest_handler))
         .route("/sw.js", get(ui_sw_handler))
         .route("/status", get(index_handler))
-        .route("/api/cameras", get(cameras_handler))
+        .route(
+            "/api/cameras",
+            get(cameras_handler).post(camera_create_handler),
+        )
         .route("/api/birdseye/latest.jpg", get(birdseye_handler))
         .route("/api/birdseye/info", get(birdseye_info_handler))
         .route(
@@ -865,6 +868,109 @@ struct CameraInfo {
     stale: bool,
     /// go2rtc HLS URL for live view (when configured).
     live_url: Option<String>,
+}
+
+/// Add a camera to the canonical config in SQLite (M19.3). Requires
+/// `strazh config import` first; changes apply after a restart.
+#[derive(Deserialize)]
+struct CameraCreateBody {
+    name: String,
+    friendly_name: String,
+    input: String,
+    #[serde(default = "default_camera_fps")]
+    fps: u32,
+    #[serde(default = "default_camera_width")]
+    width: u32,
+    #[serde(default = "default_camera_height")]
+    height: u32,
+    #[serde(default)]
+    detect_enabled: bool,
+    #[serde(default = "default_true")]
+    record_enabled: bool,
+}
+
+fn default_camera_fps() -> u32 {
+    5
+}
+fn default_camera_width() -> u32 {
+    1280
+}
+fn default_camera_height() -> u32 {
+    720
+}
+fn default_true() -> bool {
+    true
+}
+
+async fn camera_create_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<CameraCreateBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let name = body.name.trim().to_string();
+    if name.is_empty()
+        || name.len() > 64
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(ApiError::bad_request(
+            "camera name must be 1..64 ASCII alphanumeric/_/- chars",
+        ));
+    }
+    let input = body.input.trim().to_string();
+    if input.is_empty()
+        || (!input.starts_with("rtsp://")
+            && !input.starts_with("http://")
+            && !input.starts_with("https://"))
+    {
+        return Err(ApiError::bad_request(
+            "input must be an RTSP or HTTP(S) URL",
+        ));
+    }
+    let friendly = body.friendly_name.trim().to_string();
+    let (detect_enabled, record_enabled) = (body.detect_enabled, body.record_enabled);
+    let (fps, width, height) = (body.fps, body.width, body.height);
+    let name_for_closure = name.clone();
+    let db_path = events_db(&state)?;
+    let write_lock = Arc::clone(&state.config_write_lock);
+    let version = tokio::task::spawn_blocking(move || -> Result<i64, ApiError> {
+        let _guard = write_lock
+            .lock()
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut db = RecordDb::open(&db_path)?;
+        let (_, json, _) = db.get_config()?.ok_or_else(|| {
+            ApiError::unavailable("canonical config is not imported; run `strazh config import`")
+        })?;
+        let mut config =
+            NvrConfig::from_json_str(&json).map_err(|e| ApiError::internal(e.to_string()))?;
+        if config.cameras.contains_key(&name_for_closure) {
+            return Err(ApiError::bad_request("camera already exists"));
+        }
+        let mut camera = strazh_core::CameraConfig::default();
+        camera.name = name_for_closure.clone();
+        camera.friendly_name = if friendly.is_empty() {
+            name_for_closure.clone()
+        } else {
+            friendly
+        };
+        camera.input = Some(input);
+        camera.detect.enabled = detect_enabled;
+        camera.detect.fps = fps;
+        camera.detect.width = width;
+        camera.detect.height = height;
+        camera.record.enabled = record_enabled;
+        config.cameras.insert(name_for_closure.clone(), camera);
+        let canonical = config
+            .to_json_string()
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        Ok(db.set_config(&canonical)?)
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    state.reload_config_from_db().await?;
+    Ok(Json(
+        serde_json::json!({"success": true, "camera": name, "config_version": version, "restart_required": true}),
+    ))
 }
 
 async fn birdseye_handler(State(state): State<ApiState>) -> Result<Response, ApiError> {
