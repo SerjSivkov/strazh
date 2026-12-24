@@ -2210,6 +2210,24 @@ async function renderSystem() {
         <button id="strazh-restart" class="danger">Перезапустить Strazh</button>
       </div>
     </section>
+    <section class="panel" id="auth-panel" style="display:none">
+      <h3 class="section-title">Пользователи и доступ</h3>
+      <div class="muted small" id="auth-status">Смена пароля и управление пользователями (роли admin / viewer).</div>
+      <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
+        <input id="pwd-old" type="password" placeholder="Текущий пароль" autocomplete="current-password">
+        <input id="pwd-new" type="password" placeholder="Новый пароль (≥ 6 симв.)" autocomplete="new-password">
+        <button id="pwd-save" type="button">Сменить пароль</button>
+      </div>
+      <div id="users-list" style="margin-top:.8rem"></div>
+      <div class="row" style="margin-top:.5rem;flex-wrap:wrap;align-items:center">
+        <input id="user-new-name" placeholder="Логин">
+        <input id="user-new-pass" type="password" placeholder="Пароль (≥ 6 симв.)">
+        <select id="user-new-role"><option value="viewer">viewer</option><option value="admin">admin</option></select>
+        <button id="user-add" type="button">Добавить пользователя</button>
+      </div>
+      <div class="muted small" style="margin-top:.6rem">Журнал входа:</div>
+      <div id="auth-log" class="muted small" style="margin-top:.3rem"></div>
+    </section>
     <section class="panel">
       <h3 class="section-title">Настройки записи на диск</h3>
       <div class="muted small" id="record-settings-status">
@@ -2300,6 +2318,63 @@ async function renderSystem() {
     document.getElementById('system-cameras-body').innerHTML =
       renderTableRows() || '<tr><td colspan="10" class="muted">Нет данных</td></tr>';
   });
+
+  // Users, roles and password change (M18.1).
+  const authPanel = document.getElementById('auth-panel');
+  const authStatus = document.getElementById('auth-status');
+  const sessionInfo = await fetch('/api/auth/session').then((r) => r.json()).catch(() => ({}));
+  if (sessionInfo.authenticated && sessionInfo.role === 'admin' && authPanel) {
+    authPanel.style.display = 'block';
+    const renderUsers = async () => {
+      try {
+        const data = await api('/api/auth/users');
+        document.getElementById('users-list').innerHTML = (data.users || []).map((u) => `
+          <div class="row" style="gap:.4rem;align-items:center">
+            <span>${escapeHtml(u.username)} <span class="badge ${u.role === 'admin' ? 'on' : ''}">${escapeHtml(u.role)}</span></span>
+            <button type="button" class="icon-btn danger" data-del-user="${escapeAttr(u.username)}" title="Удалить">×</button>
+          </div>`).join('') || '<span class="muted small">Нет пользователей в БД (используется admin из config.yml)</span>';
+        const log = await api('/api/auth/log');
+        document.getElementById('auth-log').innerHTML = (log.entries || []).slice(0, 10)
+          .map((e) => `<div>${formatTime(e.ts)} · ${escapeHtml(e.username)} · ${escapeHtml(e.event)}${e.detail ? ` (${escapeHtml(e.detail)})` : ''}</div>`).join('') || '—';
+      } catch (e) { authStatus.textContent = `Ошибка: ${e.message}`; }
+    };
+    await renderUsers();
+    document.getElementById('pwd-save')?.addEventListener('click', async () => {
+      try {
+        await api('/api/auth/password', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ old_password: document.getElementById('pwd-old').value, new_password: document.getElementById('pwd-new').value }),
+        });
+        authStatus.textContent = 'Пароль изменён';
+        document.getElementById('pwd-old').value = '';
+        document.getElementById('pwd-new').value = '';
+      } catch (e) { authStatus.textContent = `Ошибка смены пароля: ${e.message}`; }
+    });
+    document.getElementById('user-add')?.addEventListener('click', async () => {
+      try {
+        await api('/api/auth/users', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('user-new-name').value.trim(),
+            password: document.getElementById('user-new-pass').value,
+            role: document.getElementById('user-new-role').value,
+          }),
+        });
+        authStatus.textContent = 'Пользователь добавлен';
+        document.getElementById('user-new-name').value = '';
+        document.getElementById('user-new-pass').value = '';
+        await renderUsers();
+      } catch (e) { authStatus.textContent = `Ошибка: ${e.message}`; }
+    });
+    document.getElementById('users-list')?.addEventListener('click', async (event) => {
+      const btn = event.target.closest('[data-del-user]');
+      if (!btn || !confirm(`Удалить пользователя ${btn.dataset.delUser}?`)) return;
+      try {
+        await api(`/api/auth/users/${encodeURIComponent(btn.dataset.delUser)}`, { method: 'DELETE' });
+        await renderUsers();
+      } catch (e) { authStatus.textContent = `Ошибка: ${e.message}`; }
+    });
+  }
 
   // Self-restart (requires STRAZH_RESTART_SOCK on the server).
   document.getElementById('strazh-restart')?.addEventListener('click', async () => {

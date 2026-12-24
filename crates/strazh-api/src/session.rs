@@ -9,11 +9,45 @@ use std::io::Read;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use pbkdf2::pbkdf2_hmac;
+use sha2::Sha256;
+
 const TTL: Duration = Duration::from_secs(12 * 3600);
+const PBKDF2_ROUNDS: u32 = 100_000;
 
 #[derive(Default)]
 pub struct SessionStore {
-    tokens: Mutex<HashMap<String, Instant>>,
+    /// token -> (issued_at, username, role)
+    tokens: Mutex<HashMap<String, (Instant, String, String)>>,
+    /// Login attempts per key (username/IP) for rate limiting (M18.1).
+    attempts: Mutex<HashMap<String, Vec<Instant>>>,
+}
+
+/// Derive a hex-encoded PBKDF2-HMAC-SHA256 password hash.
+pub fn hash_password(password: &str, salt_hex: &str) -> String {
+    let mut out = [0u8; 32];
+    pbkdf2_hmac::<Sha256>(
+        password.as_bytes(),
+        salt_hex.as_bytes(),
+        PBKDF2_ROUNDS,
+        &mut out,
+    );
+    out.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Constant-time hex hash comparison.
+pub fn verify_password(password: &str, salt_hex: &str, expected_hex: &str) -> bool {
+    let actual = hash_password(password, salt_hex);
+    ct_eq(actual.as_bytes(), expected_hex.as_bytes())
+}
+
+/// Generate a random hex salt (16 bytes).
+pub fn random_salt_hex() -> String {
+    let mut bytes = [0u8; 16];
+    File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .expect("/dev/urandom is required for password salts");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn random_token() -> String {
@@ -36,27 +70,61 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 impl SessionStore {
-    pub fn create(&self) -> String {
+    pub fn create(&self, username: &str, role: &str) -> String {
         let token = random_token();
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
-        tokens.retain(|_, issued| now.duration_since(*issued) < TTL);
-        tokens.insert(token.clone(), now);
+        tokens.retain(|_, (issued, _, _)| now.duration_since(*issued) < TTL);
+        tokens.insert(token.clone(), (now, username.to_string(), role.to_string()));
         token
     }
 
-    pub fn validate(&self, token: &str) -> bool {
+    pub fn identity(&self, token: &str) -> Option<(String, String)> {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
-        tokens.retain(|_, issued| now.duration_since(*issued) < TTL);
+        tokens.retain(|_, (issued, _, _)| now.duration_since(*issued) < TTL);
         tokens
-            .keys()
-            .any(|known| ct_eq(known.as_bytes(), token.as_bytes()))
+            .iter()
+            .find(|(known, _)| ct_eq(known.as_bytes(), token.as_bytes()))
+            .map(|(_, (_, user, role))| (user.clone(), role.clone()))
+    }
+
+    pub fn validate(&self, token: &str) -> bool {
+        self.identity(token).is_some()
+    }
+
+    pub fn revoke_user(&self, username: &str) {
+        if let Ok(mut tokens) = self.tokens.lock() {
+            tokens.retain(|_, (_, user, _)| user != username);
+        }
     }
 
     pub fn revoke(&self, token: &str) {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         tokens.retain(|known, _| !ct_eq(known.as_bytes(), token.as_bytes()));
+    }
+
+    /// Returns true when more than `max` failed logins occurred within `window`.
+    pub fn rate_limited(&self, key: &str, max: usize, window: Duration) -> bool {
+        let mut attempts = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let entry = attempts.entry(key.to_string()).or_default();
+        entry.retain(|t| now.duration_since(*t) < window);
+        entry.len() >= max
+    }
+
+    pub fn record_failure(&self, key: &str, window: Duration) {
+        let mut attempts = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let entry = attempts.entry(key.to_string()).or_default();
+        entry.retain(|t| now.duration_since(*t) < window);
+        entry.push(now);
+    }
+
+    pub fn clear_failures(&self, key: &str) {
+        if let Ok(mut attempts) = self.attempts.lock() {
+            attempts.remove(key);
+        }
     }
 }
 
@@ -67,7 +135,7 @@ mod tests {
     #[test]
     fn create_validate_and_revoke() {
         let store = SessionStore::default();
-        let token = store.create();
+        let token = store.create("admin", "admin");
         assert_eq!(token.len(), 43);
         assert!(store.validate(&token));
         assert!(!store.validate("invalid"));

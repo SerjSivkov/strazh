@@ -21,6 +21,8 @@ thiserror = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal", "time", "fs", "sync"] }
 tracing = { workspace = true }
 zip = { workspace = true }
+pbkdf2 = "0.12.2"
+sha2 = "0.10.9"
 
 [dev-dependencies]
 futures-util = "0.3"

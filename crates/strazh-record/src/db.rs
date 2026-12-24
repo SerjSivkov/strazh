@@ -214,7 +214,7 @@ impl RecordDb {
     }
 
     /// Current schema version (M16.2). Increment when adding a migration.
-    pub const SCHEMA_VERSION: i64 = 2;
+    pub const SCHEMA_VERSION: i64 = 3;
 
     fn init(&mut self) -> Result<(), DbError> {
         // Apply explicit busy timeout to every connection (M16.2).
@@ -351,7 +351,149 @@ impl RecordDb {
             tx.commit()?;
         }
 
+        // v3: users with roles and auth audit log (M18.1).
+        if current < 3 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS users (
+                    username TEXT PRIMARY KEY,
+                    role TEXT NOT NULL DEFAULT 'viewer',
+                    salt TEXT NOT NULL,
+                    pbkdf2 TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS auth_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts REAL NOT NULL,
+                    username TEXT NOT NULL,
+                    event TEXT NOT NULL,
+                    detail TEXT NOT NULL DEFAULT ''
+                );",
+            )?;
+            Self::mark_version(&tx, 3)?;
+            tx.commit()?;
+        }
+
         Ok(())
+    }
+
+    /// Auth helpers for users/roles and audit log (M18.1).
+    pub fn user_auth(&self, username: &str) -> Result<Option<(String, String, String)>, DbError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT role, salt, pbkdf2 FROM users WHERE username = ?1")?;
+        let mut rows = stmt.query_map(params![username], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_users(&self) -> Result<Vec<(String, String, f64, f64)>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT username, role, created_at, updated_at FROM users ORDER BY username",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, f64>(2)?,
+                row.get::<_, f64>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn create_user(
+        &mut self,
+        username: &str,
+        role: &str,
+        salt: &str,
+        hash: &str,
+    ) -> Result<(), DbError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        self.conn.execute(
+            "INSERT INTO users (username, role, salt, pbkdf2, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+            params![username, role, salt, hash, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_password(
+        &mut self,
+        username: &str,
+        role: &str,
+        salt: &str,
+        hash: &str,
+    ) -> Result<(), DbError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        self.conn.execute(
+            "INSERT INTO users (username, role, salt, pbkdf2, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+             ON CONFLICT(username) DO UPDATE SET salt = excluded.salt,
+                                                 pbkdf2 = excluded.pbkdf2,
+                                                 updated_at = excluded.updated_at",
+            params![username, role, salt, hash, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_user(&self, username: &str) -> Result<(), DbError> {
+        self.conn
+            .execute("DELETE FROM users WHERE username = ?1", params![username])?;
+        Ok(())
+    }
+
+    pub fn log_auth(&self, username: &str, event: &str, detail: &str) -> Result<(), DbError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        self.conn.execute(
+            "INSERT INTO auth_log (ts, username, event, detail) VALUES (?1, ?2, ?3, ?4)",
+            params![now, username, event, detail],
+        )?;
+        Ok(())
+    }
+
+    pub fn auth_log_entries(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<(f64, String, String, String)>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT ts, username, event, detail FROM auth_log ORDER BY id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit], |row| {
+            Ok((
+                row.get::<_, f64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     fn mark_version(tx: &rusqlite::Transaction<'_>, version: i64) -> Result<(), DbError> {

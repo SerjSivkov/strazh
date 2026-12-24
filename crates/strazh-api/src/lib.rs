@@ -64,6 +64,14 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, message)
     }
 
+    pub fn unauthorized() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "Unauthorized")
+    }
+
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, message)
+    }
+
     pub fn unavailable(message: impl Into<String>) -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, message)
     }
@@ -464,7 +472,13 @@ pub async fn auth_middleware(
         return next.run(request).await;
     }
     if let Some(token) = cookie_token(request.headers(), SESSION_COOKIE) {
-        if state.sessions.validate(&token) {
+        if let Some((_, role)) = state.sessions.identity(&token) {
+            if role == "viewer"
+                && !matches!(request.method(), &Method::GET | &Method::HEAD)
+                && path != "/api/auth/logout"
+            {
+                return (StatusCode::FORBIDDEN, "viewer role is read-only").into_response();
+            }
             return next.run(request).await;
         }
     }
@@ -588,6 +602,16 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/auth/login", post(auth_login_handler))
         .route("/api/auth/logout", post(auth_logout_handler))
         .route("/api/auth/session", get(auth_session_handler))
+        .route("/api/auth/password", post(auth_password_handler))
+        .route(
+            "/api/auth/users",
+            get(auth_users_handler).post(auth_user_create_handler),
+        )
+        .route(
+            "/api/auth/users/:username",
+            delete(auth_user_delete_handler),
+        )
+        .route("/api/auth/log", get(auth_log_handler))
         .route("/api/system/restart", post(restart_handler))
         .route(
             "/api/config",
@@ -1317,31 +1341,88 @@ async fn auth_session_handler(State(state): State<ApiState>, headers: HeaderMap)
             .into_response();
     }
     let authenticated = has_session_or_basic(&state, &headers);
-    let mut response =
-        Json(serde_json::json!({"auth_required": true, "authenticated": authenticated}))
-            .into_response();
+    let role = cookie_token(&headers, SESSION_COOKIE)
+        .and_then(|t| state.sessions.identity(&t))
+        .map(|(_, role)| role)
+        .unwrap_or_else(|| {
+            if authenticated {
+                "admin".to_string()
+            } else {
+                "".to_string()
+            }
+        });
+    let mut response = Json(
+        serde_json::json!({"auth_required": true, "authenticated": authenticated, "role": role}),
+    )
+    .into_response();
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 
+/// Auth log entry with timestamp, username, event and detail.
+fn auth_log(db_path: Option<&std::path::Path>, username: &str, event: &str, detail: &str) {
+    let Some(path) = db_path else { return };
+    let path = path.to_path_buf();
+    let username = username.to_string();
+    let event = event.to_string();
+    let detail = detail.to_string();
+    let _ = std::thread::spawn(move || {
+        if let Ok(db) = RecordDb::open(&path) {
+            let _ = db.log_auth(&username, &event, &detail);
+        }
+    })
+    .join();
+}
+
+/// Verify credentials against the `users` table (PBKDF2) or fall back to the
+/// single admin account in `auth:` config (M18.1). Returns the user's role.
+fn verify_user(state: &ApiState, user: &str, password: &str) -> Option<String> {
+    let cfg = state.config_snapshot();
+    if let Some(db_path) = state.db_path.as_deref() {
+        if let Ok(db) = RecordDb::open(db_path) {
+            if let Ok(Some((role, salt, hash))) = db.user_auth(user) {
+                return session::verify_password(password, &salt, &hash).then_some(role);
+            }
+        }
+    }
+    if ct_eq(user.as_bytes(), cfg.auth.user.as_bytes())
+        && ct_eq(password.as_bytes(), cfg.auth.password.as_bytes())
+    {
+        return Some("admin".to_string());
+    }
+    None
+}
+
 async fn auth_login_handler(
     State(state): State<ApiState>,
+    headers: HeaderMap,
     Json(body): Json<LoginBody>,
 ) -> Response {
     if !auth_enabled(&state) {
         return Json(serde_json::json!({"success": true})).into_response();
     }
-    let user_ok = ct_eq(
-        body.user.as_bytes(),
-        state.config_snapshot().auth.user.as_bytes(),
-    );
-    let pass_ok = ct_eq(
-        body.password.as_bytes(),
-        state.config_snapshot().auth.password.as_bytes(),
-    );
-    if !user_ok || !pass_ok {
+    let ip = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .unwrap_or("unknown")
+        .trim()
+        .to_string();
+    let key = format!("{ip}:{}", body.user);
+    if state
+        .sessions
+        .rate_limited(&key, 10, std::time::Duration::from_secs(300))
+    {
+        auth_log(state.db_path.as_deref(), &body.user, "rate_limited", &ip);
+        return (StatusCode::TOO_MANY_REQUESTS, "Too many login attempts").into_response();
+    }
+    let Some(role) = verify_user(&state, &body.user, &body.password) else {
+        state
+            .sessions
+            .record_failure(&key, std::time::Duration::from_secs(300));
+        auth_log(state.db_path.as_deref(), &body.user, "login_failed", &ip);
         let mut response = (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({"success": false, "message": "Неверный логин или пароль"})),
@@ -1351,9 +1432,11 @@ async fn auth_login_handler(
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return response;
-    }
-    let token = state.sessions.create();
-    let mut response = Json(serde_json::json!({"success": true})).into_response();
+    };
+    state.sessions.clear_failures(&key);
+    auth_log(state.db_path.as_deref(), &body.user, "login_ok", &ip);
+    let token = state.sessions.create(&body.user, &role);
+    let mut response = Json(serde_json::json!({"success": true, "role": role})).into_response();
     response
         .headers_mut()
         .insert(header::SET_COOKIE, session_cookie_header(&token, 12 * 3600));
@@ -1365,6 +1448,9 @@ async fn auth_login_handler(
 
 async fn auth_logout_handler(State(state): State<ApiState>, headers: HeaderMap) -> Response {
     if let Some(token) = cookie_token(&headers, SESSION_COOKIE) {
+        if let Some((user, _)) = state.sessions.identity(&token) {
+            auth_log(state.db_path.as_deref(), &user, "logout", "");
+        }
         state.sessions.revoke(&token);
     }
     let mut response = Json(serde_json::json!({"success": true})).into_response();
@@ -1372,6 +1458,169 @@ async fn auth_logout_handler(State(state): State<ApiState>, headers: HeaderMap) 
         .headers_mut()
         .insert(header::SET_COOKIE, session_cookie_header("", 0));
     response
+}
+
+fn session_identity(state: &ApiState, headers: &HeaderMap) -> Option<(String, String)> {
+    cookie_token(headers, SESSION_COOKIE).and_then(|t| state.sessions.identity(&t))
+}
+
+fn require_admin(state: &ApiState, headers: &HeaderMap) -> Result<(String, String), ApiError> {
+    let (user, role) = session_identity(state, headers).ok_or_else(ApiError::unauthorized)?;
+    if role != "admin" {
+        return Err(ApiError::forbidden("admin role required"));
+    }
+    Ok((user, role))
+}
+
+#[derive(Deserialize)]
+struct UserBody {
+    username: String,
+    password: String,
+    #[serde(default = "default_viewer_role")]
+    role: String,
+}
+
+fn default_viewer_role() -> String {
+    "viewer".to_string()
+}
+
+async fn auth_users_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&state, &headers)?;
+    let db_path = events_db(&state)?;
+    let users = tokio::task::spawn_blocking(move || -> Result<Vec<serde_json::Value>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.list_users()?.into_iter().map(|(username, role, created_at, updated_at)| {
+            serde_json::json!({"username": username, "role": role, "created_at": created_at, "updated_at": updated_at})
+        }).collect())
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(serde_json::json!({"users": users})))
+}
+
+async fn auth_user_create_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(body): Json<UserBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (actor, _) = require_admin(&state, &headers)?;
+    if body.username.is_empty() || body.username.len() > 64 || body.password.len() < 6 {
+        return Err(ApiError::bad_request(
+            "username 1..64 chars, password >= 6 chars",
+        ));
+    }
+    if body.role != "admin" && body.role != "viewer" {
+        return Err(ApiError::bad_request("role must be admin or viewer"));
+    }
+    let db_path = events_db(&state)?;
+    let salt = session::random_salt_hex();
+    let hash = session::hash_password(&body.password, &salt);
+    let username = body.username.clone();
+    let role = body.role.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let mut db = RecordDb::open(&db_path)?;
+        Ok(db.create_user(&username, &role, &salt, &hash)?)
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    auth_log(
+        state.db_path.as_deref(),
+        &actor,
+        "user_created",
+        &body.username,
+    );
+    Ok(Json(serde_json::json!({"success": true})))
+}
+
+async fn auth_user_delete_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    AxumPath(username): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (actor, _) = require_admin(&state, &headers)?;
+    if username == state.config_snapshot().auth.user {
+        return Err(ApiError::bad_request("cannot delete the bootstrap admin"));
+    }
+    let db_path = events_db(&state)?;
+    let target = username.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        Ok(db.delete_user(&target)?)
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    state.sessions.revoke_user(&username);
+    auth_log(state.db_path.as_deref(), &actor, "user_deleted", &username);
+    Ok(Json(serde_json::json!({"success": true})))
+}
+
+#[derive(Deserialize)]
+struct PasswordBody {
+    old_password: String,
+    new_password: String,
+}
+
+async fn auth_password_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(body): Json<PasswordBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (user, _) = session_identity(&state, &headers).ok_or_else(ApiError::unauthorized)?;
+    if body.new_password.len() < 6 {
+        return Err(ApiError::bad_request("new password must be >= 6 chars"));
+    }
+    let db_path = events_db(&state)?;
+    let user_for_db = user.clone();
+    let old = body.old_password.clone();
+    let new = body.new_password.clone();
+    let cfg = state.config_snapshot().auth.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let mut db = RecordDb::open(&db_path)?;
+        let role = match db.user_auth(&user_for_db)? {
+            Some((role, salt, hash)) => {
+                if !session::verify_password(&old, &salt, &hash) {
+                    return Err(ApiError::bad_request("old password is incorrect"));
+                }
+                role
+            }
+            None => {
+                if !ct_eq(user_for_db.as_bytes(), cfg.user.as_bytes())
+                    || !ct_eq(old.as_bytes(), cfg.password.as_bytes())
+                {
+                    return Err(ApiError::bad_request("old password is incorrect"));
+                }
+                "admin".to_string()
+            }
+        };
+        let salt = session::random_salt_hex();
+        let hash = session::hash_password(&new, &salt);
+        Ok(db.update_password(&user_for_db, &role, &salt, &hash)?)
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    auth_log(state.db_path.as_deref(), &user, "password_changed", "");
+    Ok(Json(serde_json::json!({"success": true})))
+}
+
+async fn auth_log_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&state, &headers)?;
+    let db_path = events_db(&state)?;
+    let entries =
+        tokio::task::spawn_blocking(move || -> Result<Vec<serde_json::Value>, ApiError> {
+            let db = RecordDb::open(&db_path)?;
+            Ok(db.auth_log_entries(100)?.into_iter().map(|(ts, username, event, detail)| {
+            serde_json::json!({"ts": ts, "username": username, "event": event, "detail": detail})
+        }).collect())
+        })
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(serde_json::json!({"entries": entries})))
 }
 
 async fn restart_handler() -> Result<Json<serde_json::Value>, ApiError> {
