@@ -94,5 +94,12 @@ jobs:
             if (errors.length) { require('fs').appendFileSync('/tmp/smoke-diag.txt', 'errors=' + errors.join('; ') + '\n'); throw new Error('page errors: ' + errors.join('; ')); }
             console.log('UI smoke OK');
             await browser.close();
-          })().catch((e) => { console.error(e); process.exit(1); });
+          })().catch((e) => {
+            console.error(e);
+            const fs = require('fs');
+            if (fs.existsSync('/tmp/smoke-diag.txt')) {
+              console.error('::error::' + fs.readFileSync('/tmp/smoke-diag.txt', 'utf8').replace(/\n/g, ' | '));
+            }
+            process.exit(1);
+          });
           JS
