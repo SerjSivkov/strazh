@@ -49,7 +49,6 @@ jobs:
             --addr 127.0.0.1:5000 \
             --db-path /tmp/strazh-ui-smoke/media/strazh.db &
           echo $! > /tmp/strazh-ui-smoke/server.pid
-          trap 'kill "$(cat /tmp/strazh-ui-smoke/server.pid)" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
             curl -fsS http://127.0.0.1:5000/api/version >/dev/null && break
             sleep 1
@@ -93,3 +92,4 @@ jobs:
             await browser.close();
           })().catch((e) => { console.error(e); process.exit(1); });
           JS
+          kill "$(cat /tmp/strazh-ui-smoke/server.pid)" 2>/dev/null || true
