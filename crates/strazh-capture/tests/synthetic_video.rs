@@ -98,13 +98,9 @@ fn separate_record_only_writes_segments() {
         segment_time: 1,
         copy_audio: false,
     };
-    let mut child = strazh_capture::spawn_record_only(
-        &mp4.to_string_lossy().to_string(),
-        &output,
-        &ffmpeg,
-        &[],
-    )
-    .unwrap();
+    let mut child =
+        strazh_capture::spawn_record_only(mp4.to_string_lossy().as_ref(), &output, &ffmpeg, &[])
+            .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1500));
     let _ = child.kill();
     let _ = child.wait();
