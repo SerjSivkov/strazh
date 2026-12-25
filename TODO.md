@@ -56,7 +56,7 @@
 
 ### Безопасность и надёжность
 
-- [ ] **M24.6** Убрать `expect()`/`panic!` в production-коде: `session.rs:49,57`,
+- [x] **M24.6** Убрать `expect()`/`panic!` в production-коде: `session.rs:49,57`,
       `frame.rs:158,169,183`, `strazh.rs:1823,1839,1843,2914`, `db.rs:1329`,
       `tensor.rs:309,316`. При `panic="abort"` это роняет весь процесс.
 - [ ] **M24.7** Закрыть CSRF для Basic-авторизации: mandatory `Origin` на

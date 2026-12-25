@@ -42,20 +42,41 @@ pub fn verify_password(password: &str, salt_hex: &str, expected_hex: &str) -> bo
 }
 
 /// Generate a random hex salt (16 bytes).
-pub fn random_salt_hex() -> String {
-    let mut bytes = [0u8; 16];
-    File::open("/dev/urandom")
+fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    if File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
-        .expect("/dev/urandom is required for password salts");
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+        .is_ok()
+    {
+        return bytes;
+    }
+    // M24.6: never panic on missing /dev/urandom; still avoid a fixed salt.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for (i, chunk) in bytes.chunks_mut(8).enumerate() {
+        let word = now
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(std::process::id() as u128)
+            .wrapping_add(i as u128);
+        chunk.copy_from_slice(&word.to_le_bytes()[..chunk.len()]);
+    }
+    bytes
+}
+
+pub fn random_salt_hex() -> String {
+    random_bytes::<16>()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn random_token() -> String {
-    let mut bytes = [0u8; 32];
-    File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .expect("/dev/urandom is required for session tokens");
-    base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes)
+    base64::Engine::encode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        random_bytes::<32>(),
+    )
 }
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {

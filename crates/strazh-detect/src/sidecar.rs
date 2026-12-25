@@ -109,7 +109,9 @@ impl SidecarDetector {
                 .map_err(|error| DetectorError::Inference(error.to_string()))?;
             self.stream = Some(stream);
         }
-        Ok(self.stream.as_mut().expect("stream just ensured"))
+        self.stream
+            .as_mut()
+            .ok_or_else(|| DetectorError::Inference("sidecar stream closed".into()))
     }
 
     fn drop_stream(&mut self) {

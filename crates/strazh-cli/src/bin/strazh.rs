@@ -3075,7 +3075,7 @@ fn detect_frame(
         };
 
         let raw = {
-            let mut onnx = detector.detector.lock().expect("detector mutex poisoned");
+            let mut onnx = detector.detector.lock().unwrap_or_else(|e| e.into_inner());
 
             match onnx.detect(&tensor) {
                 Ok(detections) => detections,

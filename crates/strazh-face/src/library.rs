@@ -332,19 +332,16 @@ pub fn sync_from_dir(
             let (width, height) = rgb.dimensions();
 
             match recognize_faces(detector, embedder, rgb.as_raw(), width, height, config) {
-                Ok(faces) if !faces.is_empty() => {
-                    let best = faces
-                        .iter()
-                        .max_by(|left, right| {
-                            left.detection.score.total_cmp(&right.detection.score)
-                        })
-                        .expect("non-empty");
-                    library.insert(name, Some(&relative), &best.embedding)?;
-                    stats.added += 1;
-                }
-                Ok(_) => {
-                    stats.failed += 1;
-                    tracing::warn!(path = %path.display(), "no face found in training image");
+                Ok(faces) => {
+                    if let Some(best) = faces.iter().max_by(|left, right| {
+                        left.detection.score.total_cmp(&right.detection.score)
+                    }) {
+                        library.insert(name, Some(&relative), &best.embedding)?;
+                        stats.added += 1;
+                    } else {
+                        stats.failed += 1;
+                        tracing::warn!(path = %path.display(), "no face found in training image");
+                    }
                 }
                 Err(error) => {
                     stats.failed += 1;

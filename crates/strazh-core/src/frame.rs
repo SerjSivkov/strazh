@@ -155,7 +155,7 @@ impl FramePool {
 
     /// Buffers currently free and total capacity.
     pub fn stats(&self) -> PoolStats {
-        let free = self.inner.free.lock().expect("frame pool mutex poisoned");
+        let free = self.inner.free.lock().unwrap_or_else(|e| e.into_inner());
 
         PoolStats {
             capacity: self.inner.capacity,
@@ -166,7 +166,7 @@ impl FramePool {
 
     /// Take a buffer, blocking while the pool is exhausted.
     pub fn acquire(&self) -> FrameBuffer {
-        let mut free = self.inner.free.lock().expect("frame pool mutex poisoned");
+        let mut free = self.inner.free.lock().unwrap_or_else(|e| e.into_inner());
 
         loop {
             if let Some(data) = free.pop() {
@@ -188,7 +188,7 @@ impl FramePool {
     /// exhaustion) when no buffer becomes available within `timeout`, so a
     /// leaked frame degrades to a dropped frame instead of hanging the camera.
     pub fn acquire_timeout(&self, timeout: Duration) -> Option<FrameBuffer> {
-        let mut free = self.inner.free.lock().expect("frame pool mutex poisoned");
+        let mut free = self.inner.free.lock().unwrap_or_else(|e| e.into_inner());
         let deadline = std::time::Instant::now() + timeout;
 
         loop {
@@ -261,7 +261,7 @@ impl FrameBuffer {
 impl Drop for FrameBuffer {
     fn drop(&mut self) {
         if let (Some(inner), Some(data)) = (self.inner.take(), self.data.take()) {
-            let mut free = inner.free.lock().expect("frame pool mutex poisoned");
+            let mut free = inner.free.lock().unwrap_or_else(|e| e.into_inner());
             free.push(data);
             inner.available.notify_one();
         }
