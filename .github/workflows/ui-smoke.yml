@@ -65,6 +65,7 @@ jobs:
             const base = 'http://127.0.0.1:5000';
             const errors = [];
             page.on('pageerror', (e) => errors.push(String(e)));
+            page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
             await page.goto(base + '/');
             await page.waitForSelector('#login-form');
             await page.fill('#login-user', 'admin');
