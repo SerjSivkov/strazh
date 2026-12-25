@@ -504,6 +504,7 @@ pub async fn auth_middleware(
     // must be public too so the login form can load before authentication.
     let path = request.uri().path();
     if path == "/api/version"
+        || path == "/metrics"
         || path == "/status"
         || path == "/"
         || path == "/api/auth/login"
@@ -652,6 +653,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
+        .route("/metrics", get(prometheus_handler))
         .route("/api/v2/status", get(version_handler))
         .route("/api/openapi.json", get(openapi_handler))
         .route("/api/v2/openapi.json", get(openapi_handler))
@@ -1625,6 +1627,62 @@ fn openapi_spec() -> serde_json::Value {
         },
         "paths": paths,
     })
+}
+
+/// Prometheus exposition format from live stats (M23.10).
+async fn prometheus_handler(State(state): State<ApiState>) -> Response {
+    let (sys, _, _) = system::collect(None, state.db_path.as_deref(), None);
+    let snapshot = state.stats.snapshot_json(sys);
+    let mut out = String::new();
+    out.push_str("# HELP strazh_up Service is running.\n# TYPE strazh_up gauge\nstrazh_up 1\n");
+    out.push_str(&format!(
+        "# HELP strazh_uptime_seconds Uptime.\n# TYPE strazh_uptime_seconds gauge\nstrazh_uptime_seconds {:.1}\n",
+        snapshot.uptime_seconds
+    ));
+    if let Some(cpu) = snapshot.system.cpu_percent {
+        out.push_str(&format!(
+            "# HELP strazh_host_cpu_percent Host CPU usage.\n# TYPE strazh_host_cpu_percent gauge\nstrazh_host_cpu_percent {cpu:.2}\n"
+        ));
+    }
+    if let Some(ram) = snapshot.system.ram_used_percent {
+        out.push_str(&format!(
+            "# HELP strazh_host_ram_percent Host RAM usage.\n# TYPE strazh_host_ram_percent gauge\nstrazh_host_ram_percent {ram:.2}\n"
+        ));
+    }
+    if let Some(disk) = snapshot.system.disk_used_percent {
+        out.push_str(&format!(
+            "# HELP strazh_host_disk_percent Recordings disk usage.\n# TYPE strazh_host_disk_percent gauge\nstrazh_host_disk_percent {disk:.2}\n"
+        ));
+    }
+    for (name, c) in &snapshot.cameras {
+        let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+        let labels = format!("camera=\"{escaped}\"");
+        for (metric, help, value) in [
+            ("frames_total", "Captured frames", c.frames as f64),
+            ("capture_fps", "Capture FPS", c.capture_fps),
+            ("detections_total", "Detections", c.detections as f64),
+            ("tracks_total", "Tracks", c.tracks as f64),
+            ("events_total", "Events", c.events as f64),
+            ("snapshots_total", "Snapshots", c.snapshots as f64),
+            ("read_wait_ms", "Average read wait", c.read_wait_ms),
+            ("decode_ms", "Max decode time", c.decode_ms),
+            ("queue_frames", "Frames in pool queue", c.queue as f64),
+            ("skipped_frames_total", "Skipped frames", c.skipped as f64),
+            ("drops_total", "Dropped frames", c.drops as f64),
+        ] {
+            out.push_str(&format!(
+                "# HELP strazh_camera_{metric} {help}\n# TYPE strazh_camera_{metric} gauge\nstrazh_camera_{metric}{{{labels}}} {value:.3}\n"
+            ));
+        }
+    }
+    (
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        out,
+    )
+        .into_response()
 }
 
 async fn openapi_handler() -> Json<serde_json::Value> {
