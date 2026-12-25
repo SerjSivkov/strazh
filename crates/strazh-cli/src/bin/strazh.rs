@@ -3216,9 +3216,11 @@ mod tests {
         )
         .unwrap();
         let mut cfg = strazh_core::NvrConfig::default();
-        let mut cam = CameraConfig::default();
-        cam.name = "from_db".into();
-        cam.input = Some("rtsp://db".into());
+        let cam = CameraConfig {
+            name: "from_db".into(),
+            input: Some("rtsp://db".into()),
+            ..Default::default()
+        };
         cfg.cameras.insert("from_db".into(), cam);
         let mut db = RecordDb::open(&db_path).unwrap();
         db.set_config(&cfg.to_json_string().unwrap()).unwrap();
@@ -3255,11 +3257,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("strazh_detect_test_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let db_path = dir.join("test.db");
-        let mut cam = CameraConfig::default();
-        cam.name = "cam1".into();
-        cam.detect.enabled = true;
+        let cam = CameraConfig {
+            name: "cam1".into(),
+            detect: strazh_core::DetectConfig {
+                enabled: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         assert!(detect_enabled_for(&cam, Some(&db_path)));
-        let mut db = RecordDb::open(&db_path).unwrap();
+        let db = RecordDb::open(&db_path).unwrap();
         db.set_setting("camera_state", r#"{"detect_disabled":["cam1"],"disabled":[],"deleted":[],"record_disabled":[],"detect_enabled":[]}"#).unwrap();
         drop(db);
         assert!(!detect_enabled_for(&cam, Some(&db_path)));
