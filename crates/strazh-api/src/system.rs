@@ -36,6 +36,14 @@ pub struct SystemMetrics {
     pub disk_hours_left: Option<f64>,
     /// Discard rate in GiB/day derived from recent samples.
     pub disk_gib_per_day: Option<f64>,
+    /// Average daily size of existing recordings for enabled cameras, in GiB.
+    pub archive_gib_per_day: Option<f64>,
+    /// Predicted days until the recordings disk is full, based on archive size.
+    pub archive_days_left: Option<f64>,
+    /// Number of days with existing recordings used for the estimate.
+    pub archive_days_counted: Option<usize>,
+    /// Number of enabled cameras included in the estimate.
+    pub archive_cameras_counted: Option<usize>,
     /// Per-container CPU/RAM, sorted by name. Empty when host cgroups are not mounted.
     pub containers: Vec<ContainerMetrics>,
 }

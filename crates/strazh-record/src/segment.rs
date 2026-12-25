@@ -42,6 +42,11 @@ pub fn parse_segment_name(name: &str) -> Option<(String, f64, String, String)> {
     ))
 }
 
+/// Current local calendar date in `YYYY-MM-DD` (used for full-day estimates).
+pub fn local_date_now() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
 fn parse_offset(offset: &str) -> Option<FixedOffset> {
     if offset == "Z" {
         return FixedOffset::east_opt(0);

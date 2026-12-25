@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+## [0.4.50] — 2026-12-25
+
+### Изменения
+- «Система»: прогноз свободного места в днях записи на основе фактического
+  объёма архивов включённых камер (полные дни, без текущего), RU/EN.
+- `GET /api/stats`: `archive_days_left`, `archive_gib_per_day`,
+  `archive_days_counted`, `archive_cameras_counted`; `disk_hours_left` и
+  `strazh_disk_hours_left` синхронизируются с этой оценкой.
+
 ## [0.4.49] — 2026-12-25
 
 ### Исправления
@@ -468,7 +477,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.49...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.50...HEAD
+[0.4.50]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.50
 [0.4.49]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.49
 [0.4.48]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.48
 [0.4.46]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.46

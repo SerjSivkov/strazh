@@ -2268,8 +2268,13 @@ function hostResourcesHtml(stats) {
       <div class="metric"><span class="metric-label">${tt("str.186c")}</span><strong>${fmtPct(sys.disk_used_percent)}</strong>${sparkline('disk', '#f0a35e')}<span class="muted small">${t("str.426", { p0: fmtGb(sys.disk_free_gb), p1: fmtGb(sys.disk_total_gb) })}</span></div>
       <div class="metric"><span class="metric-label">${tt("str.374")}</span><strong>${escapeHtml(sys.disk_path || '—')}</strong><span class="muted small">${tt("str.375")}</span></div>
     </div>
-    ${sys.disk_hours_left != null ? `<div class="muted small" style="margin-top:.5rem;color:${sys.disk_hours_left < 24 ? 'var(--err)' : 'var(--muted)'}">
-      ${t("str.434", { p0: Number(sys.disk_gib_per_day || 0).toFixed(1), p1: sys.disk_hours_left < 48 ? t("str.003", { p0: Math.round(sys.disk_hours_left) }) : t("str.002", { p0: Math.round(sys.disk_hours_left / 24) }) })}
+    ${sys.archive_days_left != null ? `<div class="muted small" style="margin-top:.5rem;color:${sys.archive_days_left < 2 ? 'var(--err)' : 'var(--muted)'}">
+      ${t("str.435", {
+        p0: Math.floor(sys.archive_days_left),
+        p1: Number(sys.archive_gib_per_day || 0).toFixed(1),
+        p2: sys.archive_cameras_counted ?? 0,
+        p3: sys.archive_days_counted ?? 0,
+      })}
     </div>` : ''}
     <h4 class="section-title">${tt("str.376")}</h4>
     <table class="container-metrics">

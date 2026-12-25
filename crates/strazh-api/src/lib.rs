@@ -2351,7 +2351,84 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
         }
         *prev = Some((free_gb, now_ts));
     }
+
+    // Estimate archive growth from the existing recordings of enabled cameras
+    // (M24: the free-space delta alone is unreliable under active retention).
+    if let Ok(db_path) = events_db(&state) {
+        let cameras = enabled_record_cameras(&state);
+        let estimate = tokio::task::spawn_blocking(move || -> Option<(f64, usize, usize)> {
+            let Ok(db) = RecordDb::open(&db_path) else {
+                return None;
+            };
+            let Ok(rows) = db.all_recordings() else {
+                return None;
+            };
+            let record_disabled = CameraState::load(Some(&db_path)).record_disabled;
+            let mut per_day: std::collections::BTreeMap<String, u64> =
+                std::collections::BTreeMap::new();
+            let mut cameras_seen = std::collections::BTreeSet::new();
+            for row in rows {
+                if !cameras.is_empty() && !cameras.contains(&row.camera) {
+                    continue;
+                }
+                if record_disabled.contains(&row.camera) {
+                    continue;
+                }
+                let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
+                cameras_seen.insert(row.camera);
+                *per_day.entry(row.local_date).or_default() += size;
+            }
+            if per_day.is_empty() {
+                return None;
+            }
+            let days = per_day.len();
+            // Average only complete (non-today) days so the in-progress day
+            // does not skew the estimate downwards.
+            let today = strazh_record::segment::local_date_now();
+            let mut complete: Vec<u64> = per_day
+                .iter()
+                .filter(|(date, _)| *date != &today)
+                .map(|(_, size)| *size)
+                .collect();
+            if complete.is_empty() {
+                complete.push(*per_day.values().next().unwrap_or(&0));
+            }
+            let total: u64 = complete.iter().sum();
+            let gib_per_day = total as f64 / complete.len() as f64 / 1024.0 / 1024.0 / 1024.0;
+            Some((gib_per_day, days, cameras_seen.len()))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some((gib_per_day, days, cameras_count)) = estimate {
+            sys.archive_gib_per_day = Some(gib_per_day);
+            sys.archive_days_counted = Some(days);
+            sys.archive_cameras_counted = Some(cameras_count);
+            if let Some(free_gb) = sys.disk_free_gb {
+                if gib_per_day > 0.001 {
+                    sys.archive_days_left = Some(free_gb / gib_per_day);
+                    // Keep legacy fields in sync for /metrics and existing consumers.
+                    sys.disk_gib_per_day = Some(gib_per_day);
+                    sys.disk_hours_left = Some(free_gb / gib_per_day * 24.0);
+                }
+            }
+        }
+    }
     Json(state.stats.snapshot_json(sys))
+}
+
+/// Cameras that currently write recordings: `record_cameras` from the API
+/// settings when set, otherwise the enabled cameras from the canonical config.
+fn enabled_record_cameras(state: &ApiState) -> Vec<String> {
+    if !state.record_cameras.is_empty() {
+        return state.record_cameras.clone();
+    }
+    let cfg = state.config_snapshot();
+    cfg.cameras
+        .iter()
+        .filter(|(_, cam)| cam.enabled && (cam.record.enabled || cfg.record.enabled))
+        .map(|(name, _)| name.clone())
+        .collect()
 }
 
 #[derive(Debug, Serialize)]
