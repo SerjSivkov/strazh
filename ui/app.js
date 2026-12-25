@@ -2347,6 +2347,22 @@ async function renderSystem() {
       <div><strong>${Object.keys(cameras).length}</strong><span>камер в stats</span></div>
       <div><strong><a href="/api/config">config</a></strong><span>YAML (basic auth)</span></div>
     </section>
+    ${(!cameraNames || Object.keys(cameraNames).length === 0) ? `
+    <section class="panel" id="setup-wizard" data-settings-tab-body="overview">
+      <h3 class="section-title">Мастер первоначальной настройки</h3>
+      <div class="muted small" id="wizard-status">Шаг 1: добавьте первую камеру (RTSP или HLS URL).</div>
+      <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
+        <input id="wiz-name" placeholder="Код (cam_1)" style="width:8rem">
+        <input id="wiz-friendly" placeholder="Название">
+        <input id="wiz-input" placeholder="rtsp://… или https://…/index.m3u8" style="flex:1;min-width:16rem">
+        <button id="wiz-add" type="button">Добавить камеру</button>
+      </div>
+      <div id="wiz-frame-row" class="row" style="margin-top:.6rem;display:none;align-items:center">
+        <button id="wiz-test-frame" type="button">Проверить кадр</button>
+        <img id="wiz-frame-img" class="thumb" style="width:240px;display:none" alt="Кадр с камеры">
+        <span id="wiz-frame-status" class="muted small"></span>
+      </div>
+    </section>` : ''}
     <div class="row settings-tabs" id="system-tabs" style="margin:.8rem 0;gap:.4rem;flex-wrap:wrap">
       <button type="button" class="settings-tab active" data-settings-tab="overview">Обзор</button>
       <button type="button" class="settings-tab" data-settings-tab="recording">Запись</button>
@@ -2493,6 +2509,36 @@ async function renderSystem() {
     document.getElementById('system-cameras-head').innerHTML = tableHeaders();
     document.getElementById('system-cameras-body').innerHTML =
       renderTableRows() || '<tr><td colspan="10" class="muted">Нет данных</td></tr>';
+  });
+
+  // M23.3: first-run setup wizard.
+  let wizCamera = null;
+  document.getElementById('wiz-add')?.addEventListener('click', async () => {
+    const status = document.getElementById('wizard-status');
+    try {
+      const res = await api('/api/cameras', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('wiz-name').value.trim(),
+          friendly_name: document.getElementById('wiz-friendly').value.trim(),
+          input: document.getElementById('wiz-input').value.trim(),
+          detect_enabled: false,
+          record_enabled: true,
+        }),
+      });
+      wizCamera = res.camera;
+      status.textContent = `Камера ${wizCamera} добавлена. Шаг 2: проверьте кадр, затем перезапустите Strazh.`;
+      document.getElementById('wiz-frame-row').style.display = 'flex';
+    } catch (e) { status.textContent = `Ошибка: ${e.message}`; }
+  });
+  document.getElementById('wiz-test-frame')?.addEventListener('click', () => {
+    if (!wizCamera) return;
+    const img = document.getElementById('wiz-frame-img');
+    const st = document.getElementById('wiz-frame-status');
+    st.textContent = 'Запрашиваем кадр…';
+    img.style.display = 'none';
+    setCameraImage(img, `/api/cameras/${encodeURIComponent(wizCamera)}/frame?t=${Date.now()}`);
+    img.onload = () => { img.style.display = 'block'; st.textContent = 'Кадр получен'; };
   });
 
   // M23.1: unified settings tabs.
