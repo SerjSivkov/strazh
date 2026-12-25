@@ -942,7 +942,7 @@ function eventCard(event, variant = 'grid') {
   ].join('');
 
   return `
-    <article class="event-card ${variant === 'tall' ? 'event-card-tall' : ''}" data-event="${escapeHtml(event.id)}">
+    <article class="event-card ${variant === 'tall' ? 'event-card-tall' : ''}" data-event="${escapeHtml(event.id)}" data-has-clip="${event.has_clip ? '1' : '0'}">
       <label class="event-select" onclick="event.stopPropagation()">
         <input type="checkbox" data-select="${escapeHtml(event.id)}" ${selectedEvents.has(event.id) ? 'checked' : ''}>
       </label>
@@ -1234,6 +1234,25 @@ async function loadEvents() {
       : `<div class="empty">${tt("str.104")}</div>`;
     for (const card of list.querySelectorAll('[data-event]')) {
       card.addEventListener('click', () => openEvent(card.dataset.event));
+      // M24.13: hover preview of the event clip (lazy-loaded on first hover).
+      let hoverVideo = null;
+      const thumb = card.querySelector('.event-thumb');
+      if (thumb && card.dataset.hasClip === '1') {
+        card.addEventListener('mouseenter', () => {
+          if (!hoverVideo) {
+            hoverVideo = document.createElement('video');
+            hoverVideo.className = 'event-thumb';
+            hoverVideo.muted = true;
+            hoverVideo.loop = true;
+            hoverVideo.playsInline = true;
+            hoverVideo.preload = 'none';
+            hoverVideo.src = `/api/events/${encodeURIComponent(card.dataset.event)}/clip.mp4`;
+            thumb.replaceWith(hoverVideo);
+          }
+          hoverVideo.play().catch(() => {});
+        });
+        card.addEventListener('mouseleave', () => hoverVideo?.pause());
+      }
     }
     for (const card of list.querySelectorAll('[data-event]')) {
       for (const [selector, status] of [['.review-alert', 'alert'], ['.review-detection', 'detection'], ['.review-dismissed', 'dismissed']]) {
