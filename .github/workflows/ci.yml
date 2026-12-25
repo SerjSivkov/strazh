@@ -42,6 +42,21 @@ jobs:
       - name: Test
         run: cargo test --all
 
+      - name: Test (optional inference backends)
+        run: cargo test --all --features openvino,ort-dynamic
+
+      - name: Audit dependencies
+        uses: rustsec/audit-check@v2
+        continue-on-error: true
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Shellcheck
+        run: |
+          if command -v shellcheck >/dev/null; then
+            shellcheck scripts/check-docs.sh scripts/backup-db.sh scripts/redeploy_strazh.sh
+          fi
+
       - name: Download ONNX smoke-test model
         run: ./scripts/download-models.sh yolo
 

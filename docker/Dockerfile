@@ -9,7 +9,7 @@
 # runtime stage only needs their shared libraries (installed from PyPI wheels)
 # plus ffmpeg for capture.
 
-ARG RUST_VERSION=1.96
+ARG RUST_VERSION=1.80
 
 FROM rust:${RUST_VERSION}-bookworm AS build
 

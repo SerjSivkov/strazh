@@ -27,6 +27,7 @@ jobs:
         run: |
           npm init -y >/dev/null
           npm i -D @playwright/test >/dev/null
+          node -e "const fs=require('fs');fs.writeFileSync('package-lock.json',JSON.stringify({lockfileVersion:3,packages:{'':{dependencies:{'@playwright/test':'*'}}}}))"
           npx playwright install --with-deps chromium
 
       - name: Run Strazh API + static UI

@@ -98,7 +98,7 @@
       `i18n.js`/`app.js`, интерактивные Playwright-сценарии (создание камеры,
       motion tuner, мультивью, purge, EN/RU), cleanup фонового процесса в
       `ui-smoke.yml`, coverage-отчёт в CI (M21.6 заявляет coverage, но его нет).
-- [ ] **M24.17** CI hardening: `cargo test --features openvino,ort-dynamic`,
+- [x] **M24.17** CI hardening: `cargo test --features openvino,ort-dynamic`,
       `cargo audit`, `shellcheck` для shell-скриптов, `@playwright/test` cache,
       синхронизация `RUST_VERSION` в `Dockerfile` (`1.96`) с `Cargo.toml` (`1.80`).
 
