@@ -44,6 +44,16 @@ services:
       # STRAZH_CAMERAS: camera-1,camera-2
       # STRAZH_FACES: "1"
     shm_size: "64mb"
+    # M21.1: non-root (uid 1000), read-only rootfs with explicit writable tmpfs.
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+      - /run:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: 4g
+    user: "1000:1000"
     # Hardware decode (see docs/55-hwaccel.md):
     # devices:
     #   - /dev/dri:/dev/dri

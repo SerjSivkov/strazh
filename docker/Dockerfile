@@ -65,7 +65,15 @@ ENV LD_LIBRARY_PATH=/opt/openvino/libs:/opt/onnxruntime
 
 COPY --from=build /usr/local/bin/strazh /usr/local/bin/strazh
 COPY docker/entrypoint.sh /usr/local/bin/strazh-entrypoint
-RUN chmod +x /usr/local/bin/strazh-entrypoint
+# M21.1: drop root privileges. Runtime data lives in /config, /media/frigate
+# and /tmp/cache; chown at build time so bind mounts can be owned by 1000:1000.
+RUN groupadd --gid 1000 strazh \
+    && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/strazh strazh \
+    && chmod +x /usr/local/bin/strazh-entrypoint \
+    && mkdir -p /config /media/frigate /tmp/cache /home/strazh \
+    && chown -R strazh:strazh /config /media/frigate /tmp/cache /home/strazh
+
+USER strazh
 
 VOLUME ["/config", "/media/frigate"]
 EXPOSE 5000

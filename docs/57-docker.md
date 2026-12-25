@@ -218,3 +218,20 @@ OpenVINO, `max_regions=1`.
 
 - `docker/Dockerfile`, `docker/entrypoint.sh`, `docker-compose.yml`.
 - `docs/56-migration.md`.
+
+## M21.1 — Не-root контейнер и read-only rootfs
+
+Образ запускается от пользователя `strazh` (`uid:gid = 1000:1000`),
+`rootfs` монтируется только на чтение; для временных файлов (`/tmp`, `/run`)
+выделены `tmpfs`, заданы `no-new-privileges:true`, `pids_limit: 512`,
+`mem_limit: 4g`, `shm_size: 64mb`.
+
+Для bind-монтов на хосте выставьте владельца `1000:1000`:
+
+```bash
+sudo chown -R 1000:1000 /opt/strazh/media /opt/nvr/media /tmp/strazh-docker/models
+```
+
+Если конфиг смонтирован `:ro`, редактор конфига через UI (`PUT /api/config`)
+не сможет записать его — используйте канонический конфиг в SQLite
+(`/api/config/canonical`) и уберите монт YAML.
