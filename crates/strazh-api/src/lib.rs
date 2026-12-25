@@ -735,6 +735,11 @@ pub fn router(state: ApiState) -> Router {
             patch(bulk_false_positive_handler),
         )
         .route("/api/events/bulk/delete", post(bulk_delete_handler))
+        .route("/api/events/bulk/classify", patch(bulk_classify_handler))
+        .route(
+            "/api/classes",
+            get(classes_handler).put(classes_update_handler),
+        )
         .route("/api/events/purge", post(events_purge_handler))
         .route("/api/recordings/purge", post(recordings_purge_handler))
         .route("/api/recordings/count", get(recordings_count_handler))
@@ -3715,6 +3720,169 @@ async fn events_summary_handler(
 struct BulkEventsBody {
     ids: Vec<String>,
     false_positive: Option<bool>,
+}
+
+/// M22.1: dictionary of classification keys (`model:value`) used in the UI.
+#[derive(Debug, Serialize)]
+struct ClassesResponse {
+    /// Key → list of observed values, collected from `events.data` and settings.
+    classes: BTreeMap<String, Vec<String>>,
+    source: String,
+}
+
+async fn classes_handler(State(state): State<ApiState>) -> Result<Json<ClassesResponse>, ApiError> {
+    let db_path = events_db(&state)?;
+    let classes =
+        tokio::task::spawn_blocking(move || -> Result<BTreeMap<String, Vec<String>>, ApiError> {
+            let db = RecordDb::open(&db_path)?;
+            let mut out: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+            if let Some(json) = db.get_setting("class_labels")? {
+                if let Ok(map) = serde_json::from_str::<BTreeMap<String, Vec<String>>>(&json) {
+                    for (key, values) in map {
+                        out.entry(key).or_default().extend(values);
+                    }
+                }
+            }
+            // Collect observed model:value pairs from event attributes.
+            for row in db.events(&strazh_record::EventsQuery {
+                camera: None,
+                label: None,
+                sub_label: None,
+                plate: None,
+                after: None,
+                before: None,
+                limit: Some(1000),
+                offset: Some(0),
+            })? {
+                if let Some(obj) = row.data.as_object() {
+                    for (key, val) in obj {
+                        if key == "box_norm"
+                            || key == "region_norm"
+                            || key == "score"
+                            || key == "top_score"
+                        {
+                            continue;
+                        }
+                        let value_str = match val {
+                            serde_json::Value::String(s) => Some(s.clone()),
+                            serde_json::Value::Bool(b) => Some(b.to_string()),
+                            serde_json::Value::Number(n) => Some(n.to_string()),
+                            _ => None,
+                        };
+                        if let Some(v) = value_str {
+                            if !v.is_empty() && v.len() <= 128 {
+                                out.entry(key.clone()).or_default().insert(v);
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(out
+                .into_iter()
+                .map(|(k, v)| (k, v.into_iter().collect()))
+                .collect())
+        })
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(ClassesResponse {
+        classes,
+        source: "database".to_string(),
+    }))
+}
+
+async fn classes_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<ClassesResponse>, ApiError> {
+    let map = body
+        .get("classes")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| ApiError::bad_request("classes object is required"))?;
+    let mut clean: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (key, values) in map {
+        if key.trim().is_empty() || key.len() > 64 {
+            return Err(ApiError::bad_request("class key must be 1..64 chars"));
+        }
+        let list: Vec<String> = values
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty() && s.len() <= 128)
+                    .collect()
+            })
+            .unwrap_or_default();
+        clean.insert(key.trim().to_string(), list);
+    }
+    let db_path = events_db(&state)?;
+    let value = serde_json::to_string(&clean).map_err(|e| ApiError::internal(e.to_string()))?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        Ok(RecordDb::open(&db_path)?.set_setting("class_labels", &value)?)
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(ClassesResponse {
+        classes: clean,
+        source: "database".to_string(),
+    }))
+}
+
+/// M22.1: apply `key=value` classification attributes to multiple events.
+async fn bulk_classify_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let ids: Vec<String> = body
+        .get("ids")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return Err(ApiError::bad_request("ids must not be empty"));
+    }
+    let key = body
+        .get("key")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let value = body
+        .get("value")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if key.is_empty() || key.len() > 64 || value.is_empty() || value.len() > 128 {
+        return Err(ApiError::bad_request(
+            "key and value must be 1..64 / 1..128 chars",
+        ));
+    }
+    let attributes = serde_json::json!({ key: value });
+    let db_path = events_db(&state)?;
+    let updated = tokio::task::spawn_blocking(move || -> Result<usize, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let mut count = 0;
+        for id in &ids {
+            if db.set_event_attributes(id, &attributes)? {
+                count += 1;
+            }
+        }
+        Ok(count)
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    state.events.publish(
+        serde_json::json!({"type": "event", "kind": "bulk_classify", "count": updated}).to_string(),
+    );
+    Ok(Json(
+        serde_json::json!({"success": true, "updated": updated}),
+    ))
 }
 
 async fn bulk_false_positive_handler(

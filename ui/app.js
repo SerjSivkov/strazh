@@ -977,6 +977,9 @@ async function renderEvents() {
     </section>
     <div id="bulk-bar" class="bulk-bar" style="display:none">
       <span id="bulk-count"></span>
+      <input id="bulk-class-key" placeholder="${tt("str.455")}" style="width:8rem" aria-label="${tt("str.455")}">
+      <input id="bulk-class-value" placeholder="${tt("str.456")}" style="width:8rem" aria-label="${tt("str.456")}">
+      <button id="bulk-classify">${tt("str.457")}</button>
       <button id="bulk-false">${tt("str.319")}</button>
       <button id="bulk-delete" class="danger">${tt("str.168")} ${tt("str.320")}</button>
       <button id="bulk-clear">${tt("str.321")}</button>
@@ -1055,6 +1058,19 @@ async function renderEvents() {
   });
   document.getElementById('events-prev').addEventListener('click', () => { if (eventsPage > 0) { eventsPage -= 1; loadEvents(); } });
   document.getElementById('events-next').addEventListener('click', () => { eventsPage += 1; loadEvents(); });
+  document.getElementById('bulk-classify')?.addEventListener('click', async () => {
+    const key = document.getElementById('bulk-class-key').value.trim();
+    const value = document.getElementById('bulk-class-value').value.trim();
+    if (!key || !value) return;
+    try {
+      await api('/api/events/bulk/classify', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...selectedEvents], key, value }),
+      });
+      loadEvents();
+    } catch (error) { alert(t("str.126", { p0: error.message })); }
+  });
   document.getElementById('bulk-false').addEventListener('click', () => bulkAction('false_positive'));
   document.getElementById('bulk-delete').addEventListener('click', () => bulkAction('delete'));
   document.getElementById('bulk-clear').addEventListener('click', () => { selectedEvents.clear(); loadEvents(); });
@@ -1864,6 +1880,9 @@ async function renderCamera(name) {
     </section>
     <div id="bulk-bar" class="bulk-bar" style="display:none">
       <span id="bulk-count"></span>
+      <input id="bulk-class-key" placeholder="${tt("str.455")}" style="width:8rem" aria-label="${tt("str.455")}">
+      <input id="bulk-class-value" placeholder="${tt("str.456")}" style="width:8rem" aria-label="${tt("str.456")}">
+      <button id="bulk-classify">${tt("str.457")}</button>
       <button id="bulk-false">${tt("str.319")}</button>
       <button id="bulk-delete" class="danger">${tt("str.168")} ${tt("str.320")}</button>
       <button id="bulk-clear">${tt("str.321")}</button>
@@ -2005,6 +2024,19 @@ async function renderCamera(name) {
   });
   document.getElementById('camera-events-next').addEventListener('click', () => {
     eventsPage += 1; renderCamera(name);
+  });
+  document.getElementById('bulk-classify')?.addEventListener('click', async () => {
+    const key = document.getElementById('bulk-class-key').value.trim();
+    const value = document.getElementById('bulk-class-value').value.trim();
+    if (!key || !value) return;
+    try {
+      await api('/api/events/bulk/classify', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...selectedEvents], key, value }),
+      });
+      loadEvents();
+    } catch (error) { alert(t("str.126", { p0: error.message })); }
   });
   document.getElementById('bulk-false').addEventListener('click', () => bulkAction('false_positive'));
   document.getElementById('bulk-delete').addEventListener('click', () => bulkAction('delete'));
@@ -2496,6 +2528,15 @@ async function renderSystem() {
         <button id="retention-cam-save">${tt("str.391")}</button>
       </div>
     </section>
+    <section class="panel" id="classes-panel" data-settings-tab-body="api" style="display:none">
+      <h3 class="section-title">${tt("str.458")}</h3>
+      <div class="muted small" id="classes-status">${tt("str.459")}</div>
+      <textarea id="classes-editor" class="config-editor" spellcheck="false" style="min-height:8rem" aria-label="${tt("str.458")}"></textarea>
+      <div class="row" style="margin-top:.6rem">
+        <button id="classes-load" type="button">${tt("str.395")}</button>
+        <button id="classes-save" type="button">${tt("str.302")}</button>
+      </div>
+    </section>
     <section class="panel" id="webhooks-panel" data-settings-tab-body="api" style="display:none">
       <h3 class="section-title">${tt("str.436")}</h3>
       <div class="muted small" id="webhooks-status">${tt("str.437")}</div>
@@ -2692,6 +2733,23 @@ async function renderSystem() {
   }
 
   // Settings export / import (M19.5).
+  // M22.1: classification dictionary (JSON map key -> [values]).
+  const loadClasses = async () => {
+    try {
+      const res = await api('/api/classes');
+      document.getElementById('classes-editor').value = JSON.stringify(res.classes || {}, null, 2);
+    } catch (_) { /* optional */ }
+  };
+  document.getElementById('classes-load')?.addEventListener('click', loadClasses);
+  document.getElementById('classes-save')?.addEventListener('click', async () => {
+    const status = document.getElementById('classes-status');
+    try {
+      const classes = JSON.parse(document.getElementById('classes-editor').value);
+      await api('/api/classes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ classes }) });
+      status.textContent = tt("str.460");
+    } catch (e) { status.textContent = t("str.126", { p0: e.message }); }
+  });
+
   // M22.5: webhooks settings (read, edit, hot-apply without restart).
   (async () => {
     try {
