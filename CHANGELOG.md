@@ -6,6 +6,39 @@
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-25
+
+### Производительность и архитектура (M24)
+- **M24.1** `/api/cameras`: один `spawn_blocking` + батч `last_segment_times()`
+  вместо 46+ синхронных SQL-запросов на tokio-воркере.
+- **M24.2** Watcher конфига перезапускает только изменившиеся камеры (дельта),
+  `camera_restart_requests` потребляется атомарно одним владельцем.
+- **M24.3** Семафор на 4 FFmpeg-задачи API, лимит 32 MiB на body live proxy,
+  кэш кадров 3 с для всех камер.
+- **M24.4** `IntersectionObserver` для превью и инвалидация через `/ws`.
+- **M24.5** Единый поток рендера birdseye 1 Гц вместо рендера каждой камерой.
+
+### Безопасность и надёжность (M24)
+- **M24.6** Убраны `expect()`/`panic!` в production (`session.rs`, `frame.rs`,
+  `library.rs`, `sidecar.rs`, runner).
+- **M24.7** CSRF-защита для мутаций с Basic-авторизацией, доверенный список
+  `STRAZH_TRUSTED_PROXIES` для `X-Forwarded-For`.
+- **M24.8** `redeploy_strazh.sh` приведён к ADR-0017 (без rw-монта YAML,
+  `docker.sock:ro`, бэкап БД без `|| true`).
+- **M24.9** `SQLITE_BUSY`/`SQLITE_LOCKED` → 503 вместо 500.
+
+### UI, тесты, CI и docs (M24)
+- **M24.10** Удалены мёртвые ключи i18n, локализованы заголовки в `index.html`.
+- **M24.11** Устойчивая установка SW (`Promise.allSettled`), уведомление об
+  обновлении интерфейса.
+- **M24.12** Focus trap / Escape / возврат фокуса в модалках, скролл таблиц.
+- **M24.13** Hover-превью клипа в карточке события.
+- **M24.14–M24.16** Тесты runner, API handlers, `node --check`, unit-тесты
+  `i18n.js`, интерактивные Playwright-сценарии, cleanup фонового процесса.
+- **M24.17–M24.20** Тесты с фичами, `cargo audit`, `shellcheck`, расширенный
+  `check-docs.sh`, пример `webhooks` в config.example.yml, удалён basicAuth
+  middleware из k8s-шаблона.
+
 ## [0.4.53] — 2026-12-25
 
 ### Добавлено (M22)
@@ -503,7 +536,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.53...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.0
 [0.4.53]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.53
 [0.4.52]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.52
 [0.4.51]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.51
