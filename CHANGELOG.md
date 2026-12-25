@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.4.51] — 2026-12-25
+
+### Исправления
+- Прогноз архива определяет активные камеры по фактическим сегментам в БД,
+  а не по устаревшему списку `record_cameras` из env/CLI.
+
 ## [0.4.50] — 2026-12-25
 
 ### Изменения
@@ -477,7 +483,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.50...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.51...HEAD
+[0.4.51]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.51
 [0.4.50]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.50
 [0.4.49]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.49
 [0.4.48]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.48

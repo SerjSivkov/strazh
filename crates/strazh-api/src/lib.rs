@@ -2355,7 +2355,6 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
     // Estimate archive growth from the existing recordings of enabled cameras
     // (M24: the free-space delta alone is unreliable under active retention).
     if let Ok(db_path) = events_db(&state) {
-        let cameras = enabled_record_cameras(&state);
         let estimate = tokio::task::spawn_blocking(move || -> Option<(f64, usize, usize)> {
             let Ok(db) = RecordDb::open(&db_path) else {
                 return None;
@@ -2363,15 +2362,25 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
             let Ok(rows) = db.all_recordings() else {
                 return None;
             };
-            let record_disabled = CameraState::load(Some(&db_path)).record_disabled;
             let mut per_day: std::collections::BTreeMap<String, u64> =
                 std::collections::BTreeMap::new();
             let mut cameras_seen = std::collections::BTreeSet::new();
+            // Derive the active camera set from actual archived segments:
+            // both `record_cameras` in SQLite and env/CLI flags can be stale.
+            let mut recent: std::collections::BTreeMap<String, u64> =
+                std::collections::BTreeMap::new();
+            for row in &rows {
+                let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
+                *recent.entry(row.camera.clone()).or_default() += size;
+            }
+            let threshold = recent.values().max().unwrap_or(&0) / 10;
+            let active: std::collections::BTreeSet<String> = recent
+                .iter()
+                .filter(|(_, bytes)| **bytes >= threshold)
+                .map(|(name, _)| name.clone())
+                .collect();
             for row in rows {
-                if !cameras.is_empty() && !cameras.contains(&row.camera) {
-                    continue;
-                }
-                if record_disabled.contains(&row.camera) {
+                if !active.contains(&row.camera) {
                     continue;
                 }
                 let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
@@ -2415,20 +2424,6 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
         }
     }
     Json(state.stats.snapshot_json(sys))
-}
-
-/// Cameras that currently write recordings: `record_cameras` from the API
-/// settings when set, otherwise the enabled cameras from the canonical config.
-fn enabled_record_cameras(state: &ApiState) -> Vec<String> {
-    if !state.record_cameras.is_empty() {
-        return state.record_cameras.clone();
-    }
-    let cfg = state.config_snapshot();
-    cfg.cameras
-        .iter()
-        .filter(|(_, cam)| cam.enabled && (cam.record.enabled || cfg.record.enabled))
-        .map(|(name, _)| name.clone())
-        .collect()
 }
 
 #[derive(Debug, Serialize)]
