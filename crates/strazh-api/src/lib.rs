@@ -327,6 +327,8 @@ pub struct ApiState {
     pub face_models: Option<strazh_face::FaceModels>,
     #[cfg(not(feature = "ort-dynamic"))]
     pub face_models: Option<()>,
+    /// Limits concurrent FFmpeg subprocesses spawned by API handlers (M24.3).
+    pub ffmpeg_semaphore: Arc<tokio::sync::Semaphore>,
     /// Live outbound webhook sender, replaceable from the UI without restart (M22.5).
     pub webhooks: Arc<std::sync::RwLock<Option<Arc<strazh_events::webhooks::WebhookSender>>>>,
     /// Previous (free_gb, timestamp) sample for disk exhaustion prediction (M23.12).
@@ -402,6 +404,7 @@ impl ApiState {
             face_dir: None,
             face_models: None,
             webhooks: Arc::new(std::sync::RwLock::new(None)),
+            ffmpeg_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
             frame_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             sessions: Arc::new(session::SessionStore::default()),
         }
@@ -1471,11 +1474,11 @@ async fn camera_frame_handler(
     let input_args = config.input_args();
     let ffmpeg = state.ffmpeg.clone();
 
-    // Return cached frame if fresh (<10s).
+    // M24.3: short-lived JPEG cache for all cameras (coalesces 43-camera polling).
     {
         let cache = state.frame_cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((at, bytes)) = cache.get(&camera) {
-            if at.elapsed() < std::time::Duration::from_secs(10) {
+            if at.elapsed() < std::time::Duration::from_secs(3) {
                 return Ok((
                     [
                         (header::CONTENT_TYPE, "image/jpeg"),
@@ -1487,6 +1490,11 @@ async fn camera_frame_handler(
             }
         }
     }
+    let _permit = state
+        .ffmpeg_semaphore
+        .acquire()
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
 
     let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
         let mut cmd = std::process::Command::new(ffmpeg);
@@ -3348,6 +3356,11 @@ async fn preview_clip_handler(
     let ffmpeg = state.ffmpeg.clone();
     let camera_for_task = camera.clone();
 
+    let _permit = state
+        .ffmpeg_semaphore
+        .acquire()
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
     let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
         let frames = list_frames(&root, &camera_for_task, start, end)
             .map_err(|e| ApiError::internal(e.to_string()))?;
@@ -5078,6 +5091,11 @@ async fn vod_download_handler(
     let ffmpeg = state.ffmpeg.clone();
     let (start, end) = (params.start, params.end);
 
+    let _permit = state
+        .ffmpeg_semaphore
+        .acquire()
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
     let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
         let mut buffer = std::io::Cursor::new(Vec::new());
         {
@@ -5195,11 +5213,16 @@ async fn live_proxy_handler(
             .call()
             .map_err(|error| ApiError::internal(format!("live upstream: {error}")))?;
         use std::io::Read;
+        // M24.3: cap upstream segment size to avoid unbounded memory use.
         let mut bytes = Vec::new();
         response
             .into_reader()
+            .take(32 * 1024 * 1024 + 1)
             .read_to_end(&mut bytes)
             .map_err(|error| ApiError::internal(format!("live body: {error}")))?;
+        if bytes.len() > 32 * 1024 * 1024 {
+            return Err(ApiError::bad_request("live segment exceeds 32 MiB"));
+        }
         Ok(bytes)
     })
     .await
@@ -5299,6 +5322,11 @@ async fn vod_file_handler(
         let camera_for_task = camera.clone();
         let dir_for_task = dir.clone();
 
+        let _permit = state
+            .ffmpeg_semaphore
+            .acquire()
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?;
         tokio::task::spawn_blocking(move || {
             if dir_for_task.join("index.m3u8").exists() {
                 return Ok::<(), ApiError>(());

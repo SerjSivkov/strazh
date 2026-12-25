@@ -42,7 +42,7 @@
       новые/удалённые камеры не подхватываются без рестарта. Атомарная обработка
       `camera_restart_requests` (сейчас двойной consume в `run_camera` и
       `run_camera_once`, `strazh.rs:2146-2153,2805-2820`).
-- [ ] **M24.3** Ограничить и коалесцировать FFmpeg в API: семафор на
+- [x] **M24.3** Ограничить и коалесцировать FFmpeg в API: семафор на
       `build_clip`/`export_hls`/`camera_frame_handler`/`vod_download_handler`,
       лимит размера body в `live_proxy_handler` (`lib.rs:4606-4640`), кэш кадров
       не только для выключенных камер (сейчас `updatePreviews` даёт ~21 req/s
