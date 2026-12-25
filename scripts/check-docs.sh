@@ -21,7 +21,7 @@ if [ -n "$STALE" ]; then
 fi
 
 # README doc count must match the actual number of numbered markdown docs.
-ACTUAL=$(ls docs/[0-9][0-9]-*.md 2>/dev/null | wc -l | tr -d ' ')
+ACTUAL=$(find docs -maxdepth 1 -name '[0-9][0-9]-*.md' | wc -l | tr -d ' ')
 CLAIMED=$(sed -n 's/.*— \([0-9][0-9]*\) документа.*/\1/p' README.md | head -1)
 if [ -n "$CLAIMED" ] && [ "$ACTUAL" != "$CLAIMED" ]; then
   echo "check-docs: README claims $CLAIMED docs, found $ACTUAL" >&2
@@ -59,7 +59,7 @@ fi
 
 # All local markdown links in docs/ must resolve.
 BROKEN=""
-for f in docs/[0-9][0-9]-*.md; do
+while IFS= read -r f; do
   while IFS= read -r link; do
     [ -z "$link" ] && continue
     case "$link" in http*|'#'*|mailto:*) continue ;; esac
@@ -69,7 +69,7 @@ for f in docs/[0-9][0-9]-*.md; do
   done <<EOF
 $(grep -oE '\]\(([^)]+)\)' "$f" | sed -E 's/^\]\((.*)\)$/\1/' || true)
 EOF
-done
+done < <(find docs -maxdepth 1 -name '[0-9][0-9]-*.md' | sort)
 if [ -n "$BROKEN" ]; then
   echo "check-docs: broken local links:" >&2
   printf "%b" "$BROKEN" >&2
