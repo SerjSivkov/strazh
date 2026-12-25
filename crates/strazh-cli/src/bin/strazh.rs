@@ -1248,6 +1248,10 @@ fn run(
         }
     }
 
+    let webhooks = Arc::new(std::sync::RwLock::new(
+        strazh_events::webhooks::WebhookSender::new(&config.webhooks).map(Arc::new),
+    ));
+
     if let Some(addr) = &options.api_addr {
         let mut state = ApiState::new((*config).clone(), config_yaml.clone());
         state.config_path = config_path.map(PathBuf::from);
@@ -1268,6 +1272,7 @@ fn run(
         state.record_cameras = options.record_cameras.clone();
         state.retention_days = options.retain_days;
         state.birdseye = options.birdseye.clone();
+        state.webhooks = Arc::clone(&webhooks);
 
         let addr: SocketAddr = addr
             .parse()
@@ -1471,8 +1476,6 @@ fn run(
         persons: config.telegram.persons.clone(),
         public_url: config.telegram.public_url.clone(),
     }));
-
-    let webhooks = strazh_events::webhooks::WebhookSender::new(&config.webhooks).map(Arc::new);
 
     // P0.4: sidecar enrichment runs on a dedicated worker, never on the
     // per-frame camera loop. db_path may be set later by recording setup, so
@@ -1681,7 +1684,7 @@ fn run(
         let audio_config = Arc::clone(&config);
         let audio_options = options.clone();
         let audio_mqtt = mqtt.clone();
-        let audio_webhooks = webhooks.clone();
+        let audio_webhooks = Some(Arc::clone(&webhooks));
         handles.push(std::thread::spawn(move || {
             run_audio(
                 audio_camera,
@@ -1693,7 +1696,7 @@ fn run(
         }));
 
         let enrichment_for_camera = enrichment.clone();
-        let camera_webhooks = webhooks.clone();
+        let camera_webhooks = Some(Arc::clone(&webhooks));
         handles.push(std::thread::spawn(move || {
             #[cfg(feature = "ort-dynamic")]
             run_camera(
@@ -1889,7 +1892,7 @@ fn run_audio(
     config: Arc<NvrConfig>,
     options: RunOptions,
     mqtt: Option<Arc<MqttPublisher>>,
-    webhooks: Option<Arc<strazh_events::webhooks::WebhookSender>>,
+    webhooks: Option<Arc<std::sync::RwLock<Option<Arc<strazh_events::webhooks::WebhookSender>>>>>,
 ) {
     let audio = camera.audio.clone().unwrap_or_else(|| config.audio.clone());
     if !audio.enabled {
@@ -2008,7 +2011,10 @@ fn run_audio(
         }
 
         let ev_json = event_json(&event);
-        if let Some(sender) = &webhooks {
+        if let Some(sender) = webhooks
+            .as_ref()
+            .and_then(|w| w.read().unwrap_or_else(|e| e.into_inner()).clone())
+        {
             sender.send(
                 if event.end_time.is_some() {
                     "end"
@@ -2134,7 +2140,7 @@ fn run_camera(
     mqtt: Option<Arc<MqttPublisher>>,
     enrichment: Arc<EnrichmentWorker>,
     #[cfg(feature = "ort-dynamic")] telegram: Arc<TelegramNotifier>,
-    webhooks: Option<Arc<strazh_events::webhooks::WebhookSender>>,
+    webhooks: Option<Arc<std::sync::RwLock<Option<Arc<strazh_events::webhooks::WebhookSender>>>>>,
 ) {
     let mut backoff = 1u64;
 
@@ -2287,7 +2293,7 @@ fn run_camera_once(
     mqtt: Option<&MqttPublisher>,
     enrichment: Option<&EnrichmentWorker>,
     #[cfg(feature = "ort-dynamic")] telegram: Option<&TelegramNotifier>,
-    webhooks: Option<&strazh_events::webhooks::WebhookSender>,
+    webhooks: Option<&std::sync::RwLock<Option<Arc<strazh_events::webhooks::WebhookSender>>>>,
 ) -> Result<()> {
     let input = camera
         .input_path()
@@ -2650,7 +2656,10 @@ fn run_camera_once(
                     }
 
                     let ev_json = event_json(&change.event);
-                    if let Some(sender) = &webhooks {
+                    if let Some(sender) = webhooks
+                        .as_ref()
+                        .and_then(|w| w.read().unwrap_or_else(|e| e.into_inner()).clone())
+                    {
                         sender.send(
                             if change.kind == EventChangeKind::Started {
                                 "start"

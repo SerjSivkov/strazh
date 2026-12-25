@@ -320,6 +320,8 @@ pub struct ApiState {
     cpu_prev: Arc<Mutex<Option<[u64; 8]>>>,
     /// Previous Docker cgroup sample for per-container CPU usage.
     cgroup_prev: Arc<Mutex<Option<system::CgroupSample>>>,
+    /// Live outbound webhook sender, replaceable from the UI without restart (M22.5).
+    pub webhooks: Arc<std::sync::RwLock<Option<Arc<strazh_events::webhooks::WebhookSender>>>>,
     /// Previous (free_gb, timestamp) sample for disk exhaustion prediction (M23.12).
     disk_prev: Arc<Mutex<Option<(f64, std::time::Instant)>>>,
     /// P0.5: serializes config writes so concurrent PUTs cannot collide.
@@ -390,6 +392,7 @@ impl ApiState {
             cgroup_prev: Arc::new(Mutex::new(None)),
             disk_prev: Arc::new(Mutex::new(None)),
             config_write_lock: Arc::new(Mutex::new(())),
+            webhooks: Arc::new(std::sync::RwLock::new(None)),
             frame_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             sessions: Arc::new(session::SessionStore::default()),
         }
@@ -689,6 +692,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/settings/retention/cameras",
             get(retention_cameras_handler).put(retention_cameras_update_handler),
+        )
+        .route(
+            "/api/settings/webhooks",
+            get(webhooks_settings_handler).put(webhooks_settings_update_handler),
         )
         .route("/api/stats", get(stats_handler))
         .route(
@@ -2360,6 +2367,118 @@ async fn archive_daily_estimate(state: &ApiState) -> Result<Option<(u64, usize, 
     })
     .await
     .map_err(|error| ApiError::internal(error.to_string()))?
+}
+
+/// M22.5: webhook settings stored in the canonical SQLite config.
+#[derive(Debug, Serialize)]
+struct WebhooksSettingsResponse {
+    enabled: bool,
+    url: String,
+    secret: String,
+    labels: Vec<String>,
+    started_only: bool,
+    timeout_secs: u64,
+    source: String,
+}
+
+fn webhooks_from_config(cfg: &NvrConfig) -> WebhooksSettingsResponse {
+    WebhooksSettingsResponse {
+        enabled: cfg.webhooks.enabled,
+        url: cfg.webhooks.url.clone(),
+        secret: cfg.webhooks.secret.clone(),
+        labels: cfg.webhooks.labels.clone(),
+        started_only: cfg.webhooks.started_only,
+        timeout_secs: cfg.webhooks.timeout_secs,
+        source: "database".to_string(),
+    }
+}
+
+async fn webhooks_settings_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<WebhooksSettingsResponse>, ApiError> {
+    Ok(Json(webhooks_from_config(&state.config_snapshot())))
+}
+
+async fn webhooks_settings_update_handler(
+    State(state): State<ApiState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<WebhooksSettingsResponse>, ApiError> {
+    let enabled = body
+        .get("enabled")
+        .and_then(|v| v.as_bool())
+        .ok_or_else(|| ApiError::bad_request("enabled must be a boolean"))?;
+    let url = body
+        .get("url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if enabled && !url.is_empty() && !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(ApiError::bad_request(
+            "webhook url must be http:// or https://",
+        ));
+    }
+    let secret = body
+        .get("secret")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let labels: Vec<String> = body
+        .get("labels")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let started_only = body
+        .get("started_only")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let timeout_secs = body
+        .get("timeout_secs")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(5)
+        .clamp(1, 30);
+
+    let db_path = events_db(&state)?;
+    let write_lock = Arc::clone(&state.config_write_lock);
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let _guard = write_lock
+            .lock()
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut db = RecordDb::open(&db_path)?;
+        let (_, json, _) = db.get_config()?.ok_or_else(|| {
+            ApiError::unavailable("canonical config is not imported; run `strazh config import`")
+        })?;
+        let mut config =
+            NvrConfig::from_json_str(&json).map_err(|e| ApiError::internal(e.to_string()))?;
+        config.webhooks = strazh_core::WebhooksConfig {
+            enabled,
+            url,
+            secret,
+            labels,
+            started_only,
+            timeout_secs,
+        };
+        let canonical = config
+            .to_json_string()
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        db.set_config(&canonical)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    state.reload_config_from_db().await?;
+    let response = webhooks_from_config(&state.config_snapshot());
+    // Hot-apply the sender so webhooks work without a process restart.
+    let sender = strazh_events::webhooks::WebhookSender::new(&state.config_snapshot().webhooks)
+        .map(Arc::new);
+    *state.webhooks.write().unwrap_or_else(|e| e.into_inner()) = sender;
+    Ok(Json(response))
 }
 
 async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {

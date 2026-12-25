@@ -2494,6 +2494,21 @@ async function renderSystem() {
         <button id="retention-cam-save">${tt("str.391")}</button>
       </div>
     </section>
+    <section class="panel" id="webhooks-panel" data-settings-tab-body="api" style="display:none">
+      <h3 class="section-title">${tt("str.436")}</h3>
+      <div class="muted small" id="webhooks-status">${tt("str.437")}</div>
+      <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
+        <label class="multi-cam"><input id="wh-enabled" type="checkbox"> ${tt("str.438")}</label>
+        <input id="wh-url" type="url" placeholder="https://example.com/hook" style="flex:1;min-width:16rem" aria-label="${tt("str.439")}">
+        <input id="wh-secret" type="password" placeholder="${tt("str.440")}" style="width:10rem" aria-label="${tt("str.440")}">
+      </div>
+      <div class="row" style="margin-top:.5rem;flex-wrap:wrap;align-items:center">
+        <input id="wh-labels" placeholder="${tt("str.441")}" style="flex:1;min-width:14rem" aria-label="${tt("str.441")}">
+        <label class="multi-cam"><input id="wh-started-only" type="checkbox"> ${tt("str.442")}</label>
+        <input id="wh-timeout" type="number" min="1" max="30" value="5" style="width:4rem" title="timeout_secs">
+        <button id="wh-save" type="button">${tt("str.302")}</button>
+      </div>
+    </section>
     <section class="panel" id="camera-add-panel" data-settings-tab-body="api" style="display:none">
       <h3 class="section-title">${tt("str.385")}</h3>
       <div class="muted small" id="camera-add-status">${tt("str.061")} добавляется в канонический конфиг SQLite; после сохранения перезапустите Strazh.</div>
@@ -2675,6 +2690,37 @@ async function renderSystem() {
   }
 
   // Settings export / import (M19.5).
+  // M22.5: webhooks settings (read, edit, hot-apply without restart).
+  (async () => {
+    try {
+      const w = await api('/api/settings/webhooks');
+      document.getElementById('wh-enabled').checked = !!w.enabled;
+      document.getElementById('wh-url').value = w.url || '';
+      document.getElementById('wh-secret').value = w.secret || '';
+      document.getElementById('wh-labels').value = (w.labels || []).join(', ');
+      document.getElementById('wh-started-only').checked = !!w.started_only;
+      document.getElementById('wh-timeout').value = w.timeout_secs || 5;
+      document.getElementById('webhooks-status').textContent = w.enabled ? tt("str.443") : tt("str.444");
+    } catch (_) { /* optional endpoint */ }
+  })();
+  document.getElementById('wh-save')?.addEventListener('click', async () => {
+    const status = document.getElementById('webhooks-status');
+    try {
+      await api('/api/settings/webhooks', {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled: document.getElementById('wh-enabled').checked,
+          url: document.getElementById('wh-url').value.trim(),
+          secret: document.getElementById('wh-secret').value,
+          labels: document.getElementById('wh-labels').value.split(',').map((x) => x.trim()).filter(Boolean),
+          started_only: document.getElementById('wh-started-only').checked,
+          timeout_secs: Number(document.getElementById('wh-timeout').value) || 5,
+        }),
+      });
+      status.textContent = tt("str.445");
+    } catch (e) { status.textContent = t("str.126", { p0: e.message }); }
+  });
+
   document.getElementById('settings-export')?.addEventListener('click', async () => {
     const status = document.getElementById('settings-io-status');
     try {
