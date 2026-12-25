@@ -424,7 +424,7 @@ async function renderDashboard() {
       <div class="row" style="justify-content:space-between;align-items:center">
         <div>
           <h3 class="section-title" style="margin:0">Порядок и группы камер</h3>
-          <span class="muted small" id="camera-order-status">Порядок на странице «Камеры»</span>
+          <span class="muted small" id="camera-order-status">${tt("str.141")}</span>
         </div>
         <div class="row" id="camera-order-controls">
           <button id="camera-order-edit">Редактировать камеры</button>
@@ -490,7 +490,7 @@ async function renderDashboard() {
   }
 
   function groupOptions(selected) {
-    return `<option value=""${selected ? '' : ' selected'}>— Без группы —</option>` +
+    return `<option value=""${selected ? '' : ' selected'}>— ${tt("str.300")} —</option>` +
       groups.map((g) => `<option value="${escapeHtml(g)}"${selected === g ? ' selected' : ''}>${escapeHtml(g)}</option>`).join('');
   }
 
@@ -719,7 +719,7 @@ async function renderDashboard() {
       const camera = select.dataset.groupCamera;
       if (select.value) cameraGroups[camera] = select.value;
       else delete cameraGroups[camera];
-      orderStatus.textContent = `Группа для ${camera}: ${select.value || tt("str.187")} (нажмите «Сохранить»)`;
+      orderStatus.textContent = `Группа для ${camera}: ${select.value || tt("str.187")} (нажмите «${tt("str.302")}»)`;
     });
   }
 
@@ -956,7 +956,7 @@ async function renderEvents() {
         <span class="muted">—</span>
         <input type="datetime-local" id="filter-to" title="${tt("str.303")}">
       </span>
-      <button id="filter-apply">Показать</button>
+      <button id="filter-apply">${tt("str.138")}</button>
       <button id="filter-summary">Сводка</button>
       <button id="filter-today" type="button">Сегодня</button>
       <button id="filter-week" type="button">7 дней</button>
@@ -969,7 +969,7 @@ async function renderEvents() {
       <button id="semantic-clear">Сбросить поиск</button>
     </section>
     <section id="events-summary" class="summary" style="display:none"></section>
-    <section id="events-list" class="events-grid"><div class="empty">Загрузка…</div></section>
+    <section id="events-list" class="events-grid"><div class="empty">${tt("str.042")}</div></section>
     <section class="row" style="margin-top:1rem">
       <button id="events-prev">← Назад</button>
       <span id="events-page" class="muted"></span>
@@ -978,7 +978,7 @@ async function renderEvents() {
     <div id="bulk-bar" class="bulk-bar" style="display:none">
       <span id="bulk-count"></span>
       <button id="bulk-false">Отметить ложными</button>
-      <button id="bulk-delete" class="danger">Удалить выбранные</button>
+      <button id="bulk-delete" class="danger">${tt("str.168")} выбранные</button>
       <button id="bulk-clear">Сбросить</button>
     </div>
   `;
@@ -1067,7 +1067,7 @@ async function renderEvents() {
 async function loadEventSummary() {
   const section = document.getElementById('events-summary');
   section.style.display = 'block';
-  section.innerHTML = loadingHtml('${tt("str.040")}');
+  section.innerHTML = loadingHtml(tt("str.040"));
 
   const params = periodParams();
 
@@ -1130,7 +1130,7 @@ async function runSemanticSearch() {
     const hits = await api(`/api/events/search?q=${encodeURIComponent(query)}&limit=30`);
     if (!hits.length) {
       list.innerHTML = '<div class="empty">Ничего не найдено</div>';
-      if (count) count.textContent = '${tt("str.008")}';
+      if (count) count.textContent = tt("str.008");
       return;
     }
     list.innerHTML = hits.map((hit) => eventCard(hit)).join('');
@@ -1198,7 +1198,7 @@ async function loadEvents() {
 }
 
 /** Open a single photo in a closable modal (no new tab). */
-function openPhotoModal(url, caption = '${tt("str.182")}') {
+function openPhotoModal(url, caption = tt("str.182")) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-backdrop photo-modal-backdrop';
   overlay.innerHTML = `
@@ -1254,13 +1254,13 @@ async function openEvent(id) {
           <dt>Начало</dt><dd>${escapeHtml(formatTime(event.start_time))}</dd>
           <dt>Конец</dt><dd>${escapeHtml(formatTime(event.end_time))}</dd>
           <dt>sub_label</dt><dd>${escapeHtml(event.sub_label || '—')}</dd>
-          <dt>Госномер</dt><dd>${escapeHtml(event.recognized_license_plate || '—')}</dd>
+          <dt>${tt("str.026")}</dt><dd>${escapeHtml(event.recognized_license_plate || '—')}</dd>
           <dt>Зоны</dt><dd>${escapeHtml((event.zones || []).join(', ') || '—')}</dd>
           <dt>Score</dt><dd>${escapeHtml(event.data?.score ?? '—')}</dd>
           ${event.data?.type === 'audio' ? `<dt>RMS / dBFS</dt><dd>${Math.round(event.data?.rms ?? 0)} / ${escapeHtml((event.data?.dbfs ?? 0).toFixed?.(1) ?? '—')}</dd>` : ''}
-          ${event.data?.transcript ? `<dt>${tt("str.146")}</dt><dd class="transcript-text">«${escapeHtml(event.data.transcript)}»</dd>` : ''}
+          ${event.data?.transcript ? `<dt>Распознанная речь</dt><dd class="transcript-text">«${escapeHtml(event.data.transcript)}»</dd>` : ''}
           <dt>False positive</dt><dd>${event.false_positive ? tt("str.191") : tt("str.196")}</dd>
-          <dt>Классификация</dt><dd>${escapeHtml(JSON.stringify(event.data?.classification || {}))}</dd>
+          <dt>${tt("str.067")}</dt><dd>${escapeHtml(JSON.stringify(event.data?.classification || {}))}</dd>
         </dl>
       </div>
       <div class="modal-foot">
@@ -1268,7 +1268,7 @@ async function openEvent(id) {
         <span class="field-wrap">
           <input id="classification-input" placeholder="model:value" aria-label=tt("str.067")>
           <button type="button" class="field-help" id="classification-help" aria-label=tt("str.185")
-                  data-tip="${tt("str.306")}">?</button>
+                  data-tip=tt("str.306")>?</button>
           <span class="help-popover" id="classification-help-popover" hidden>
             <b>${tt("str.306").split("&#10;")[0]}</b>
             • <b>модель</b> — имя классификатора или категории (произвольное слово): face, car_color, weather.
@@ -1277,10 +1277,10 @@ async function openEvent(id) {
             Метка пишется в атрибуты события (<code>data</code>) и видна в API и MQTT.
           </span>
         </span>
-        <button id="set-classification">Сохранить метку</button>
+        <button id="set-classification">${tt("str.302")} метку</button>
         <input id="plate-input" placeholder=tt("str.026") value="${escapeHtml(event.recognized_license_plate || '')}" aria-label=tt("str.026")>
-        <button id="set-plate">Сохранить номер</button>
-        <button id="delete-event" class="danger">Удалить событие</button>
+        <button id="set-plate">${tt("str.302")} номер</button>
+        <button id="delete-event" class="danger">${tt("str.168")} событие</button>
       </div>
     </div>`;
 
@@ -1288,7 +1288,7 @@ async function openEvent(id) {
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   overlay.querySelector('.modal-close').addEventListener('click', close);
   overlay.querySelector('#delete-event').addEventListener('click', async () => {
-    if (!confirm('${tt("str.178")}')) return;
+    if (!confirm(tt("str.178"))) return;
     try {
       await api(`/api/events/${encodeURIComponent(event.id)}`, { method: 'DELETE' });
       selectedEvents.delete(event.id);
@@ -1373,7 +1373,7 @@ async function renderMultiView() {
   try {
     cameras = await api('/api/cameras');
   } catch (error) {
-    app.innerHTML = errorHtml(error.message, '${tt("str.136")}');
+    app.innerHTML = errorHtml(error.message, tt("str.136"));
     return;
   }
 
@@ -1401,7 +1401,7 @@ async function renderMultiView() {
           <label>${tt("str.305")} <input type="datetime-local" id="multi-from"></label>
           <label>${tt("str.303")} <input type="datetime-local" id="multi-to"></label>
         </span>
-        <button id="multi-load">Показать</button>
+        <button id="multi-load">${tt("str.138")}</button>
         <button id="multi-play">▶ Все</button>
         <button id="multi-pause">⏸ Все</button>
         <button id="multi-reset">↺ К началу</button>
@@ -1409,7 +1409,7 @@ async function renderMultiView() {
       </div>
       <div id="multi-status" class="muted small" style="margin-top:.5rem"></div>
     </section>
-    <section id="multi-grid" class="multi-grid"><div class="empty">Выберите камеры и нажмите «Показать»</div></section>
+    <section id="multi-grid" class="multi-grid"><div class="empty">Выберите камеры и нажмите «${tt("str.138")}»</div></section>
   `;
 
   const countEl = document.getElementById('multi-count');
@@ -1429,7 +1429,7 @@ async function renderMultiView() {
     if (input.checked) selectedMulti.add(input.dataset.multiCam);
     else selectedMulti.delete(input.dataset.multiCam);
     if (selectedMulti.size > 9) {
-      statusEl.textContent = '${tt("str.076")}';
+      statusEl.textContent = tt("str.076");
       statusEl.style.color = 'var(--err)';
     } else {
       statusEl.textContent = '';
@@ -1447,7 +1447,7 @@ async function renderMultiView() {
     selectedMulti.clear();
     for (const input of document.querySelectorAll('[data-multi-cam]')) input.checked = false;
     destroyMultiHls();
-    grid.innerHTML = '<div class="empty">Выберите камеры и нажмите «${tt("str.138")}»</div>';
+    grid.innerHTML = '<div class="empty">Выберите камеры и нажмите «Показать»</div>';
     updateCount();
   });
 
@@ -1460,11 +1460,11 @@ async function renderMultiView() {
   function selectedCameras() {
     const list = [...selectedMulti];
     if (list.length > 9) {
-      alert('${tt("str.076")}');
+      alert(tt("str.076"));
       return null;
     }
     if (!list.length) {
-      statusEl.textContent = '${tt("str.020")}';
+      statusEl.textContent = tt("str.020");
       return null;
     }
     return list;
@@ -1474,13 +1474,13 @@ async function renderMultiView() {
     const from = document.getElementById('multi-from')?.value;
     const to = document.getElementById('multi-to')?.value;
     if (!from || !to) {
-      statusEl.textContent = '${tt("str.179")}';
+      statusEl.textContent = tt("str.179");
       return null;
     }
     const start = new Date(from).getTime() / 1000;
     const end = new Date(to).getTime() / 1000;
     if (!(end > start)) {
-      statusEl.textContent = '${tt("str.069")}';
+      statusEl.textContent = tt("str.069");
       return null;
     }
     return { start, end };
@@ -1505,7 +1505,7 @@ async function renderMultiView() {
       tile.innerHTML = `
         <video playsinline muted poster="${NO_SIGNAL_URL}"></video>
         <div class="multi-tile-label">${escapeHtml(camera?.friendly_name || name)}</div>
-        <div class="multi-tile-status muted small">загрузка…</div>`;
+        <div class="multi-tile-status muted small">${tt("str.192")}</div>`;
       grid.appendChild(tile);
 
       const video = tile.querySelector('video');
@@ -1516,7 +1516,7 @@ async function renderMultiView() {
       } else if (camera?.live_url) {
         url = camera.live_url;
       } else {
-        tileStatus.textContent = '${tt("str.012")}';
+        tileStatus.textContent = tt("str.012");
         continue;
       }
       const destroy = attachHls(video, url, {
@@ -1525,7 +1525,7 @@ async function renderMultiView() {
         onStatus: (msg) => { tileStatus.textContent = msg; },
       });
       multiHls.push(destroy);
-      tileStatus.textContent = archive ? '${tt("str.186")}' : 'live';
+      tileStatus.textContent = archive ? tt("str.186") : 'live';
     }
   });
 
@@ -1545,7 +1545,7 @@ async function renderMultiView() {
     if (!list) return;
     const range = periodRange();
     if (!range) return;
-    statusEl.textContent = '${tt("str.028")}';
+    statusEl.textContent = tt("str.028");
     try {
       const response = await fetch(`/api/vod/download?cameras=${encodeURIComponent(list.join(','))}&start=${range.start}&end=${range.end}`);
       if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
@@ -1581,13 +1581,13 @@ async function renderRecordings() {
         <label>камера <select id="rec-purge-camera"><option value="">Все камеры</option></select></label>
         <label>с <input id="rec-purge-after" type="date" value="${new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)}"></label>
         <label>по <input id="rec-purge-before" type="date" value="${new Date(Date.now() + 86400000).toISOString().slice(0, 10)}"></label>
-        <button id="rec-purge-count" type="button">Показать объём</button>
-        <button id="rec-purge" class="danger" type="button">Удалить записи за период</button>
+        <button id="rec-purge-count" type="button">${tt("str.138")} объём</button>
+        <button id="rec-purge" class="danger" type="button">${tt("str.168")} записи за период</button>
         <span id="rec-purge-status" class="muted small"></span>
       </div>
       <div class="muted small" style="margin-top:.4rem">Удаляются файлы сегментов и строки индекса; события лога не затрагиваются.</div>
     </section>
-    <section id="recordings-list"><div class="empty">Загрузка…</div></section>
+    <section id="recordings-list"><div class="empty">${tt("str.042")}</div></section>
     <section class="player">
       <h3 id="player-title">Выберите час</h3>
       <video id="rec-player" controls playsinline poster="${NO_SIGNAL_URL}"></video>
@@ -1645,7 +1645,7 @@ async function renderRecordings() {
   });
   document.getElementById('rec-purge')?.addEventListener('click', async () => {
     const p = purgeRange();
-    const camText = p.camera || '${tt("str.189")}';
+    const camText = p.camera || tt("str.189");
     if (!confirm(`${tt("str.173")}`)) return;
     try {
       const r = await api('/api/recordings/purge', {
@@ -1670,7 +1670,7 @@ async function loadRecordings() {
 
   try {
     const days = await api(`/api/${encodeURIComponent(camera)}/recordings/summary`);
-    status.textContent = days.length ? '' : '${tt("str.044")}';
+    status.textContent = days.length ? '' : tt("str.044");
     list.innerHTML = days.length
       ? days.map((day) => `
         <div class="day">
@@ -1682,7 +1682,7 @@ async function loadRecordings() {
               </button>`).join('')}
           </div>
         </div>`).join('')
-      : '<div class="empty">${tt("str.044")}</div>';
+      : '<div class="empty">Записей нет</div>';
 
     for (const button of list.querySelectorAll('.hour')) {
       button.addEventListener('click', () => {
@@ -1698,7 +1698,7 @@ function playHour(camera, start, duration, label) {
   const video = document.getElementById('rec-player');
   const status = document.getElementById('player-status');
   document.getElementById('player-title').textContent = `${tt("str.045")}`;
-  status.textContent = '${tt("str.027")}';
+  status.textContent = tt("str.027");
   const exportBtn = document.getElementById('rec-preview-export');
   exportBtn.style.display = 'inline-flex';
   exportBtn.onclick = () => {
@@ -1742,7 +1742,7 @@ function playHour(camera, start, duration, label) {
 }
 
 async function renderCamera(name) {
-  app.innerHTML = loadingHtml('${tt("str.036")}');
+  app.innerHTML = loadingHtml(tt("str.036"));
 
   let camera;
   let counters = {};
@@ -1757,12 +1757,12 @@ async function renderCamera(name) {
     counters = stats.cameras?.[name] || {};
     events = recent;
   } catch (error) {
-    app.innerHTML = errorHtml(error.message, '${tt("str.136")}');
+    app.innerHTML = errorHtml(error.message, tt("str.136"));
     return;
   }
 
   if (!camera) {
-    app.innerHTML = '<div class="empty">${tt("str.061")} не найдена</div>';
+    app.innerHTML = '<div class="empty">Камера не найдена</div>';
     return;
   }
 
@@ -1785,8 +1785,8 @@ async function renderCamera(name) {
         <button type="button" id="camera-frame">Получить кадр</button>
         <button type="button" id="camera-detect">${camera.detect_enabled ? tt("str.108") : tt("str.018")}</button>
         <button type="button" id="camera-power">${camera.enabled ? tt("str.024") : tt("str.015")}</button>
-        <button type="button" id="camera-remove" class="danger">Удалить</button>
-        <a class="muted" href="#/">← все камеры</a>
+        <button type="button" id="camera-remove" class="danger">${tt("str.168")}</button>
+        <a class="muted" href="#/">← ${tt("str.189")}</a>
       </div>
     </section>
     <section class="panel" id="camera-record-panel" style="margin-bottom:1rem">
@@ -1803,7 +1803,7 @@ async function renderCamera(name) {
     </section>
     <div id="camera-action-status" class="muted small" style="margin-bottom:.8rem"></div>
     <section class="panel" id="camera-frame-panel" style="display:none;margin-bottom:1rem">
-      <h3 class="section-title" style="margin:0 0 .5rem">Кадр по запросу</h3>
+      <h3 class="section-title" style="margin:0 0 .5rem">${tt("str.057")} по запросу</h3>
       <img id="camera-frame-img" class="camera-preview" alt=tt("str.059")>
     </section>
     <section class="camera-layout">
@@ -1820,8 +1820,8 @@ async function renderCamera(name) {
           <dt>Разрешение</dt><dd>${escapeHtml(camera.width)}×${escapeHtml(camera.height)}</dd>
           <dt>Detect fps</dt><dd>${escapeHtml(camera.fps)}</dd>
           <dt>Capture fps</dt><dd>${(counters.capture_fps || 0).toFixed(1)}</dd>
-          <dt>Детекции</dt><dd>${counters.detections || 0}</dd>
-          <dt>События</dt><dd>${counters.events || 0}</dd>
+          <dt>${tt("str.034")}</dt><dd>${counters.detections || 0}</dd>
+          <dt>${tt("str.158")}</dt><dd>${counters.events || 0}</dd>
           <dt>Зоны</dt><dd>${escapeHtml((camera.zones || []).join(', ') || '—')}</dd>
         </dl>
         <div class="motion-tuner">
@@ -1834,7 +1834,7 @@ async function renderCamera(name) {
           <label class="tuner-row">Frame height <input type="range" id="motion-height" min="90" max="720" step="30" value="180"><span id="motion-height-val">—</span></label>
           <label class="tuner-row">Frame alpha <input type="range" id="motion-alpha" min="0.01" max="1" step="0.01" value="0.05"><span id="motion-alpha-val">—</span></label>
           <div class="row" style="margin-top:.4rem">
-            <button id="motion-save">Сохранить</button>
+            <button id="motion-save">${tt("str.302")}</button>
             <button id="motion-reset">Сбросить на YAML</button>
           </div>
           <div class="muted small" style="margin-top:.5rem">Маски (клик по превью добавляет точку полигона):</div>
@@ -1845,7 +1845,7 @@ async function renderCamera(name) {
           <div class="row" style="margin-top:.3rem">
             <button id="mask-add">Добавить маску</button>
             <button id="mask-undo">Отменить точку</button>
-            <button id="mask-clear" class="danger">Удалить все маски</button>
+            <button id="mask-clear" class="danger">${tt("str.168")} все маски</button>
           </div>
         </div>
         <div class="row" style="margin-top:1rem">
@@ -1867,7 +1867,7 @@ async function renderCamera(name) {
     <div id="bulk-bar" class="bulk-bar" style="display:none">
       <span id="bulk-count"></span>
       <button id="bulk-false">Отметить ложными</button>
-      <button id="bulk-delete" class="danger">Удалить выбранные</button>
+      <button id="bulk-delete" class="danger">${tt("str.168")} выбранные</button>
       <button id="bulk-clear">Сбросить</button>
     </div>
   `;
@@ -1884,11 +1884,11 @@ async function renderCamera(name) {
     const img = document.getElementById('camera-frame-img');
     if (!panel || !img) return;
     panel.style.display = 'block';
-    actionStatus.textContent = '${tt("str.049")}';
-    img.onload = () => { actionStatus.textContent = '${tt("str.058")}'; };
+    actionStatus.textContent = tt("str.049");
+    img.onload = () => { actionStatus.textContent = tt("str.058"); };
     img.onerror = () => {
       useNoSignal(img);
-      actionStatus.textContent = '${tt("str.094")}';
+      actionStatus.textContent = tt("str.094");
     };
     img.src = `/api/cameras/${encodeURIComponent(camera.name)}/frame?t=${Date.now()}`;
   });
@@ -1901,20 +1901,20 @@ async function renderCamera(name) {
     input.className = 'camera-name-input';
     input.value = title.textContent;
     input.maxLength = 128;
-    input.setAttribute('aria-label', '${tt("str.081")}');
+    input.setAttribute('aria-label', tt("str.081"));
     title.replaceWith(input);
     input.focus();
     input.select();
     const commit = async () => {
       const value = input.value.trim();
       if (!value || value.length > 128) {
-        actionStatus.textContent = '${tt("str.080")}';
+        actionStatus.textContent = tt("str.080");
         return;
       }
       if (value !== (camera.friendly_name || camera.name)) {
         try {
           await renameCamera(camera.name, value);
-          actionStatus.textContent = '${tt("str.083")}';
+          actionStatus.textContent = tt("str.083");
         } catch (error) {
           actionStatus.textContent = `${tt("str.126")}`;
         }
@@ -1934,8 +1934,8 @@ async function renderCamera(name) {
     try {
       await setCameraDetection(camera.name, nextDetect);
       actionStatus.textContent = nextDetect
-        ? '${tt("str.144")}'
-        : '${tt("str.145")}';
+        ? tt("str.144")
+        : tt("str.145");
       renderCamera(name);
     } catch (error) {
       actionStatus.textContent = `${tt("str.126")}`;
@@ -1946,8 +1946,8 @@ async function renderCamera(name) {
     try {
       await setCameraRecording(camera.name, nextRecord);
       actionStatus.textContent = nextRecord
-        ? '${tt("str.046")}'
-        : '${tt("str.048")}';
+        ? tt("str.046")
+        : tt("str.048");
       renderCamera(name);
     } catch (error) {
       actionStatus.textContent = `${tt("str.126")}`;
@@ -1961,8 +1961,8 @@ async function renderCamera(name) {
     try {
       await setCameraEnabled(camera.name, nextEnabled);
       actionStatus.textContent = nextEnabled
-        ? '${tt("str.064")}'
-        : '${tt("str.065")}';
+        ? tt("str.064")
+        : tt("str.065");
       if (nextEnabled) {
         const panel = document.getElementById('camera-frame-panel');
         const img = document.getElementById('camera-frame-img');
@@ -2015,8 +2015,8 @@ async function renderCamera(name) {
   {
     const el = document.getElementById('camera-record-status');
     if (el) {
-      if (!camera.record_enabled) el.textContent = '${tt("str.047")}';
-      else if (camera.last_segment_age_seconds == null) el.textContent = '${tt("str.149")}';
+      if (!camera.record_enabled) el.textContent = tt("str.047");
+      else if (camera.last_segment_age_seconds == null) el.textContent = tt("str.149");
       else if (camera.last_segment_age_seconds > 120) el.textContent = `${tt("str.102")}`;
       else el.textContent = `${tt("str.150")}`;
     }
@@ -2109,9 +2109,9 @@ async function setupMotionTuner(name) {
     });
     renderMasks();
     document.getElementById('motion-status').textContent =
-      cfg.overridden ? '${tt("str.203")}' : '${tt("str.194")}';
+      cfg.overridden ? tt("str.203") : tt("str.194");
   } catch (error) {
-    document.getElementById('motion-status').textContent = '${tt("str.195")}';
+    document.getElementById('motion-status').textContent = tt("str.195");
   }
 
   for (const id of ids) {
@@ -2139,7 +2139,7 @@ async function setupMotionTuner(name) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      document.getElementById('motion-status').textContent = '${tt("str.205")}';
+      document.getElementById('motion-status').textContent = tt("str.205");
     } catch (error) {
       alert(`${tt("str.098")}`);
     }
@@ -2265,7 +2265,7 @@ function hostResourcesHtml(stats) {
       </tr>`;
     }).join('') : '<tr><td colspan="4" class="muted">Нет данных cgroup хоста</td></tr>';
   return `
-    <h3 class="section-title">Ресурсы хоста</h3>
+    <h3 class="section-title">${tt("str.147")}</h3>
     <div class="metrics-grid">
       <div class="metric"><span class="metric-label">CPU</span><strong>${fmtPct(sys.cpu_percent)}</strong>${sparkline('cpu', '#4ea1ff')}<span class="muted small">загрузка процессора</span></div>
       <div class="metric"><span class="metric-label">RAM</span><strong>${fmtPct(sys.ram_used_percent)}</strong>${sparkline('ram', '#7ad880')}<span class="muted small">${fmtMb(sys.ram_total_mb != null && sys.ram_available_mb != null ? sys.ram_total_mb - sys.ram_available_mb : null)} / ${fmtMb(sys.ram_total_mb)}</span></div>
@@ -2273,7 +2273,7 @@ function hostResourcesHtml(stats) {
       <div class="metric"><span class="metric-label">Диск</span><strong>${escapeHtml(sys.disk_path || '—')}</strong><span class="muted small">раздел с записями</span></div>
     </div>
     ${sys.disk_hours_left != null ? `<div class="muted small" style="margin-top:.5rem;color:${sys.disk_hours_left < 24 ? 'var(--err)' : 'var(--muted)'}">
-      Прогноз: при текущей скорости (~${Number(sys.disk_gib_per_day || 0).toFixed(1)} ГБ/день) ${tt("str.186")} заполнится примерно через ${sys.disk_hours_left < 48 ? `${tt("str.003")}` : `${tt("str.002")}`}
+      Прогноз: при текущей скорости (~${Number(sys.disk_gib_per_day || 0).toFixed(1)} ГБ/день) архив заполнится примерно через ${sys.disk_hours_left < 48 ? `${tt("str.003")}` : `${tt("str.002")}`}
     </div>` : ''}
     <h4 class="section-title">Потребление по контейнерам</h4>
     <table class="container-metrics">
@@ -2300,7 +2300,7 @@ async function renderSystem() {
       getCameraNames(), getCameraState(),
     ]);
   } catch (error) {
-    app.innerHTML = errorHtml(error.message, '${tt("str.136")}');
+    app.innerHTML = errorHtml(error.message, tt("str.136"));
     return;
   }
 
@@ -2311,21 +2311,21 @@ async function renderSystem() {
   };
   const cameras = stats.cameras || {};
   const sortColumns = [
-    { key: 'name', label: '${tt("str.061")}' },
+    { key: 'name', label: tt("str.061") },
     { key: 'capture_fps', label: 'fps' },
-    { key: 'frames', label: '${tt("str.060")}' },
-    { key: 'detections', label: '${tt("str.034")}' },
-    { key: 'tracks', label: '${tt("str.165")}' },
-    { key: 'events', label: '${tt("str.158")}' },
-    { key: 'snapshots', label: '${tt("str.155")}' },
+    { key: 'frames', label: tt("str.060") },
+    { key: 'detections', label: tt("str.034") },
+    { key: 'tracks', label: tt("str.165") },
+    { key: 'events', label: tt("str.158") },
+    { key: 'snapshots', label: tt("str.155") },
     { key: 'read_wait_ms', label: 'Read wait' },
     { key: 'pool_available', label: tt("str.304") },
-    { key: 'frame_age', label: '${tt("str.057")}' },
+    { key: 'frame_age', label: tt("str.057") },
     { key: 'skipped', label: 'Skip' },
     { key: 'decode_ms', label: 'Decode' },
     { key: 'queue', label: 'Queue' },
     { key: 'drops', label: 'Drops' },
-    { key: 'health', label: '${tt("str.051")}' },
+    { key: 'health', label: tt("str.051") },
   ];
   let sortKey = 'name';
   let sortAsc = true;
@@ -2366,7 +2366,7 @@ async function renderSystem() {
             const age = counters.last_frame_time ? Date.now() / 1000 - counters.last_frame_time : 9999;
             const label = age > 120 ? tt("str.198") : age > 30 ? tt("str.188") : tt("str.200");
             const cls = age > 120 ? 'off' : age > 30 ? '' : 'on';
-            return `<span class="badge ${cls}">${label}</span> <button type="button" class="icon-btn" data-restart-cam="${escapeAttr(name)}" title="${tt("str.131")}">↻</button>`;
+            return `<span class="badge ${cls}">${label}</span> <button type="button" class="icon-btn" data-restart-cam="${escapeAttr(name)}" title=tt("str.131")>↻</button>`;
           })()}
         </td>
       </tr>`).join('');
@@ -2392,14 +2392,14 @@ async function renderSystem() {
       <h3 class="section-title">Мастер первоначальной настройки</h3>
       <div class="muted small" id="wizard-status">Шаг 1: добавьте первую камеру (RTSP или HLS URL).</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
-        <input id="wiz-name" placeholder="${tt("str.068")}" style="width:8rem">
-        <input id="wiz-friendly" placeholder="${tt("str.078")}">
-        <input id="wiz-input" placeholder="${tt("str.013")}" style="flex:1;min-width:16rem">
+        <input id="wiz-name" placeholder=tt("str.068") style="width:8rem">
+        <input id="wiz-friendly" placeholder=tt("str.078")>
+        <input id="wiz-input" placeholder=tt("str.013") style="flex:1;min-width:16rem">
         <button id="wiz-add" type="button">Добавить камеру</button>
       </div>
       <div id="wiz-frame-row" class="row" style="margin-top:.6rem;display:none;align-items:center">
         <button id="wiz-test-frame" type="button">Проверить кадр</button>
-        <img id="wiz-frame-img" class="thumb" style="width:240px;display:none" alt="${tt("str.059")}">
+        <img id="wiz-frame-img" class="thumb" style="width:240px;display:none" alt=tt("str.059")>
         <span id="wiz-frame-status" class="muted small"></span>
       </div>
     </section>` : ''}
@@ -2453,48 +2453,49 @@ async function renderSystem() {
         }).join('')}
       </div>
       <div class="row" style="margin-top:.7rem">
-        <button id="record-save">Сохранить выбор</button>
+        <button id="record-save">${tt("str.302")} выбор</button>
         <button id="record-all">Выбрать все</button>
         <button id="record-none">Снять все</button>
       </div>
       <div class="muted small" style="margin-top:.4rem">
-        Пустой выбор = запись всех камер. Изменения применяются при перезапуске камер/сервиса.
+        Пустой выбор = ${tt("str.193")} ${tt("str.190")} камер. Изменения применяются при перезапуске камер/сервиса.
       </div>
     </section>
     <section class="panel" data-settings-tab-body="retention">
-      <h3 class="section-title">Хранение архивов</h3>
+      <h3 class="section-title">Хранение ${tt("str.186")}ов</h3>
       <div class="row" style="align-items:center;flex-wrap:wrap">
         <label>Хранить дней: <input type="number" id="retention-days" min="1" max="365" value="${retention.days}" style="width:5rem"></label>
-        <button id="retention-save">Сохранить</button>
+        <button id="retention-save">${tt("str.302")}</button>
         <span class="muted small" id="retention-status">Источник: ${escapeHtml(retention.source)}</span>
       </div>
       <div class="muted small" style="margin-top:.5rem" id="retention-estimate">
         ${retention.estimated_bytes_per_day != null
-          ? tt("str.113", {
-              est: retention.estimated_bytes_per_day,
+          ? t("str.113", {
+              per_day: (retention.estimated_bytes_per_day / 1024 / 1024 / 1024).toFixed(1),
+              total: (retention.estimated_bytes_per_day * retention.days / 1024 / 1024 / 1024).toFixed(1),
+              cameras: retention.cameras.length || t("str.190"),
               days: retention.days,
-              cameras: retention.cameras.length || tt("str.190"),
             })
           : tt("str.114")}
       </div>
-      <div class="muted small" style="margin-top:.8rem">Индивидуальный срок для камер с включённой записью (пусто = общий):</div>
+      <div class="muted small" style="margin-top:.8rem">Индивидуальный срок для камер с включённой ${tt("str.193")}ю (пусто = общий):</div>
       <div class="multi-cameras" style="margin-top:.4rem" id="retention-cameras-list">
         ${retentionCamerasList.map((name) => `
           <label class="multi-cam" style="gap:.3rem">
             <span title="${escapeAttr(name)}">${escapeHtml(cameraLabel(name))}</span>
             <input type="number" min="1" max="365" placeholder="${retentionCameras.default_days}" data-ret-cam="${escapeAttr(name)}" value="${retentionCameras.days[name] || ''}" style="width:4rem">
-          </label>`).join('') || '<span class="muted small">Нет камер с включённой записью</span>'}
+          </label>`).join('') || '<span class="muted small">${tt("str.173")}</span>'}
       </div>
       <div class="muted small" style="margin-top:.4rem">
-        Для камер, у которых запись будет включена позже, автоматически применяется значение «Хранить дней» выше, пока для них не задан индивидуальный срок.
+        Для камер, у которых ${tt("str.193")} будет включена позже, автоматически применяется значение «Хранить дней» выше, пока для них не задан индивидуальный срок.
       </div>
       <div class="row" style="margin-top:.6rem">
-        <button id="retention-cam-save">Сохранить сроки камер</button>
+        <button id="retention-cam-save">${tt("str.302")} сроки камер</button>
       </div>
     </section>
     <section class="panel" id="camera-add-panel" data-settings-tab-body="api" style="display:none">
       <h3 class="section-title">Добавить камеру</h3>
-      <div class="muted small" id="camera-add-status">Камера добавляется в канонический конфиг SQLite; после сохранения перезапустите Strazh.</div>
+      <div class="muted small" id="camera-add-status">${tt("str.061")} добавляется в канонический конфиг SQLite; после сохранения перезапустите Strazh.</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
         <input id="cam-new-name" placeholder=tt("str.068") style="width:9rem">
         <input id="cam-new-friendly" placeholder=tt("str.078")>
@@ -2523,7 +2524,7 @@ async function renderSystem() {
                 aria-label=tt("str.070") placeholder=tt("str.077")></textarea>
       <div class="row" style="margin-top:.6rem">
         <button id="config-load">Загрузить</button>
-        <button id="config-save" class="danger">Сохранить</button>
+        <button id="config-save" class="danger">${tt("str.302")}</button>
         <a class="button" href="/api/config" target="_blank" rel="noopener">Открыть YAML</a>
       </div>
     </section>
@@ -2579,10 +2580,10 @@ async function renderSystem() {
     if (!wizCamera) return;
     const img = document.getElementById('wiz-frame-img');
     const st = document.getElementById('wiz-frame-status');
-    st.textContent = '${tt("str.049")}';
+    st.textContent = tt("str.049");
     img.style.display = 'none';
     setCameraImage(img, `/api/cameras/${encodeURIComponent(wizCamera)}/frame?t=${Date.now()}`);
-    img.onload = () => { img.style.display = 'block'; st.textContent = '${tt("str.058")}'; };
+    img.onload = () => { img.style.display = 'block'; st.textContent = tt("str.058"); };
   });
 
   // M23.1: unified settings tabs.
@@ -2592,7 +2593,7 @@ async function renderSystem() {
     const cam = btn.dataset.restartCam;
     try {
       await api(`/api/cameras/${encodeURIComponent(cam)}/restart`, { method: 'POST' });
-      btn.title = '${tt("str.050")}';
+      btn.title = tt("str.050");
       setTimeout(() => renderSystem(), 3000);
     } catch (e) { alert(`${tt("str.093")}`); }
   });
@@ -2641,7 +2642,7 @@ async function renderSystem() {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ old_password: document.getElementById('pwd-old').value, new_password: document.getElementById('pwd-new').value }),
         });
-        authStatus.textContent = '${tt("str.128")}';
+        authStatus.textContent = tt("str.128");
         document.getElementById('pwd-old').value = '';
         document.getElementById('pwd-new').value = '';
       } catch (e) { authStatus.textContent = `${tt("str.121")}`; }
@@ -2656,7 +2657,7 @@ async function renderSystem() {
             role: document.getElementById('user-new-role').value,
           }),
         });
-        authStatus.textContent = '${tt("str.139")}';
+        authStatus.textContent = tt("str.139");
         document.getElementById('user-new-name').value = '';
         document.getElementById('user-new-pass').value = '';
         await renderUsers();
@@ -2683,14 +2684,14 @@ async function renderSystem() {
       a.download = `strazh-settings-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(a.href);
-      status.textContent = '${tt("str.086")}';
+      status.textContent = tt("str.086");
     } catch (e) { status.textContent = `${tt("str.124")}`; }
   });
   document.getElementById('settings-import')?.addEventListener('click', async () => {
     const status = document.getElementById('settings-io-status');
     const file = document.getElementById('settings-import-file')?.files?.[0];
-    if (!file) { status.textContent = '${tt("str.019")}'; return; }
-    if (!confirm('${tt("str.055")}')) return;
+    if (!file) { status.textContent = tt("str.019"); return; }
+    if (!confirm(tt("str.055"))) return;
     try {
       const data = JSON.parse(await file.text());
       const res = await api('/api/settings/import', {
@@ -2729,14 +2730,14 @@ async function renderSystem() {
 
   // Self-restart (requires STRAZH_RESTART_SOCK on the server).
   document.getElementById('strazh-restart')?.addEventListener('click', async () => {
-    if (!confirm('${tt("str.130")}')) return;
+    if (!confirm(tt("str.130"))) return;
     const btn = document.getElementById('strazh-restart');
     const status = document.getElementById('restart-status');
     btn.disabled = true;
-    status.textContent = '${tt("str.112")}';
+    status.textContent = tt("str.112");
     try {
       await api('/api/system/restart', { method: 'POST' });
-      status.textContent = '${tt("str.153")}';
+      status.textContent = tt("str.153");
       // Poll until the API comes back, then reload the page.
       for (let i = 0; i < 30; i++) {
         await new Promise((r) => setTimeout(r, 2000));
@@ -2746,7 +2747,7 @@ async function renderSystem() {
           return;
         } catch { /* still restarting */ }
       }
-      status.textContent = '${tt("str.129")}';
+      status.textContent = tt("str.129");
       btn.disabled = false;
     } catch (error) {
       status.textContent = `${tt("str.119")}`;
@@ -2784,7 +2785,7 @@ async function renderSystem() {
         const badge = input.parentElement.querySelector('.badge');
         if (badge) {
           badge.className = active ? 'badge on' : 'badge off';
-          badge.textContent = active ? '${tt("str.193")}' : '${tt("str.197")}';
+          badge.textContent = active ? tt("str.193") : tt("str.197");
         }
       }
       // Refresh per-camera retention list to match the new recording set.
@@ -2795,7 +2796,7 @@ async function renderSystem() {
           <label class="multi-cam" style="gap:.3rem">
             <span title="${escapeAttr(name)}">${escapeHtml(cameraLabel(name))}</span>
             <input type="number" min="1" max="365" placeholder="${retentionCameras.default_days}" data-ret-cam="${escapeAttr(name)}" value="${retentionCameras.days[name] || ''}" style="width:4rem">
-          </label>`).join('') || '<span class="muted small">Нет камер с включённой ${tt("str.193")}ю</span>';
+          </label>`).join('') || '<span class="muted small">Нет камер с включённой записью</span>';
       }
     } catch (error) {
       recordStatus.textContent = `${tt("str.123")}`;
@@ -2808,7 +2809,7 @@ async function renderSystem() {
 
   document.getElementById('retention-save').addEventListener('click', async () => {
     const days = Number(document.getElementById('retention-days').value);
-    if (!days || days < 1 || days > 365) { alert('${tt("str.035")}'); return; }
+    if (!days || days < 1 || days > 365) { alert(tt("str.035")); return; }
     try {
       const result = await api('/api/settings/retention', {
         method: 'PUT',
@@ -2819,7 +2820,7 @@ async function renderSystem() {
       const est = retention.estimated_bytes_per_day;
       if (est != null) {
         document.getElementById('retention-estimate').textContent =
-          `${tt("str.113")}`;
+          `Оценка ${tt("str.186")}а: ~${(est / 1024 / 1024 / 1024).toFixed(1)} ГБ/день; при ${result.days} днях ~${(est * result.days / 1024 / 1024 / 1024).toFixed(1)} ГБ`;
       }
     } catch (error) {
       document.getElementById('retention-status').textContent = `${tt("str.126")}`;
@@ -2851,19 +2852,19 @@ async function renderSystem() {
   const configEditor = document.getElementById('config-editor');
   const configStatus = document.getElementById('config-editor-status');
   document.getElementById('config-load').addEventListener('click', async () => {
-    configStatus.textContent = '${tt("str.038")}';
+    configStatus.textContent = tt("str.038");
     try {
       configEditor.value = await loadConfigYaml();
-      configStatus.textContent = '${tt("str.071")}';
+      configStatus.textContent = tt("str.071");
     } catch (error) {
       configStatus.textContent = `${tt("str.117")}`;
     }
   });
   document.getElementById('config-save').addEventListener('click', async () => {
     const text = configEditor.value;
-    if (!text.trim()) { configStatus.textContent = '${tt("str.072")}'; return; }
-    if (!confirm('${tt("str.161")}')) return;
-    configStatus.textContent = '${tt("str.142")}';
+    if (!text.trim()) { configStatus.textContent = tt("str.072"); return; }
+    if (!confirm(tt("str.161"))) return;
+    configStatus.textContent = tt("str.142");
     try {
       const result = await saveConfigYaml(text);
       configStatus.textContent = `Сохранено. Бэкап: ${result.backup || tt("str.204")}. Перезапустите Strazh для применения.`;
@@ -2872,7 +2873,7 @@ async function renderSystem() {
     }
   });
 
-  // Only the "${tt("str.147")}" block refreshes; settings inputs stay untouched.
+  // Only the tt("str.147") block refreshes; settings inputs stay untouched.
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = setInterval(async () => {
     if (!location.hash.startsWith('#/system')) return;
@@ -2895,7 +2896,7 @@ async function renderLog(camera = null, personId = null, personName = null) {
 
   app.innerHTML = `
     <section class="row">
-      <h3 class="section-title" style="margin:0">${personName ? `${tt("str.134")}` : camera ? `${tt("str.066")}` : '${tt("str.073")}'}</h3>
+      <h3 class="section-title" style="margin:0">${personName ? `${tt("str.134")}` : camera ? `${tt("str.066")}` : tt("str.073")}</h3>
       ${camera || personId ? '<button id="log-all">Все события</button>' : ''}
     </section>
     ${!camera && !personId ? `
@@ -2904,13 +2905,13 @@ async function renderLog(camera = null, personId = null, personName = null) {
       <div class="row" style="flex-wrap:wrap;align-items:center;gap:.5rem">
         <label>с <input id="log-purge-after" type="date" value="${new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)}"></label>
         <label>по <input id="log-purge-before" type="date" value="${new Date(Date.now() + 86400000).toISOString().slice(0, 10)}"></label>
-        <button id="log-purge-count" type="button">Показать количество</button>
-        <button id="log-purge" class="danger" type="button">Удалить события за период</button>
+        <button id="log-purge-count" type="button">${tt("str.138")} количество</button>
+        <button id="log-purge" class="danger" type="button">${tt("str.168")} события за период</button>
         <span id="log-purge-status" class="muted small"></span>
       </div>
       <div class="muted small" style="margin-top:.4rem">Удаляются события лога и связанные снапшоты за выбранные дни (записи видео не затрагиваются).</div>
     </section>` : ''}
-    <pre id="log-output" class="log-output">${tt("str.042")}</pre>
+    <pre id="log-output" class="log-output">Загрузка…</pre>
   `;
 
   if (camera || personId) {
@@ -3047,14 +3048,14 @@ async function renderPersons() {
       <div class="card-body">
         ${person.snapshots.length
           ? `<img class="person-cover" src="${escapeAttr(person.snapshots[0])}" alt="${escapeHtml(person.name)}" data-person-photo="${escapeAttr(person.snapshots[0])}" data-event-id="${escapeAttr(person.events[0] || '')}" title=tt("str.110")>`
-          : '<div class="person-cover person-cover-empty">${tt("str.199")}</div>'}
+          : '<div class="person-cover person-cover-empty">нет фото</div>'}
         <div class="badges">
           ${person.known ? '<span class="badge on">known</span>' : '<span class="badge off">unknown</span>'}
           <span class="badge score">${person.embedding_count} силуэтов</span>
         </div>
         <div class="muted small">ID: ${escapeHtml(person.id)} · <a class="person-log" data-person-id="${escapeHtml(person.id)}">лог</a></div>
         <div class="muted small" style="margin:.5rem 0">
-          Группа событий с похожим силуэтом. ${tt("str.158")} можно добавить/убрать вручную.
+          Группа событий с похожим силуэтом. События можно добавить/убрать вручную.
         </div>
         <div class="person-photos">
           ${person.snapshots.length
@@ -3067,14 +3068,14 @@ async function renderPersons() {
             : '<span class="muted small">нет событий</span>'}
         </div>
         <div class="row" style="margin-top:.6rem">
-          <input class="person-name" value="${escapeHtml(person.name)}" aria-label="${tt("str.056")}">
-          <button class="person-save">${tt("str.302")}</button>
+          <input class="person-name" value="${escapeHtml(person.name)}" aria-label=tt("str.056")>
+          <button class="person-save">Сохранить</button>
           <button class="person-confirm">${person.known ? tt("str.157") : tt("str.137")}</button>
         </div>
         <div class="row" style="margin-top:.4rem">
           <input class="person-add-event" placeholder="event id">
           <button class="person-add">+</button>
-          <button class="danger person-delete">${tt("str.168")}</button>
+          <button class="danger person-delete">Удалить</button>
         </div>
       </div>
     </article>`;
@@ -3088,20 +3089,20 @@ async function renderPersons() {
     <section class="panel">
       <div class="row" style="gap:.6rem; flex-wrap:wrap; align-items:center">
         <label class="field-wrap">Фильтр:
-          <select id="person-filter" aria-label="${tt("str.180")}">
+          <select id="person-filter" aria-label=tt("str.180")>
             <option value="all">Все</option>
             <option value="known">Подтверждённые</option>
             <option value="unknown">Неизвестные</option>
           </select>
         </label>
         <label class="field-wrap">Мин. силуэтов:
-          <input id="person-min-emb" type="number" min="0" value="0" style="width:5rem" aria-label="${tt("str.075")}">
+          <input id="person-min-emb" type="number" min="0" value="0" style="width:5rem" aria-label=tt("str.075")>
         </label>
         <button id="person-select-all">Выбрать все</button>
         <button id="person-clear-all">Снять выбор</button>
         <span class="muted small" id="person-bulk-count">Выбрано: ${selectedPersons.size}</span>
-        <button id="person-bulk-confirm" class="danger">${tt("str.137")} выбранных</button>
-        <button id="person-bulk-delete" class="danger">${tt("str.168")} выбранных</button>
+        <button id="person-bulk-confirm" class="danger">Подтвердить выбранных</button>
+        <button id="person-bulk-delete" class="danger">Удалить выбранных</button>
       </div>
     </section>
     <h3 class="section-title">Подтверждённые</h3>

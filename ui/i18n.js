@@ -503,8 +503,9 @@ function t(key, vars) {
 /** Resolve a translation whose value is a JS template literal in app.js scope. */
 function tt(key) {
   const dict = STRAZH_I18N[currentLang] || STRAZH_I18N.ru;
-  const expr = dict[key] ?? STRAZH_I18N.ru[key] ?? `'${key}'`;
-  return (0, eval)(expr);
+  const expr = dict[key] ?? STRAZH_I18N.ru[key] ?? key;
+  if (!expr.includes('${')) return expr;
+  return (0, eval)('`' + expr + '`');
 }
 
 function setLang(lang) {

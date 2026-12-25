@@ -67,7 +67,7 @@ jobs:
             await page.fill('#login-user', 'admin');
             await page.fill('#login-password', 'smoke-password');
             await page.click('#login-submit');
-            await page.waitForSelector('#login-screen[style*="display: none"]');
+            await page.waitForSelector('#login-screen', { state: 'hidden' });
             // Login must return a CSRF token; a mutation without it fails.
             const noCsrf = await page.evaluate(async () => {
               const r = await fetch('/api/settings/record-cameras', {
