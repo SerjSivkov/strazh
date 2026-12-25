@@ -59,7 +59,7 @@
 - [x] **M24.6** Убрать `expect()`/`panic!` в production-коде: `session.rs:49,57`,
       `frame.rs:158,169,183`, `strazh.rs:1823,1839,1843,2914`, `db.rs:1329`,
       `tensor.rs:309,316`. При `panic="abort"` это роняет весь процесс.
-- [ ] **M24.7** Закрыть CSRF для Basic-авторизации: mandatory `Origin` на
+- [x] **M24.7** Закрыть CSRF для Basic-авторизации: mandatory `Origin` на
       мутирующих запросах (`csrf_middleware`, `lib.rs:402-449`), проверка
       `X-Forwarded-For` по доверенным прокси в rate limit, fail-fast при
       `auth.enabled: true` без учётных данных.

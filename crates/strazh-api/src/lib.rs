@@ -438,6 +438,38 @@ pub async fn csrf_middleware(
             if !state.sessions.verify_csrf(&session, provided) {
                 return (StatusCode::FORBIDDEN, "invalid CSRF token").into_response();
             }
+        } else if request.headers().get(header::AUTHORIZATION).is_some() {
+            // M24.7: browsers cache Basic credentials and send them on
+            // cross-site form POSTs. Require an explicit same-origin Origin
+            // (or a custom header, which forces CORS preflight) on mutations.
+            let origin = request
+                .headers()
+                .get(header::ORIGIN)
+                .and_then(|v| v.to_str().ok());
+            let custom = request.headers().get("x-strazh-client").is_some();
+            let host = request
+                .headers()
+                .get(header::HOST)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            let same_origin = origin
+                .map(|o| {
+                    let o_host = o
+                        .trim_start_matches("http://")
+                        .trim_start_matches("https://")
+                        .split('/')
+                        .next()
+                        .unwrap_or("");
+                    o_host.eq_ignore_ascii_case(host)
+                })
+                .unwrap_or(false);
+            if !custom && !same_origin {
+                return (
+                    StatusCode::FORBIDDEN,
+                    "cross-origin Basic mutation rejected",
+                )
+                    .into_response();
+            }
         }
     }
     if let Some(origin) = request
@@ -1852,13 +1884,33 @@ async fn auth_login_handler(
     if !auth_enabled(&state) {
         return Json(serde_json::json!({"success": true})).into_response();
     }
-    let ip = headers
+    // M24.7: only trust X-Forwarded-For from configured proxy networks.
+    let xff = headers
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(',').next())
-        .unwrap_or("unknown")
-        .trim()
-        .to_string();
+        .map(str::trim);
+    let trusted = std::env::var("STRAZH_TRUSTED_PROXIES")
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let remote_ip = headers
+        .get("x-real-ip")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .or(xff)
+        .filter(|_| !trusted.is_empty())
+        .unwrap_or("unknown");
+    let ip = if trusted.iter().any(|t| t == "*") {
+        xff.unwrap_or("unknown").to_string()
+    } else {
+        remote_ip.to_string()
+    };
     let key = format!("{ip}:{}", body.user);
     if state
         .sessions
