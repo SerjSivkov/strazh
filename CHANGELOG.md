@@ -6,6 +6,29 @@
 
 ## [Unreleased]
 
+## [0.4.44] — 2026-12-25
+
+### Инфраструктура (M21)
+- Non-root пользователь `strazh` (1000:1000), `read_only: true`, `tmpfs`,
+  `pids_limit`/`mem_limit`/`no-new-privileges` в compose.
+- Healthcheck через `strazh health` вместо `curl` (меньше runtime-слой).
+- Интеграционные тесты capture/ffmpeg на синтетическом видео (M21.6).
+
+### Интерфейс (M23)
+- Вкладки «Настройки» на странице «Система», мастер первого запуска,
+  быстрые фильтры событий и экспорт CSV.
+- Индикатор здоровья камер и кнопка перезапуска отдельной камеры
+  (`POST /api/cameras/:camera/restart`).
+- Прогноз заполнения диска и предупреждение в UI.
+
+### Архитектура и надёжность (M23)
+- ADR-0017: канонический runtime-config в SQLite.
+- Hot-apply конфига: смена `config.version` перезапускает камерные циклы.
+- Выделены модули `face.rs` и `labels.rs` из `strazh.rs`.
+- OpenAPI 3.0 (`/api/openapi.json`, `/api/v2/openapi.json`), `/api/v2/status`.
+- Prometheus `/metrics`, JSON-логи (`STRAZH_LOG_FORMAT=json`), счётчик
+  `SQLITE_BUSY`, автобэкап БД в cron, идемпотентный redeploy, UI smoke CI.
+
 ## [0.4.44] — 2026-12-24
 
 ### Добавлено (M20)
