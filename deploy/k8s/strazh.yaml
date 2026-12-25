@@ -36,7 +36,7 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
-    traefik.ingress.kubernetes.io/router.middlewares: default-strazh-auth@kubernetescrd
+    # M24.20: no Traefik basicAuth — Strazh serves its own login form (auth: in config).
 spec:
   ingressClassName: traefik
   tls:

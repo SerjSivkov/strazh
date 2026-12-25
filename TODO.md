@@ -111,7 +111,7 @@
       закомментированный пример `webhooks:`, `auth.enabled: true` с `!env`;
       уточнить в README, что `STRAZH_MODELS_DIR` влияет только на
       `download-models.sh`, а не на entrypoint контейнера.
-- [ ] **M24.20** Убрать остатки исторических инструкций в `docs/56`, `docs/57`,
+- [x] **M24.20** Убрать остатки исторических инструкций в `docs/56`, `docs/57`,
       `docs/75`, `SECURITY.md` и шаблон `basicAuth` middleware в
       `deploy/k8s/strazh.yaml:39`.
 

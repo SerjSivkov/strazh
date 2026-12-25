@@ -90,9 +90,7 @@ curl -s https://strazh.example.com/api/stats | head -c 200
 
 **Не вешайте `basicAuth` middleware Traefik на ingress Strazh** — он
 перехватывает запросы до формы входа и вызывает нативное окно браузера.
-В шаблонном `deploy/k8s/strazh.yaml` аннотация
-`traefik.ingress.kubernetes.io/router.middlewares: default-strazh-auth@kubernetescrd`
-приведена только как исторический пример и на проде снята.
+Шаблон `deploy/k8s/strazh.yaml` не содержит `basicAuth` middleware (M24.20).
 
 ## Отличия от nvr
 
