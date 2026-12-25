@@ -2103,6 +2103,7 @@ dependencies = [
  "base64",
  "futures-util",
  "http-body-util",
+ "image",
  "libc",
  "pbkdf2",
  "serde",

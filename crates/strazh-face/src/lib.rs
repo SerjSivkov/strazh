@@ -44,6 +44,16 @@ use thiserror::Error;
 ///
 /// `ort` allows one environment per process; create it once and pass it to
 /// every detector/embedder constructor.
+/// Paths to the ONNX face models used for training and reprocessing.
+#[cfg(feature = "ort-dynamic")]
+#[derive(Debug, Clone)]
+pub struct FaceModels {
+    pub model: std::path::PathBuf,
+    pub embedding: std::path::PathBuf,
+    pub lib: std::path::PathBuf,
+    pub arcface: bool,
+}
+
 #[cfg(feature = "ort-dynamic")]
 pub fn init_environment(lib: impl AsRef<Path>) -> Result<ort::environment::Environment, FaceError> {
     ort::init_from(lib.as_ref())

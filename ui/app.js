@@ -3119,6 +3119,11 @@ async function renderPersons() {
           <button class="person-save">${tt("common.save")}</button>
           <button class="person-confirm">${person.known ? tt("str.157") : tt("str.137")}</button>
         </div>
+        <div class="row" style="margin-top:.4rem;flex-wrap:wrap;align-items:center">
+          <input class="person-train-file" type="file" accept="image/jpeg,image/png,image/webp" aria-label="${tt("str.446")}">
+          <button class="person-train" type="button">${tt("str.447")}</button>
+          <span class="muted small person-train-status"></span>
+        </div>
         <div class="row" style="margin-top:.4rem">
           <input class="person-add-event" placeholder="event id">
           <button class="person-add">+</button>
@@ -3145,7 +3150,8 @@ async function renderPersons() {
         <label class="field-wrap">${tt("str.075")}
           <input id="person-min-emb" type="number" min="0" value="0" style="width:5rem" aria-label="${tt("str.075")}">
         </label>
-        <button id="person-select-all">${tt("str.350")}</button>
+        <button id="persons-reprocess" type="button">${tt("str.448")}</button>
+      <button id="person-select-all">${tt("str.350")}</button>
         <button id="person-clear-all">${tt("str.351")}</button>
         <span class="muted small" id="person-bulk-count">${t("str.022", { p0: selectedPersons.size })}</span>
         <button id="person-bulk-confirm" class="danger">${tt("str.401")}</button>
@@ -3181,6 +3187,16 @@ async function renderPersons() {
     }
     updateBulkCount();
   };
+  document.getElementById('persons-reprocess')?.addEventListener('click', async () => {
+    const btn = document.getElementById('persons-reprocess');
+    btn.disabled = true;
+    try {
+      const res = await api('/api/persons/reprocess', { method: 'POST' });
+      alert(t("str.452", { p0: res.processed, p1: res.linked }));
+      renderPersons();
+    } catch (error) { alert(t("str.126", { p0: error.message })); }
+    finally { btn.disabled = false; }
+  });
   document.getElementById('person-select-all')?.addEventListener('click', () => {
     for (const person of persons) selectedPersons.add(person.id);
     refreshSelection();
@@ -3235,6 +3251,23 @@ async function renderPersons() {
 
     element.querySelector('.person-log')?.addEventListener('click', () => {
       renderLog(null, person.id, person.name);
+    });
+
+    element.querySelector('.person-train')?.addEventListener('click', async () => {
+      const file = element.querySelector('.person-train-file').files[0];
+      const status = element.querySelector('.person-train-status');
+      if (!file) { status.textContent = tt("str.449"); return; }
+      status.textContent = tt("str.450");
+      try {
+        const response = await fetch(`/api/persons/${encodeURIComponent(id)}/train`, {
+          method: 'POST',
+          headers: apiHeaders({ method: 'POST', headers: { 'Content-Type': 'application/octet-stream' } }),
+          body: file,
+        });
+        if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+        status.textContent = tt("str.451");
+        setTimeout(() => renderPersons(), 1200);
+      } catch (error) { status.textContent = t("str.126", { p0: error.message }); }
     });
 
     element.querySelector('.person-delete').addEventListener('click', async () => {

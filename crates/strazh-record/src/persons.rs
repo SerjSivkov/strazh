@@ -305,6 +305,23 @@ impl PersonStore {
         Ok(best.filter(|(_, distance)| *distance <= threshold))
     }
 
+    /// Add a training embedding to a known person without an event link.
+    pub fn add_embedding(&self, person_id: &str, embedding: &[f32]) -> Result<(), PersonError> {
+        if self.person(person_id)?.is_none() {
+            return Err(PersonError::InvalidEmbedding);
+        }
+        let blob: Vec<u8> = embedding
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
+        self.conn.execute(
+            "INSERT INTO person_embeddings (person_id, embedding, event_id, created_at)
+             VALUES (?1, ?2, NULL, datetime('now'))",
+            params![person_id, blob],
+        )?;
+        Ok(())
+    }
+
     /// Match an existing person or create an unknown one, then link the event.
     /// Returns `(person_id, known)`.
     pub fn link_event(

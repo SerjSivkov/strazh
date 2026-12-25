@@ -1205,6 +1205,28 @@ fn load_effective_config(
     )
 }
 
+#[cfg(feature = "ort-dynamic")]
+fn face_models_from_options(options: &RunOptions) -> Option<strazh_face::FaceModels> {
+    let (Some(model), Some(embedding), Some(lib)) = (
+        options.face.model.clone(),
+        options.face.embedding.clone(),
+        options.face.lib.clone(),
+    ) else {
+        return None;
+    };
+    Some(strazh_face::FaceModels {
+        model,
+        embedding,
+        lib,
+        arcface: options.face.kind == FaceEmbeddingArg::Arcface,
+    })
+}
+
+#[cfg(not(feature = "ort-dynamic"))]
+fn face_models_from_options(_options: &RunOptions) -> Option<()> {
+    None
+}
+
 fn run(
     config_path: Option<&str>,
     duration: u64,
@@ -1266,6 +1288,8 @@ fn run(
             .faces_dir
             .as_ref()
             .map(|dir| dir.join("faces.db"));
+        state.face_dir = options.face.faces_dir.clone();
+        state.face_models = face_models_from_options(&options);
         state.persons_db_path = options.db_path.clone();
         state.live_url = options.live_url.clone();
         state.ffmpeg = PathBuf::from(&options.ffmpeg);

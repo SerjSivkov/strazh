@@ -15,7 +15,7 @@ path = "src/bin/strazh.rs"
 
 [features]
 default = []
-ort-dynamic = ["strazh-detect/ort-dynamic", "strazh-face/ort-dynamic", "strazh-lpr/ort-dynamic"]
+ort-dynamic = ["strazh-detect/ort-dynamic", "strazh-face/ort-dynamic", "strazh-lpr/ort-dynamic", "strazh-api/ort-dynamic"]
 openvino = ["strazh-detect/openvino"]
 
 [dependencies]

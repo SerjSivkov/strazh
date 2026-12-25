@@ -320,6 +320,13 @@ pub struct ApiState {
     cpu_prev: Arc<Mutex<Option<[u64; 8]>>>,
     /// Previous Docker cgroup sample for per-container CPU usage.
     cgroup_prev: Arc<Mutex<Option<system::CgroupSample>>>,
+    /// Directory with face gallery photos (`<faces_dir>/<name>/*.jpg`).
+    pub face_dir: Option<PathBuf>,
+    /// Face recognition model paths (from runner CLI options).
+    #[cfg(feature = "ort-dynamic")]
+    pub face_models: Option<strazh_face::FaceModels>,
+    #[cfg(not(feature = "ort-dynamic"))]
+    pub face_models: Option<()>,
     /// Live outbound webhook sender, replaceable from the UI without restart (M22.5).
     pub webhooks: Arc<std::sync::RwLock<Option<Arc<strazh_events::webhooks::WebhookSender>>>>,
     /// Previous (free_gb, timestamp) sample for disk exhaustion prediction (M23.12).
@@ -392,6 +399,8 @@ impl ApiState {
             cgroup_prev: Arc::new(Mutex::new(None)),
             disk_prev: Arc::new(Mutex::new(None)),
             config_write_lock: Arc::new(Mutex::new(())),
+            face_dir: None,
+            face_models: None,
             webhooks: Arc::new(std::sync::RwLock::new(None)),
             frame_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             sessions: Arc::new(session::SessionStore::default()),
@@ -759,6 +768,8 @@ pub fn router(state: ApiState) -> Router {
             "/api/persons/:person_id/events/:event_id",
             delete(person_remove_event_handler),
         )
+        .route("/api/persons/:person_id/train", post(person_train_handler))
+        .route("/api/persons/reprocess", post(persons_reprocess_handler))
         .route(
             "/api/events/:event_id/snapshot.jpg",
             get(event_snapshot_handler),
@@ -4008,6 +4019,181 @@ struct PersonResponse {
     person: strazh_record::Person,
     events: Vec<String>,
     snapshots: Vec<String>,
+}
+
+/// M22.4: upload face photos for a person, detect + embed and store in the
+/// face library and person store without restarting the process.
+#[cfg(feature = "ort-dynamic")]
+async fn person_train_handler(
+    State(state): State<ApiState>,
+    AxumPath(person_id): AxumPath<String>,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if body.is_empty() || body.len() > 8 * 1024 * 1024 {
+        return Err(ApiError::bad_request("image must be 1..8 MiB"));
+    }
+    let face_db = state
+        .face_db_path
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("face library is not configured"))?;
+    let persons_db = persons_db(&state)?;
+    let cfg = state.config_snapshot();
+    let face_dir = state.face_dir.clone();
+    #[cfg(feature = "ort-dynamic")]
+    let models = state
+        .face_models
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("face recognition models are not configured"))?;
+    let threshold = cfg.face_recognition.recognition_threshold;
+
+    let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ApiError> {
+        #[cfg(feature = "ort-dynamic")]
+        use strazh_face::{EmbeddingSpec, FaceConfig, OnnxEmbedder, YuNetDetector, init_environment, recognize_faces};
+        let store = PersonStore::open(&persons_db)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let person = store
+            .person(&person_id)
+            .map_err(|e| ApiError::internal(e.to_string()))?
+            .ok_or_else(|| ApiError::not_found("person not found"))?;
+        let Some(dir) = face_dir else {
+            return Err(ApiError::unavailable("face library is not configured"));
+        };
+        let decoded = image::load_from_memory(&body)
+            .map_err(|e| ApiError::bad_request(format!("invalid image: {e}")))?;
+        let rgb = decoded.to_rgb8();
+        let (width, height) = rgb.dimensions();
+        let face_config = FaceConfig {
+            detection_threshold: cfg.face_recognition.detection_threshold,
+            min_area: cfg.face_recognition.min_area,
+            recognition_threshold: threshold,
+            unknown_score: cfg.face_recognition.unknown_score,
+            min_faces: cfg.face_recognition.min_faces as usize,
+            blur_confidence_filter: cfg.face_recognition.blur_confidence_filter,
+        };
+        let env = init_environment(&models.lib).map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut detector = YuNetDetector::new(&env, &models.model, face_config.detection_threshold, face_config.min_area)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let spec = if models.arcface {
+            EmbeddingSpec::arcface()
+        } else {
+            EmbeddingSpec::facenet()
+        };
+        let mut embedder = OnnxEmbedder::new(&env, &models.embedding, spec)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let faces = recognize_faces(&mut detector, &mut embedder, rgb.as_raw(), width, height, &face_config)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let Some(best) = faces.iter().max_by(|a, b| a.detection.score.total_cmp(&b.detection.score)) else {
+            return Err(ApiError::bad_request("no face detected in image"));
+        };
+        // Persist photo under <faces_dir>/<person.name>/ so startup sync keeps it.
+        let person_dir = dir.join(&person.name);
+        std::fs::create_dir_all(&person_dir).map_err(|e| ApiError::internal(e.to_string()))?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let filename = format!("train_{stamp}.jpg");
+        let relative = format!("{}/{}", person.name, filename);
+        std::fs::write(person_dir.join(&filename), &body)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let library = FaceLibrary::open(&face_db).map_err(|e| ApiError::internal(e.to_string()))?;
+        library.insert(&person.name, Some(&relative), &best.embedding)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        // Also add the embedding directly to the person store for immediate matching.
+        store
+            .add_embedding(&person.id, &best.embedding)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        Ok(serde_json::json!({"success": true, "person_id": person_id, "photo": relative, "embeddings": 1}))
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(result))
+}
+
+/// M22.4: recompute person embeddings from existing event snapshots.
+#[cfg(feature = "ort-dynamic")]
+async fn persons_reprocess_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db_path = events_db(&state)?;
+    let persons_db = persons_db(&state)?;
+    let cfg = state.config_snapshot();
+    #[cfg(feature = "ort-dynamic")]
+    let models = state
+        .face_models
+        .clone()
+        .ok_or_else(|| ApiError::unavailable("face recognition models are not configured"))?;
+    let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ApiError> {
+        #[cfg(feature = "ort-dynamic")]
+        use strazh_face::{EmbeddingSpec, FaceConfig, OnnxEmbedder, YuNetDetector, init_environment, recognize_faces};
+        let db = RecordDb::open(&db_path)?;
+        let store = PersonStore::open(&persons_db)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut processed = 0usize;
+        let mut added = 0usize;
+        let mut failed = 0usize;
+        let events = db.events(&strazh_record::EventsQuery {
+            camera: None,
+            label: None,
+            sub_label: None,
+            plate: None,
+            after: None,
+            before: None,
+            limit: Some(1000),
+            offset: Some(0),
+        })?;
+        let face_config = FaceConfig {
+            detection_threshold: cfg.face_recognition.detection_threshold,
+            min_area: cfg.face_recognition.min_area,
+            recognition_threshold: cfg.face_recognition.recognition_threshold,
+            unknown_score: cfg.face_recognition.unknown_score,
+            min_faces: cfg.face_recognition.min_faces as usize,
+            blur_confidence_filter: cfg.face_recognition.blur_confidence_filter,
+        };
+        let env = init_environment(&models.lib).map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut detector = YuNetDetector::new(&env, &models.model, face_config.detection_threshold, face_config.min_area)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let spec = if models.arcface {
+            EmbeddingSpec::arcface()
+        } else {
+            EmbeddingSpec::facenet()
+        };
+        let mut embedder = OnnxEmbedder::new(&env, &models.embedding, spec)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        for event in events {
+            let Some(path) = &event.snapshot_path else { continue };
+            if let Ok(bytes) = std::fs::read(path) {
+                if let Ok(img) = image::load_from_memory(&bytes) {
+                    let rgb = img.to_rgb8();
+                    let (w, h) = rgb.dimensions();
+                    processed += 1;
+                    if let Ok(faces) = recognize_faces(&mut detector, &mut embedder, rgb.as_raw(), w, h, &face_config) {
+                        if let Some(best) = faces.iter().max_by(|a, b| a.detection.score.total_cmp(&b.detection.score)) {
+                            if store.link_event(&event.id, &best.embedding, cfg.face_recognition.recognition_threshold).is_ok() {
+                                added += 1;
+                            }
+                            continue;
+                        }
+                    }
+                    failed += 1;
+                }
+            }
+        }
+        Ok(serde_json::json!({"success": true, "processed": processed, "linked": added, "failed": failed}))
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(result))
+}
+
+#[cfg(not(feature = "ort-dynamic"))]
+async fn person_train_handler() -> StatusCode {
+    StatusCode::NOT_IMPLEMENTED
+}
+
+#[cfg(not(feature = "ort-dynamic"))]
+async fn persons_reprocess_handler() -> StatusCode {
+    StatusCode::NOT_IMPLEMENTED
 }
 
 async fn persons_handler(
