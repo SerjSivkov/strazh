@@ -1,6 +1,6 @@
 # TODO — Strazh (Rust)
 
-Актуально на **0.4.44-dev** (2026-12-25). Выполненные этапы M0–M20 удалены из
+Актуально на **0.4.48** (2026-12-25). Выполненные этапы M0–M20 удалены из
 плана — их история в [CHANGELOG.md](CHANGELOG.md) и [docs/60-frigate-parity.md](docs/60-frigate-parity.md).
 Один пункт = один коммит. Отмечать `[x]` только после сборки, тестов и
 (для пунктов с нагрузкой) проверки на сервере.
@@ -9,7 +9,7 @@
 
 ## Текущий прод (контекст для задач)
 
-- Docker `ghcr.io/serjsivkov/strazh:0.4.43`, `:5001 → 5000`, Traefik/k3s HTTPS
+- Docker `ghcr.io/serjsivkov/strazh:0.4.46`, `:5001 → 5000`, Traefik/k3s HTTPS
   `strazh.cloud-basis.ru`, ingress без `basicAuth` (вход через форму в UI).
 - 43 активные камеры в каноническом конфиге SQLite (`config` table), 6 групп,
   `strazh.db` ~108 МБ; YAML `/opt/strazh/config.yml` остаётся резервным.
