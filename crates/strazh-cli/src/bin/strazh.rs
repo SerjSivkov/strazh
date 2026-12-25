@@ -1906,9 +1906,10 @@ fn run(
         });
     }
 
-    // M17.5: watch canonical config version; log changes while per-camera
-    // loops pick up fresh SQLite settings on their next reconnect.
+    // M23.7: watch canonical config version and schedule restarts of active
+    // camera loops so UI setting changes apply without restarting the process.
     if let Some(db_path) = options.db_path.clone() {
+        let initial_cameras: Vec<String> = config.cameras.keys().cloned().collect();
         std::thread::spawn(move || {
             let mut last_version: Option<i64> = None;
             while !STOP.load(Ordering::Relaxed) {
@@ -1918,14 +1919,17 @@ fn run(
                             if version != prev {
                                 tracing::info!(
                                     config_version = version,
-                                    "canonical config changed; new camera loops will pick up settings"
+                                    "canonical config changed; restarting camera loops"
                                 );
+                                if let Ok(j) = serde_json::to_string(&initial_cameras) {
+                                    let _ = db.set_setting("camera_restart_requests", &j);
+                                }
                             }
                         }
                         last_version = Some(version);
                     }
                 }
-                sleep_interruptible(Duration::from_secs(30));
+                sleep_interruptible(Duration::from_secs(10));
             }
         });
     }
