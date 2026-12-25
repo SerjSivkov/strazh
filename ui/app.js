@@ -958,6 +958,9 @@ async function renderEvents() {
       </span>
       <button id="filter-apply">Показать</button>
       <button id="filter-summary">Сводка</button>
+      <button id="filter-today" type="button">Сегодня</button>
+      <button id="filter-week" type="button">7 дней</button>
+      <button id="events-csv" type="button">Экспорт CSV</button>
       <span id="events-count" class="muted"></span>
     </section>
     <section class="row" style="margin-bottom:.6rem">
@@ -979,6 +982,40 @@ async function renderEvents() {
       <button id="bulk-clear">Сбросить</button>
     </div>
   `;
+
+  document.getElementById('filter-today')?.addEventListener('click', () => {
+    document.getElementById('filter-range').value = 'custom';
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const fmt = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    document.getElementById('custom-period').style.display = 'inline';
+    document.getElementById('filter-from').value = fmt(start);
+    document.getElementById('filter-to').value = fmt(now);
+    document.getElementById('filter-apply').click();
+  });
+  document.getElementById('filter-week')?.addEventListener('click', () => {
+    document.getElementById('filter-range').value = '7d';
+    document.getElementById('custom-period').style.display = 'none';
+    document.getElementById('filter-apply').click();
+  });
+  document.getElementById('events-csv')?.addEventListener('click', async () => {
+    try {
+      const params = periodParams();
+      params.set('limit', '5000');
+      const entries = await api(`/api/log?${params}`);
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = ['time,camera,label,person,event_id'];
+      for (const e of entries) {
+        lines.push([new Date(e.time * 1000).toISOString(), e.camera, e.label, e.person || '', e.event_id].map(esc).join(','));
+      }
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `strazh-events-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) { alert(`Ошибка экспорта: ${e.message}`); }
+  });
 
   try {
     const cameras = await api('/api/cameras');
