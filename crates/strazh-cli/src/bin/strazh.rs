@@ -2432,6 +2432,22 @@ fn run_camera(
 
     while !STOP.load(Ordering::Relaxed) {
         let started = Instant::now();
+        // M23.2: honor per-camera restart requests from the UI.
+        if let Some(db_path) = &options.db_path {
+            if let Ok(db) = RecordDb::open(db_path) {
+                if let Ok(Some(json)) = db.get_setting("camera_restart_requests") {
+                    if let Ok(mut list) = serde_json::from_str::<Vec<String>>(&json) {
+                        if let Some(pos) = list.iter().position(|n| n == &camera.name) {
+                            list.remove(pos);
+                            if let Ok(j) = serde_json::to_string(&list) {
+                                let _ = db.set_setting("camera_restart_requests", &j);
+                            }
+                            tracing::info!(camera = %camera.name, "restart requested from UI");
+                        }
+                    }
+                }
+            }
+        }
 
         match run_camera_once(
             &camera,
@@ -2687,6 +2703,7 @@ fn run_camera_once(
     };
 
     let started = Instant::now();
+    let mut elapsed_check = Instant::now();
     let last_frame_ms = Arc::new(AtomicU64::new(0));
     let _watchdog = StallWatchdog::spawn(
         source.pid(),
@@ -3065,6 +3082,23 @@ fn run_camera_once(
                                     &options.events,
                                     &camera.name,
                                 );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // M23.2: break out of this loop on a per-camera restart request.
+        if elapsed_check.elapsed() >= std::time::Duration::from_secs(2) {
+            elapsed_check = Instant::now();
+            if let Some(db_path) = &options.db_path {
+                if let Ok(db) = RecordDb::open(db_path) {
+                    if let Ok(Some(json)) = db.get_setting("camera_restart_requests") {
+                        if let Ok(list) = serde_json::from_str::<Vec<String>>(&json) {
+                            if list.contains(&camera.name) {
+                                tracing::info!(camera = %camera.name, "camera loop restarting");
+                                return Ok(());
                             }
                         }
                     }

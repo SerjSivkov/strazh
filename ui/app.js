@@ -2285,6 +2285,7 @@ async function renderSystem() {
     { key: 'decode_ms', label: 'Decode' },
     { key: 'queue', label: 'Queue' },
     { key: 'drops', label: 'Drops' },
+    { key: 'health', label: 'Здоровье' },
   ];
   let sortKey = 'name';
   let sortAsc = true;
@@ -2320,6 +2321,14 @@ async function renderSystem() {
         <td>${(counters.decode_ms || 0).toFixed(0)} мс</td>
         <td>${counters.queue ?? 0}</td>
         <td>${counters.drops || 0}</td>
+        <td>
+          ${(() => {
+            const age = counters.last_frame_time ? Date.now() / 1000 - counters.last_frame_time : 9999;
+            const label = age > 120 ? 'нет кадра' : age > 30 ? 'внимание' : 'ок';
+            const cls = age > 120 ? 'off' : age > 30 ? '' : 'on';
+            return `<span class="badge ${cls}">${label}</span> <button type="button" class="icon-btn" data-restart-cam="${escapeAttr(name)}" title="Перезапустить камеру">↻</button>`;
+          })()}
+        </td>
       </tr>`).join('');
   };
   const tableHeaders = () => sortColumns.map((col) => {
@@ -2463,7 +2472,7 @@ async function renderSystem() {
       <div class="table-scroll">
         <table class="table">
           <thead><tr id="system-cameras-head">${tableHeaders()}</tr></thead>
-          <tbody id="system-cameras-body">${renderTableRows() || '<tr><td colspan="14" class="muted">Нет данных</td></tr>'}</tbody>
+          <tbody id="system-cameras-body">${renderTableRows() || '<tr><td colspan="15" class="muted">Нет данных</td></tr>'}</tbody>
         </table>
       </div>
     </section>
@@ -2487,6 +2496,17 @@ async function renderSystem() {
   });
 
   // M23.1: unified settings tabs.
+  document.getElementById('system-cameras-body')?.addEventListener('click', async (event) => {
+    const btn = event.target.closest('[data-restart-cam]');
+    if (!btn) return;
+    const cam = btn.dataset.restartCam;
+    try {
+      await api(`/api/cameras/${encodeURIComponent(cam)}/restart`, { method: 'POST' });
+      btn.title = 'Запрос отправлен';
+      setTimeout(() => renderSystem(), 3000);
+    } catch (e) { alert(`Не удалось перезапустить камеру: ${e.message}`); }
+  });
+
   document.getElementById('system-tabs')?.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-settings-tab]');
     if (!btn) return;

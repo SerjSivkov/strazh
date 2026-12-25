@@ -643,6 +643,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/settings/export", get(settings_export_handler))
         .route("/api/settings/import", post(settings_import_handler))
         .route("/api/cameras/:camera/frame", get(camera_frame_handler))
+        .route("/api/cameras/:camera/restart", post(camera_restart_handler))
         .route(
             "/api/cameras/:camera/motion",
             get(camera_motion_handler)
@@ -1260,6 +1261,42 @@ fn camera_motion_base(
         .get(camera)
         .map(|camera| camera.motion.clone())
         .ok_or_else(|| ApiError::not_found("camera not found"))
+}
+
+/// Request a single camera loop restart without restarting the process (M23.2).
+async fn camera_restart_handler(
+    State(state): State<ApiState>,
+    AxumPath(camera): AxumPath<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&state, &headers)?;
+    ensure_camera(&state, &camera)?;
+    let db_path = events_db(&state)?;
+    let name = camera.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let mut requests: Vec<String> = db
+            .get_setting("camera_restart_requests")?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
+        if !requests.contains(&name) {
+            requests.push(name);
+            db.set_setting(
+                "camera_restart_requests",
+                &serde_json::to_string(&requests).map_err(|e| ApiError::internal(e.to_string()))?,
+            )?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    auth_log(
+        state.db_path.as_deref(),
+        "system",
+        "camera_restart_requested",
+        &camera,
+    );
+    Ok(Json(serde_json::json!({"success": true, "camera": camera})))
 }
 
 async fn camera_motion_handler(
