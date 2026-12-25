@@ -1,0 +1,92 @@
+name: ui-smoke
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build strazh binary
+        run: cargo build --bin strazh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Playwright Chromium
+        run: |
+          npm init -y >/dev/null
+          npm i -D @playwright/test >/dev/null
+          npx playwright install --with-deps chromium
+
+      - name: Run Strazh API + static UI
+        run: |
+          mkdir -p /tmp/strazh-ui-smoke/media
+          cat > /tmp/strazh-ui-smoke/config.yml <<'EOF'
+          auth:
+            enabled: true
+            user: admin
+            password: smoke-password
+          cameras:
+            smoke_cam:
+              friendly_name: Smoke Camera
+              enabled: false
+              input: rtsp://127.0.0.1:1/none
+              detect:
+                enabled: false
+          EOF
+          ./target/debug/strazh serve \
+            --config /tmp/strazh-ui-smoke/config.yml \
+            --addr 127.0.0.1:5000 \
+            --db-path /tmp/strazh-ui-smoke/media/strazh.db &
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:5000/api/version >/dev/null && break
+            sleep 1
+          done
+
+      - name: Smoke-test pages, login and CSRF
+        run: |
+          node - <<'JS'
+          const { chromium } = require('@playwright/test');
+          (async () => {
+            const browser = await chromium.launch();
+            const page = await browser.newPage();
+            const base = 'http://127.0.0.1:5000';
+            const errors = [];
+            page.on('pageerror', (e) => errors.push(String(e)));
+            await page.goto(base + '/');
+            await page.waitForSelector('#login-form');
+            await page.fill('#login-user', 'admin');
+            await page.fill('#login-password', 'smoke-password');
+            await page.click('#login-submit');
+            await page.waitForSelector('#login-screen[style*="display: none"]');
+            // Login must return a CSRF token; a mutation without it fails.
+            const noCsrf = await page.evaluate(async () => {
+              const r = await fetch('/api/settings/record-cameras', {
+                method: 'PUT', headers: {'Content-Type': 'application/json'},
+                body: '{"cameras":[]}',
+              });
+              return r.status;
+            });
+            if (noCsrf !== 403) throw new Error('expected 403 without CSRF token, got ' + noCsrf);
+            for (const hash of ['#/', '#/events', '#/recordings', '#/multiview', '#/persons', '#/timeline', '#/log', '#/system']) {
+              await page.goto(base + '/' + hash);
+              await page.waitForTimeout(300);
+              const body = await page.locator('#app').innerText();
+              if (!body || body.includes('Ошибка')) throw new Error('bad page ' + hash + ': ' + body.slice(0, 100));
+            }
+            await page.goto(base + '/#/system');
+            await page.waitForSelector('#system-tabs');
+            if (errors.length) throw new Error('page errors: ' + errors.join('; '));
+            console.log('UI smoke OK');
+            await browser.close();
+          })().catch((e) => { console.error(e); process.exit(1); });
+          JS
