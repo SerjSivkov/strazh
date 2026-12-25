@@ -81,15 +81,18 @@ curl -s https://strazh.example.com/api/stats | head -c 200
 Сертификат: Let's Encrypt, SAN `strazh.example.com`, действует до
 2027-03-06.
 
-## Безопасность
+## Безопасность (актуально с 0.4.29)
 
-API пока **без аутентификации**: публичный HTTPS-доступ открывает
-`/api/stats`, `/api/events`, записи и клипы. Перед постоянной
-эксплуатацией нужно одно из:
+В Strazh встроена **форма входа** (логин/пароль, HttpOnly cookie-сессия,
+роли `admin`/`viewer`, CSRF-токен, rate limit, `auth_log`). Включается в
+`auth.enabled: true` (или в каноническом конфиге SQLite). API для клиентов
+дополнительно принимает `Authorization: Bearer <token>` и HTTP Basic.
 
-- basic auth middleware Traefik (`Middleware` + htpasswd secret);
-- token auth в Strazh (`Authorization: Bearer …`);
-- ограничение на уровне ingress/файрвола (только доверенные сети).
+**Не вешайте `basicAuth` middleware Traefik на ingress Strazh** — он
+перехватывает запросы до формы входа и вызывает нативное окно браузера.
+В шаблонном `deploy/k8s/strazh.yaml` аннотация
+`traefik.ingress.kubernetes.io/router.middlewares: default-strazh-auth@kubernetescrd`
+приведена только как исторический пример и на проде снята.
 
 ## Отличия от nvr
 

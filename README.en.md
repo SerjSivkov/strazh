@@ -32,8 +32,9 @@ Frigate. It was started as a lower-CPU alternative to Frigate.
   optional HTTP sidecars.
 - **UI:** cameras (with go2rtc Live), events, recordings, multiview (up to 9
   cameras at once + ZIP download), persons, timeline, logs, system, motion
-  tuner with a mask editor and `detect_fps`; login form (login/password, cookie session),
-  camera groups, renaming, recording/retention controls, "no signal" placeholder.
+  tuner with a mask editor and `detect_fps`; login form (cookie session, admin/viewer
+  roles), camera groups, renaming, recording/retention controls, manual log/recording
+  purge, "no signal" placeholder, RU/EN toggle.
 - **Docker:** Debian-based image, API on `:5000`, healthcheck, example
   docker-compose and k3s/Traefik manifests.
 
@@ -285,7 +286,7 @@ Decisions: [architecture/](architecture/), overview — [docs/04-architecture.md
 
 ## Documentation
 
-- [docs/](docs/) — 75 documents: benchmarks, API, config, deployment, UI.
+- [docs/](docs/) — 76 documents: benchmarks, API, config, deployment, UI, backup (docs/76).
 - [docs/57-docker.md](docs/57-docker.md) — Docker.
 - [docs/58-traefik.md](docs/58-traefik.md) — HTTPS via Traefik.
 - [docs/60-frigate-parity.md](docs/60-frigate-parity.md) — feature coverage.
