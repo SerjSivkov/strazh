@@ -37,7 +37,7 @@
       (`crates/strazh-api/src/lib.rs:1097-1195`) открывает БД 4 раза и делает
       43 `last_segment_time` на запрос, `auth_log`/`CameraState` тоже синхронны.
       Ввести пул соединений или `spawn_blocking` + батч-запрос последних сегментов.
-- [ ] **M24.2** Hot-apply конфига как дельта: watcher (`strazh-cli/src/bin/strazh.rs:1616-1642`)
+- [x] **M24.2** Hot-apply конфига как дельта: watcher (`strazh-cli/src/bin/strazh.rs:1616-1642`)
       перезапускает все `initial_cameras` при любой смене `config.version`;
       новые/удалённые камеры не подхватываются без рестарта. Атомарная обработка
       `camera_restart_requests` (сейчас двойной consume в `run_camera` и

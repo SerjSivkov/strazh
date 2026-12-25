@@ -1640,7 +1640,9 @@ fn run(
     // camera loops so UI setting changes apply without restarting the process.
     if let Some(db_path) = options.db_path.clone() {
         let initial_cameras: Vec<String> = config.cameras.keys().cloned().collect();
+        let watcher_config = Arc::clone(&config);
         std::thread::spawn(move || {
+            let config = watcher_config;
             let mut last_version: Option<i64> = None;
             while !STOP.load(Ordering::Relaxed) {
                 if let Ok(db) = RecordDb::open(&db_path) {
@@ -1651,8 +1653,40 @@ fn run(
                                     config_version = version,
                                     "canonical config changed; restarting camera loops"
                                 );
-                                if let Ok(j) = serde_json::to_string(&initial_cameras) {
-                                    let _ = db.set_setting("camera_restart_requests", &j);
+                                // M24.2: compare canonical config version against the
+                                // last applied one and restart only changed cameras.
+                                let applied = db
+                                    .get_setting("applied_config_version")
+                                    .ok()
+                                    .flatten()
+                                    .and_then(|v| v.parse::<i64>().ok())
+                                    .unwrap_or(0);
+                                if version != applied {
+                                    let mut changed: Vec<String> = Vec::new();
+                                    if let Ok(Some((_, json, _))) = db.get_config() {
+                                        if let Ok(fresh) = NvrConfig::from_json_str(&json) {
+                                            for name in &initial_cameras {
+                                                let prev = config.cameras.get(name);
+                                                let next = fresh.cameras.get(name);
+                                                let prev_json = prev
+                                                    .and_then(|c| serde_json::to_string(c).ok());
+                                                let next_json = next
+                                                    .and_then(|c| serde_json::to_string(c).ok());
+                                                if prev_json != next_json {
+                                                    changed.push(name.clone());
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if !changed.is_empty() {
+                                        if let Ok(j) = serde_json::to_string(&changed) {
+                                            let _ = db.set_setting("camera_restart_requests", &j);
+                                        }
+                                    }
+                                    let _ = db.set_setting(
+                                        "applied_config_version",
+                                        &version.to_string(),
+                                    );
                                 }
                             }
                         }
@@ -2170,7 +2204,9 @@ fn run_camera(
 
     while !STOP.load(Ordering::Relaxed) {
         let started = Instant::now();
-        // M23.2: honor per-camera restart requests from the UI.
+
+        // M24.2: consume restart requests atomically (single consumer) so
+        // camera loops and the inner frame loop cannot double-consume.
         if let Some(db_path) = &options.db_path {
             if let Ok(db) = RecordDb::open(db_path) {
                 if let Ok(Some(json)) = db.get_setting("camera_restart_requests") {
