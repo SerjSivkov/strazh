@@ -1,5 +1,5 @@
 #!/bin/sh
-# Idempotent production redeploy (M23.14).
+# Idempotent production redeploy (M23.14, M24.8: canonical SQLite config per ADR-0017).
 # Pulls the image BEFORE touching the running container; if the pull or
 # health check fails, the current service stays up.
 set -eu
@@ -9,9 +9,12 @@ echo "redeploy: pulling $IMAGE"
 docker pull "$IMAGE"
 
 echo "redeploy: backing up database"
-docker exec strazh strazh db backup \
+if ! docker exec strazh strazh db backup \
   --db /media/frigate/strazh/strazh.db \
-  --output /media/frigate/strazh/backups/pre-redeploy.db || true
+  --output /media/frigate/strazh/backups/pre-redeploy.db; then
+  echo "redeploy: database backup failed; aborting" >&2
+  exit 1
+fi
 
 echo "redeploy: recreating container"
 docker stop strazh
@@ -26,8 +29,7 @@ docker run -d --name strazh \
   -e STRAZH_MODEL=/models/ssdlite_mobilenet_v2.xml \
   -e STRAZH_BIRDSEYE_DIR=/tmp/cache/birdseye \
   -e STRAZH_RECORD=1 \
-  -e STRAZH_RECORD_CAMERAS=gcom_00000034,gcom_00000040,gcom_00000044,gcom_00000092 \
-  -e STRAZH_RETAIN_DAYS=3 \
+  -e STRAZH_RETAIN_DAYS=5 \
   -e STRAZH_DETECTOR=openvino \
   -e STRAZH_MODEL_BIN=/models/ssdlite_mobilenet_v2.bin \
   -e STRAZH_LIVE_URL=https://nvr.cloud-basis.ru:1984 \
@@ -37,12 +39,12 @@ docker run -d --name strazh \
   -e STRAZH_RESTART_SOCK=/var/run/docker.sock \
   -e STRAZH_CONTAINER_NAME=strazh \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  -e STRAZH_TRUSTED_PROXIES=127.0.0.1 \
   -v /sys/fs/cgroup:/sys/fs/cgroup:ro \
   -v /var/lib/docker/containers:/var/lib/docker/containers:ro \
-  -v /opt/strazh/config.yml:/config/config.yml:rw \
   -v /opt/nvr/media:/media/frigate \
   -v /tmp/strazh-docker/models:/models:ro \
-  -v /var/lib/docker/volumes/477e87dfc5505e5cdf8e14a7e70719592bb2c2467a28ddd28d82a573ecd1b971/_data:/config \
+  -v /opt/nvr/strazh-config:/config \
   "$IMAGE"
 
 echo "redeploy: waiting for health"

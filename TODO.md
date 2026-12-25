@@ -63,7 +63,7 @@
       мутирующих запросах (`csrf_middleware`, `lib.rs:402-449`), проверка
       `X-Forwarded-For` по доверенным прокси в rate limit, fail-fast при
       `auth.enabled: true` без учётных данных.
-- [ ] **M24.8** Привести прод-деплой к ADR-0017: убрать конфликтующие монты
+- [x] **M24.8** Привести прод-деплой к ADR-0017: убрать конфликтующие монты
       `/config` (`scripts/redeploy_strazh.sh:42,45`), смонтировать `docker.sock:ro`
       (сейчас `:rw`, расходится с SECURITY.md), убрать `|| true` на бэкапе БД,
       убрать захардкоженный `STRAZH_RECORD_CAMERAS` из скрипта.
