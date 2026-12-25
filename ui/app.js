@@ -2362,10 +2362,10 @@ function hostResourcesHtml(stats) {
       })}
     </div>` : ''}
     <h4 class="section-title">${tt("str.376")}</h4>
-    <table class="container-metrics">
+    <div class="table-wrap"><table class="container-metrics">
       <thead><tr><th>${tt("str.377")}</th><th>CPU</th><th>RAM</th><th>${tt("str.378")}</th></tr></thead>
       <tbody>${containerRows}</tbody>
-    </table>
+    </table></div>
     <p class="muted small">${tt("str.379")}</p>`;
 }
 
@@ -2641,10 +2641,10 @@ async function renderSystem() {
     <section class="panel" data-settings-tab-body="overview">
       <h3 class="section-title">${tt("nav.dashboard")}</h3>
       <div class="table-scroll">
-        <table class="table">
+        <div class="table-wrap"><table class="table">
           <thead><tr id="system-cameras-head">${tableHeaders()}</tr></thead>
           <tbody id="system-cameras-body">${renderTableRows() || `<tr><td colspan="15" class="muted">${tt("common.no_data")}</td></tr>`}</tbody>
-        </table>
+        </table></div>
       </div>
     </section>
     <p class="muted small">
@@ -3591,6 +3591,38 @@ if ('serviceWorker' in navigator) {
 }
 initTheme();
 applyI18n();
+// M24.12: keyboard accessibility for modals (Escape, focus trap, focus restore).
+let lastFocusedBeforeModal = null;
+document.addEventListener('keydown', (event) => {
+  const modal = document.querySelector('.modal-backdrop .modal');
+  if (!modal) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    modal.closest('.modal-backdrop')?.remove();
+    lastFocusedBeforeModal?.focus?.();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const focusable = [...modal.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => !el.disabled && el.offsetParent !== null);
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault(); last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault(); first.focus();
+  }
+});
+const modalObserver = new MutationObserver(() => {
+  const modal = document.querySelector('.modal-backdrop .modal');
+  if (modal && !modal.contains(document.activeElement)) {
+    lastFocusedBeforeModal = document.activeElement;
+    modal.querySelector('input, button, select, textarea, a[href]')?.focus();
+  }
+});
+modalObserver.observe(document.body, { childList: true, subtree: true });
+
 document.getElementById("lang-toggle")?.addEventListener("click", () => setLang(currentLang === "ru" ? "en" : "ru"));
 initLoginForm();
 (async () => {
