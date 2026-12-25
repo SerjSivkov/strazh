@@ -10,6 +10,15 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use thiserror::Error;
 
+impl DbError {
+    /// True for transient SQLITE_BUSY / SQLITE_LOCKED contention (M24.9).
+    pub fn is_busy(&self) -> bool {
+        matches!(self, DbError::Sqlite(rusqlite::Error::SqliteFailure(e, _))
+            if e.code == rusqlite::ErrorCode::DatabaseBusy
+                || e.code == rusqlite::ErrorCode::DatabaseLocked)
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum DbError {
     #[error("sqlite error: {0}")]

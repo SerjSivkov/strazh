@@ -67,7 +67,7 @@
       `/config` (`scripts/redeploy_strazh.sh:42,45`), смонтировать `docker.sock:ro`
       (сейчас `:rw`, расходится с SECURITY.md), убрать `|| true` на бэкапе БД,
       убрать захардкоженный `STRAZH_RECORD_CAMERAS` из скрипта.
-- [ ] **M24.9** Graceful shutdown аудио/record-only потоков по `STOP` и мапинг
+- [x] **M24.9** Graceful shutdown аудио/record-only потоков по `STOP` и мапинг
       `SQLITE_BUSY` в 503/429 вместо 500.
 
 ### UI и доступность

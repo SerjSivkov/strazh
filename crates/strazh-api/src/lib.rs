@@ -84,6 +84,11 @@ impl ApiError {
 
 impl From<DbError> for ApiError {
     fn from(error: DbError) -> Self {
+        // M24.9: SQLite contention is transient — return 503 so clients/proxies
+        // can retry instead of treating it as an internal server error.
+        if error.is_busy() {
+            return Self::unavailable(format!("database error: {error}"));
+        }
         Self::internal(format!("database error: {error}"))
     }
 }
