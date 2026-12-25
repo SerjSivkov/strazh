@@ -2272,6 +2272,9 @@ function hostResourcesHtml(stats) {
       <div class="metric"><span class="metric-label">Архивы</span><strong>${fmtPct(sys.disk_used_percent)}</strong>${sparkline('disk', '#f0a35e')}<span class="muted small">${fmtGb(sys.disk_free_gb)} свободно из ${fmtGb(sys.disk_total_gb)}</span></div>
       <div class="metric"><span class="metric-label">Диск</span><strong>${escapeHtml(sys.disk_path || '—')}</strong><span class="muted small">раздел с записями</span></div>
     </div>
+    ${sys.disk_hours_left != null ? `<div class="muted small" style="margin-top:.5rem;color:${sys.disk_hours_left < 24 ? 'var(--err)' : 'var(--muted)'}">
+      Прогноз: при текущей скорости (~${Number(sys.disk_gib_per_day || 0).toFixed(1)} ГБ/день) архив заполнится примерно через ${sys.disk_hours_left < 48 ? `${Math.round(sys.disk_hours_left)} ч` : `${Math.round(sys.disk_hours_left / 24)} дн.`}
+    </div>` : ''}
     <h4 class="section-title">Потребление по контейнерам</h4>
     <table class="container-metrics">
       <thead><tr><th>Контейнер</th><th>CPU</th><th>RAM</th><th>Доля RAM</th></tr></thead>

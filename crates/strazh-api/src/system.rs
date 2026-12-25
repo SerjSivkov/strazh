@@ -32,6 +32,10 @@ pub struct SystemMetrics {
     pub disk_total_gb: Option<f64>,
     pub disk_free_gb: Option<f64>,
     pub disk_used_percent: Option<f64>,
+    /// Predicted hours until the recordings disk is full (M23.12).
+    pub disk_hours_left: Option<f64>,
+    /// Discard rate in GiB/day derived from recent samples.
+    pub disk_gib_per_day: Option<f64>,
     /// Per-container CPU/RAM, sorted by name. Empty when host cgroups are not mounted.
     pub containers: Vec<ContainerMetrics>,
 }

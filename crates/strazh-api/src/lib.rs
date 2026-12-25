@@ -320,6 +320,8 @@ pub struct ApiState {
     cpu_prev: Arc<Mutex<Option<[u64; 8]>>>,
     /// Previous Docker cgroup sample for per-container CPU usage.
     cgroup_prev: Arc<Mutex<Option<system::CgroupSample>>>,
+    /// Previous (free_gb, timestamp) sample for disk exhaustion prediction (M23.12).
+    disk_prev: Arc<Mutex<Option<(f64, std::time::Instant)>>>,
     /// P0.5: serializes config writes so concurrent PUTs cannot collide.
     config_write_lock: Arc<Mutex<()>>,
     /// Short-lived on-demand frames for disabled cameras.
@@ -386,6 +388,7 @@ impl ApiState {
             birdseye: None,
             cpu_prev: Arc::new(Mutex::new(None)),
             cgroup_prev: Arc::new(Mutex::new(None)),
+            disk_prev: Arc::new(Mutex::new(None)),
             config_write_lock: Arc::new(Mutex::new(())),
             frame_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             sessions: Arc::new(session::SessionStore::default()),
@@ -1649,6 +1652,11 @@ async fn prometheus_handler(State(state): State<ApiState>) -> Response {
             "# HELP strazh_host_ram_percent Host RAM usage.\n# TYPE strazh_host_ram_percent gauge\nstrazh_host_ram_percent {ram:.2}\n"
         ));
     }
+    if let Some(hours) = snapshot.system.disk_hours_left {
+        out.push_str(&format!(
+            "# HELP strazh_disk_hours_left Predicted hours until recordings disk is full.\n# TYPE strazh_disk_hours_left gauge\nstrazh_disk_hours_left {hours:.2}\n"
+        ));
+    }
     if let Some(disk) = snapshot.system.disk_used_percent {
         out.push_str(&format!(
             "# HELP strazh_host_disk_percent Recordings disk usage.\n# TYPE strazh_host_disk_percent gauge\nstrazh_host_disk_percent {disk:.2}\n"
@@ -2323,6 +2331,22 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
     };
     *state.cpu_prev.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
     *state.cgroup_prev.lock().unwrap_or_else(|e| e.into_inner()) = cgroup_now;
+    let mut sys = sys;
+    if let Some(free_gb) = sys.disk_free_gb {
+        let mut prev = state.disk_prev.lock().unwrap_or_else(|e| e.into_inner());
+        let now_ts = std::time::Instant::now();
+        if let Some((prev_free, prev_ts)) = *prev {
+            let dt_secs = now_ts.duration_since(prev_ts).as_secs_f64();
+            if dt_secs >= 10.0 {
+                let rate_gb_per_day = ((prev_free - free_gb) / dt_secs * 86400.0).max(0.0);
+                if rate_gb_per_day > 0.001 {
+                    sys.disk_gib_per_day = Some(rate_gb_per_day);
+                    sys.disk_hours_left = Some(free_gb / rate_gb_per_day * 24.0);
+                }
+            }
+        }
+        *prev = Some((free_gb, now_ts));
+    }
     Json(state.stats.snapshot_json(sys))
 }
 
