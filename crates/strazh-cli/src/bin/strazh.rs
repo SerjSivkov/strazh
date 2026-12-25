@@ -3183,7 +3183,12 @@ fn install_sigint() {}
 
 #[cfg(test)]
 mod tests {
-    use super::record_camera_allowed;
+    use super::{
+        detect_enabled_for, load_effective_config, motion_config_with_override,
+        record_camera_allowed,
+    };
+    use strazh_core::{CameraConfig, MotionConfig};
+    use strazh_record::RecordDb;
 
     #[test]
     fn empty_allow_list_records_all_cameras() {
@@ -3197,6 +3202,68 @@ mod tests {
         assert!(record_camera_allowed(&allow, "cam1"));
         assert!(record_camera_allowed(&allow, "cam3"));
         assert!(!record_camera_allowed(&allow, "cam2"));
+    }
+
+    #[test]
+    fn load_effective_config_prefers_canonical_db() {
+        let dir = std::env::temp_dir().join(format!("strazh_cfg_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("test.db");
+        let yaml_path = dir.join("config.yml");
+        std::fs::write(
+            &yaml_path,
+            "cameras:\n  from_yaml:\n    input: rtsp://yaml\n",
+        )
+        .unwrap();
+        let mut cfg = strazh_core::NvrConfig::default();
+        let mut cam = CameraConfig::default();
+        cam.name = "from_db".into();
+        cam.input = Some("rtsp://db".into());
+        cfg.cameras.insert("from_db".into(), cam);
+        let mut db = RecordDb::open(&db_path).unwrap();
+        db.set_config(&cfg.to_json_string().unwrap()).unwrap();
+        drop(db);
+        let (loaded, raw) =
+            load_effective_config(Some(yaml_path.to_str().unwrap()), Some(&db_path)).unwrap();
+        assert!(loaded.cameras.contains_key("from_db"));
+        assert!(!loaded.cameras.contains_key("from_yaml"));
+        assert!(raw.contains("from_db"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_effective_config_fails_without_sources() {
+        assert!(load_effective_config(None, None).is_err());
+    }
+
+    #[test]
+    fn motion_override_applies_selected_fields() {
+        let base = MotionConfig::default();
+        let cfg = motion_config_with_override(
+            &base,
+            Some(r#"{"threshold": 42, "improve_contrast": true}"#),
+        );
+        assert_eq!(cfg.threshold, 42);
+        assert!(cfg.improve_contrast);
+        // Malformed JSON must fall back to base.
+        let same = motion_config_with_override(&base, Some("{invalid"));
+        assert_eq!(same.threshold, base.threshold);
+    }
+
+    #[test]
+    fn detect_enabled_for_respects_db_overrides() {
+        let dir = std::env::temp_dir().join(format!("strazh_detect_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("test.db");
+        let mut cam = CameraConfig::default();
+        cam.name = "cam1".into();
+        cam.detect.enabled = true;
+        assert!(detect_enabled_for(&cam, Some(&db_path)));
+        let mut db = RecordDb::open(&db_path).unwrap();
+        db.set_setting("camera_state", r#"{"detect_disabled":["cam1"],"disabled":[],"deleted":[],"record_disabled":[],"detect_enabled":[]}"#).unwrap();
+        drop(db);
+        assert!(!detect_enabled_for(&cam, Some(&db_path)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

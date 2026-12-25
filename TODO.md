@@ -88,7 +88,7 @@
 
 ### Тесты и CI
 
-- [ ] **M24.14** Тесты `strazh-cli` runner: сейчас 3 теста на 3046 строк
+- [x] **M24.14** Тесты `strazh-cli` runner: сейчас 3 теста на 3046 строк
       (`strazh.rs:3023-3046`); покрыть `load_effective_config`, `run_camera`,
       `run_camera_once`, `detect_frame`, `run_audio`, `StallWatchdog`.
 - [ ] **M24.15** Тесты API handlers: `camera_frame`, `live_proxy`, `vod`,
