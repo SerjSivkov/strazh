@@ -42,7 +42,6 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ffmpeg \
         ca-certificates \
-        curl \
         tini \
     && rm -rf /var/lib/apt/lists/*
 
@@ -79,6 +78,6 @@ VOLUME ["/config", "/media/frigate"]
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:5000/api/version >/dev/null || exit 1
+    CMD ["/usr/local/bin/strazh", "health"]
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/strazh-entrypoint"]

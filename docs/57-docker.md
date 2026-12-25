@@ -235,3 +235,9 @@ sudo chown -R 1000:1000 /opt/strazh/media /opt/nvr/media /tmp/strazh-docker/mode
 Если конфиг смонтирован `:ro`, редактор конфига через UI (`PUT /api/config`)
 не сможет записать его — используйте канонический конфиг в SQLite
 (`/api/config/canonical`) и уберите монт YAML.
+
+## M21.2 — Меньше runtime-слой
+
+Из runtime-образа удалён `curl`: healthcheck использует встроенную команду
+`strazh health` (GET `/api/version` с таймаутом 3 с). `ca-certificates`
+оставлен — он нужен для TLS в webhooks, Telegram, GenAI и semantic search.

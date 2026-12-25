@@ -642,6 +642,13 @@ enum Command {
         aligned_size: u32,
     },
 
+    /// Lightweight health probe for Docker HEALTHCHECK (M21.2).
+    Health {
+        /// Base URL, default http://127.0.0.1:5000.
+        #[arg(long, default_value = "http://127.0.0.1:5000")]
+        url: String,
+    },
+
     /// Online SQLite backup / restore (M16.1).
     Db {
         #[command(subcommand)]
@@ -993,6 +1000,17 @@ fn main() -> Result<()> {
         Command::Config { action } => match action {
             ConfigAction::Import { config, db } => import_config(&config, &db),
         },
+        Command::Health { url } => {
+            let endpoint = format!("{}/api/version", url.trim_end_matches('/'));
+            let resp = ureq::get(&endpoint)
+                .timeout(std::time::Duration::from_secs(3))
+                .call();
+            match resp {
+                Ok(r) if r.status() == 200 => Ok(()),
+                Ok(r) => anyhow::bail!("health status {}", r.status()),
+                Err(e) => Err(e.into()),
+            }
+        }
         Command::Db { action } => match action {
             DbAction::Backup { db, output } => {
                 strazh_record::RecordDb::backup_to(&db, &output)?;
