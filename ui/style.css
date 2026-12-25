@@ -540,6 +540,20 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   background: #111722 center / cover no-repeat url('/assets/no-signal.svg');
 }
 
+.settings-tab {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: .3rem .9rem;
+  cursor: pointer;
+}
+.settings-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
 .sort-btn {
   background: none;
   border: 0;

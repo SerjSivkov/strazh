@@ -2338,7 +2338,14 @@ async function renderSystem() {
       <div><strong>${Object.keys(cameras).length}</strong><span>камер в stats</span></div>
       <div><strong><a href="/api/config">config</a></strong><span>YAML (basic auth)</span></div>
     </section>
-    <section class="panel" id="host-resources">
+    <div class="row settings-tabs" id="system-tabs" style="margin:.8rem 0;gap:.4rem;flex-wrap:wrap">
+      <button type="button" class="settings-tab active" data-settings-tab="overview">Обзор</button>
+      <button type="button" class="settings-tab" data-settings-tab="recording">Запись</button>
+      <button type="button" class="settings-tab" data-settings-tab="retention">Архив</button>
+      <button type="button" class="settings-tab" data-settings-tab="users">Пользователи</button>
+      <button type="button" class="settings-tab" data-settings-tab="api">API и конфиг</button>
+    </div>
+    <section class="panel" id="host-resources" data-settings-tab-body="overview">
       ${hostResourcesHtml(stats)}
     </section>
     <section class="panel">
@@ -2348,7 +2355,7 @@ async function renderSystem() {
         <button id="strazh-restart" class="danger">Перезапустить Strazh</button>
       </div>
     </section>
-    <section class="panel" id="auth-panel" style="display:none">
+    <section class="panel" id="auth-panel" data-settings-tab-body="users" style="display:none">
       <h3 class="section-title">Пользователи и доступ</h3>
       <div class="muted small" id="auth-status">Смена пароля и управление пользователями (роли admin / viewer).</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
@@ -2366,7 +2373,7 @@ async function renderSystem() {
       <div class="muted small" style="margin-top:.6rem">Журнал входа:</div>
       <div id="auth-log" class="muted small" style="margin-top:.3rem"></div>
     </section>
-    <section class="panel">
+    <section class="panel" data-settings-tab-body="recording">
       <h3 class="section-title">Настройки записи на диск</h3>
       <div class="muted small" id="record-settings-status">
         Источник: ${escapeHtml(recSettings.source)} · выбранных камер: ${recSettings.cameras.length} из ${recSettings.all.length}
@@ -2389,7 +2396,7 @@ async function renderSystem() {
         Пустой выбор = запись всех камер. Изменения применяются при перезапуске камер/сервиса.
       </div>
     </section>
-    <section class="panel">
+    <section class="panel" data-settings-tab-body="retention">
       <h3 class="section-title">Хранение архивов</h3>
       <div class="row" style="align-items:center;flex-wrap:wrap">
         <label>Хранить дней: <input type="number" id="retention-days" min="1" max="365" value="${retention.days}" style="width:5rem"></label>
@@ -2416,7 +2423,7 @@ async function renderSystem() {
         <button id="retention-cam-save">Сохранить сроки камер</button>
       </div>
     </section>
-    <section class="panel" id="camera-add-panel" style="display:none">
+    <section class="panel" id="camera-add-panel" data-settings-tab-body="api" style="display:none">
       <h3 class="section-title">Добавить камеру</h3>
       <div class="muted small" id="camera-add-status">Камера добавляется в канонический конфиг SQLite; после сохранения перезапустите Strazh.</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
@@ -2429,7 +2436,7 @@ async function renderSystem() {
         <button id="cam-new-add" type="button">Добавить камеру</button>
       </div>
     </section>
-    <section class="panel">
+    <section class="panel" data-settings-tab-body="api">
       <h3 class="section-title">Экспорт / импорт настроек</h3>
       <div class="muted small" id="settings-io-status">Настройки камер, групп, порядка, записи и хранения в JSON (без секретов).</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
@@ -2438,7 +2445,7 @@ async function renderSystem() {
         <button id="settings-import" type="button">Импортировать JSON</button>
       </div>
     </section>
-    <section class="panel">
+    <section class="panel" data-settings-tab-body="api">
       <h3 class="section-title">Редактор конфига (YAML)</h3>
       <div class="muted small" id="config-editor-status">
         Изменения проверяются и сохраняются с бэкапом; применяются после перезапуска Strazh.
@@ -2451,7 +2458,7 @@ async function renderSystem() {
         <a class="button" href="/api/config" target="_blank" rel="noopener">Открыть YAML</a>
       </div>
     </section>
-    <section class="panel">
+    <section class="panel" data-settings-tab-body="overview">
       <h3 class="section-title">Камеры</h3>
       <div class="table-scroll">
         <table class="table">
@@ -2477,6 +2484,25 @@ async function renderSystem() {
     document.getElementById('system-cameras-head').innerHTML = tableHeaders();
     document.getElementById('system-cameras-body').innerHTML =
       renderTableRows() || '<tr><td colspan="10" class="muted">Нет данных</td></tr>';
+  });
+
+  // M23.1: unified settings tabs.
+  document.getElementById('system-tabs')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-settings-tab]');
+    if (!btn) return;
+    const tab = btn.dataset.settingsTab;
+    for (const b of document.querySelectorAll('[data-settings-tab]')) b.classList.toggle('active', b === btn);
+    for (const el of document.querySelectorAll('[data-settings-tab-body]')) {
+      const show = el.dataset.settingsTabBody === tab;
+      el.style.display = show ? '' : 'none';
+    }
+    const authPanel = document.getElementById('auth-panel');
+    if (authPanel && authPanel.style.display !== 'none') {
+      // Keep hidden when not an authenticated admin.
+      fetch('/api/auth/session').then(r => r.json()).then(info => {
+        if (info.role !== 'admin') authPanel.style.display = 'none';
+      }).catch(() => { authPanel.style.display = 'none'; });
+    }
   });
 
   // Users, roles and password change (M18.1).
