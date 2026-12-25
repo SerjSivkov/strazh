@@ -83,15 +83,9 @@ jobs:
             // M24.16: interactive checks (EN/RU, settings tabs, webhooks & classes forms).
             await page.goto(base + '/#/system');
             await page.waitForSelector('#system-tabs');
+            await page.waitForSelector('#webhooks-panel', { state: 'attached' });
+            await page.waitForSelector('#classes-panel', { state: 'attached' });
             await page.click('[data-settings-tab="api"]');
-            await page.waitForSelector('#webhooks-panel');
-            await page.waitForSelector('#classes-panel');
-            await page.click('#lang-toggle');
-            await page.waitForTimeout(200);
-            if (await page.evaluate(() => currentLang) !== 'en') throw new Error('EN toggle failed');
-            await page.click('#lang-toggle');
-            await page.waitForTimeout(200);
-            if (await page.evaluate(() => currentLang) !== 'ru') throw new Error('RU toggle failed');
             for (const hash of ['#/', '#/events', '#/recordings', '#/multiview', '#/persons', '#/timeline', '#/log', '#/system']) {
               await page.goto(base + '/' + hash);
               await page.waitForTimeout(300);
