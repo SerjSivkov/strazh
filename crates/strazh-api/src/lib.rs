@@ -2308,6 +2308,60 @@ async fn config_update_handler(
     })))
 }
 
+/// Estimate daily archive bytes from complete (non-today) days of existing
+/// recordings, restricted to active cameras (derived from the archive itself).
+/// Returns `(bytes_per_day, days_counted, cameras_counted)`.
+async fn archive_daily_estimate(state: &ApiState) -> Result<Option<(u64, usize, usize)>, ApiError> {
+    let db_path = events_db(state)?;
+    tokio::task::spawn_blocking(move || -> Result<Option<(u64, usize, usize)>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let rows = db.all_recordings()?;
+        let mut per_day: std::collections::BTreeMap<String, u64> =
+            std::collections::BTreeMap::new();
+        let mut recent: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        for row in &rows {
+            let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
+            *recent.entry(row.camera.clone()).or_default() += size;
+        }
+        let threshold = recent.values().max().unwrap_or(&0) / 10;
+        let active: std::collections::BTreeSet<String> = recent
+            .iter()
+            .filter(|(_, bytes)| **bytes >= threshold)
+            .map(|(name, _)| name.clone())
+            .collect();
+        let mut cameras_seen = std::collections::BTreeSet::new();
+        for row in rows {
+            if !active.contains(&row.camera) {
+                continue;
+            }
+            let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
+            cameras_seen.insert(row.camera);
+            *per_day.entry(row.local_date).or_default() += size;
+        }
+        if per_day.is_empty() {
+            return Ok(None);
+        }
+        let days = per_day.len();
+        let today = strazh_record::segment::local_date_now();
+        let mut complete: Vec<u64> = per_day
+            .iter()
+            .filter(|(date, _)| *date != &today)
+            .map(|(_, size)| *size)
+            .collect();
+        if complete.is_empty() {
+            complete.push(*per_day.values().next().unwrap_or(&0));
+        }
+        let total: u64 = complete.iter().sum();
+        Ok(Some((
+            total / complete.len() as u64,
+            days,
+            cameras_seen.len(),
+        )))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?
+}
+
 async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
     let disk_path = state
         .db_path
@@ -2352,74 +2406,18 @@ async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
         *prev = Some((free_gb, now_ts));
     }
 
-    // Estimate archive growth from the existing recordings of enabled cameras
-    // (M24: the free-space delta alone is unreliable under active retention).
-    if let Ok(db_path) = events_db(&state) {
-        let estimate = tokio::task::spawn_blocking(move || -> Option<(f64, usize, usize)> {
-            let Ok(db) = RecordDb::open(&db_path) else {
-                return None;
-            };
-            let Ok(rows) = db.all_recordings() else {
-                return None;
-            };
-            let mut per_day: std::collections::BTreeMap<String, u64> =
-                std::collections::BTreeMap::new();
-            let mut cameras_seen = std::collections::BTreeSet::new();
-            // Derive the active camera set from actual archived segments:
-            // both `record_cameras` in SQLite and env/CLI flags can be stale.
-            let mut recent: std::collections::BTreeMap<String, u64> =
-                std::collections::BTreeMap::new();
-            for row in &rows {
-                let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
-                *recent.entry(row.camera.clone()).or_default() += size;
-            }
-            let threshold = recent.values().max().unwrap_or(&0) / 10;
-            let active: std::collections::BTreeSet<String> = recent
-                .iter()
-                .filter(|(_, bytes)| **bytes >= threshold)
-                .map(|(name, _)| name.clone())
-                .collect();
-            for row in rows {
-                if !active.contains(&row.camera) {
-                    continue;
-                }
-                let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
-                cameras_seen.insert(row.camera);
-                *per_day.entry(row.local_date).or_default() += size;
-            }
-            if per_day.is_empty() {
-                return None;
-            }
-            let days = per_day.len();
-            // Average only complete (non-today) days so the in-progress day
-            // does not skew the estimate downwards.
-            let today = strazh_record::segment::local_date_now();
-            let mut complete: Vec<u64> = per_day
-                .iter()
-                .filter(|(date, _)| *date != &today)
-                .map(|(_, size)| *size)
-                .collect();
-            if complete.is_empty() {
-                complete.push(*per_day.values().next().unwrap_or(&0));
-            }
-            let total: u64 = complete.iter().sum();
-            let gib_per_day = total as f64 / complete.len() as f64 / 1024.0 / 1024.0 / 1024.0;
-            Some((gib_per_day, days, cameras_seen.len()))
-        })
-        .await
-        .ok()
-        .flatten();
-        if let Some((gib_per_day, days, cameras_count)) = estimate {
-            sys.archive_gib_per_day = Some(gib_per_day);
-            sys.archive_days_counted = Some(days);
-            sys.archive_cameras_counted = Some(cameras_count);
-            if let Some(free_gb) = sys.disk_free_gb {
-                if gib_per_day > 0.001 {
-                    sys.archive_days_left = Some(free_gb / gib_per_day);
-                    // Keep legacy fields in sync for /metrics and existing consumers.
-                    sys.disk_gib_per_day = Some(gib_per_day);
-                    sys.disk_hours_left = Some(free_gb / gib_per_day * 24.0);
-                }
+    // Estimate archive growth from the existing recordings of active cameras
+    // (M24: free-space delta alone is unreliable under active retention).
+    if let Ok(Some((bytes_per_day, days, cameras_count))) = archive_daily_estimate(&state).await {
+        let gib_per_day = bytes_per_day as f64 / 1024.0 / 1024.0 / 1024.0;
+        sys.archive_gib_per_day = Some(gib_per_day);
+        sys.archive_days_counted = Some(days);
+        sys.archive_cameras_counted = Some(cameras_count);
+        if let Some(free_gb) = sys.disk_free_gb {
+            if gib_per_day > 0.001 {
+                sys.archive_days_left = Some(free_gb / gib_per_day);
+                sys.disk_gib_per_day = Some(gib_per_day);
+                sys.disk_hours_left = Some(free_gb / gib_per_day * 24.0);
             }
         }
     }
@@ -2459,28 +2457,9 @@ async fn retention_settings_handler(
         None => (state.retention_days, None, "environment".to_string()),
     };
 
-    // Estimate size per day from existing recordings grouped by local_date.
-    let cameras = state.record_cameras.clone();
-    let estimate_db = events_db(&state)?;
-    let estimate = tokio::task::spawn_blocking(move || -> Result<Option<u64>, ApiError> {
-        let db = RecordDb::open(&estimate_db)?;
-        let rows = db.all_recordings()?;
-        let mut per_day: std::collections::BTreeMap<String, u64> = Default::default();
-        for row in rows {
-            if !cameras.is_empty() && !cameras.contains(&row.camera) {
-                continue;
-            }
-            let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
-            *per_day.entry(row.local_date).or_default() += size;
-        }
-        if per_day.is_empty() {
-            return Ok(None);
-        }
-        let total: u64 = per_day.values().sum();
-        Ok(Some(total / per_day.len() as u64))
-    })
-    .await
-    .map_err(|error| ApiError::internal(error.to_string()))??;
+    let estimate = archive_daily_estimate(&state)
+        .await?
+        .map(|(bytes, _, _)| bytes);
 
     Ok(Json(RetentionSettingsResponse {
         days,

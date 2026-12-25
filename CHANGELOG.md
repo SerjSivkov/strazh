@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+## [0.4.52] — 2026-12-25
+
+### Исправления
+- Оценка архива в блоке «Хранение архивов» (`/api/settings/retention`)
+  использует тот же расчёт по полным дням и активным камерам, что и прогноз
+  свободного места на «Система».
+
 ## [0.4.51] — 2026-12-25
 
 ### Исправления
@@ -483,7 +490,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.51...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.52...HEAD
+[0.4.52]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.52
 [0.4.51]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.51
 [0.4.50]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.50
 [0.4.49]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.49
