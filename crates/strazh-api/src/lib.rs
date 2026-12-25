@@ -7281,4 +7281,122 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
+    // M24.15: handler-level coverage for new M22/M24 endpoints.
+    #[tokio::test]
+    async fn webhooks_settings_validate_url() {
+        let state = test_state();
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/webhooks")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"enabled":true,"url":"ftp://bad"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/settings/webhooks")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn classes_and_crop_validate_inputs() {
+        let mut state = test_state();
+        let dir = std::env::temp_dir().join(format!("strazh_api_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        state.db_path = Some(dir.join("test.db"));
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/classes")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut state = test_state();
+        state.db_path = Some(dir.join("test.db"));
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/api/events/bulk/classify")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"ids":[],"key":"face","value":"John"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/events/missing/crop.jpg")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn vod_download_validates_camera_limit() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/vod/download?cameras=a,b,c,d,e,f,g,h,i,j&start=1&end=2")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn prometheus_handler_exposes_up() {
+        let response = router(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/metrics")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(String::from_utf8_lossy(&body).contains("strazh_up 1"));
+    }
+
+    #[tokio::test]
+    async fn basic_mutation_requires_same_origin() {
+        let state = auth_state();
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/settings/retention")
+                    .header("authorization", "Basic YWRtaW46c2VjcmV0")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"days":5}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
 }

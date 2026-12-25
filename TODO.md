@@ -91,7 +91,7 @@
 - [x] **M24.14** Тесты `strazh-cli` runner: сейчас 3 теста на 3046 строк
       (`strazh.rs:3023-3046`); покрыть `load_effective_config`, `run_camera`,
       `run_camera_once`, `detect_frame`, `run_audio`, `StallWatchdog`.
-- [ ] **M24.15** Тесты API handlers: `camera_frame`, `live_proxy`, `vod`,
+- [x] **M24.15** Тесты API handlers: `camera_frame`, `live_proxy`, `vod`,
       `vod_download` (ZIP), `camera_restart`, `events_search`, `settings_import/export`,
       `log`, `prometheus_handler`; feature-gated тесты ORT/OpenVINO.
 - [ ] **M24.16** UI-тесты: `node --check` в `ci.yml`, JS unit-тесты для
