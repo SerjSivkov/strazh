@@ -147,6 +147,20 @@ impl FfmpegConfig {
             .or_else(|| self.inputs.first())
     }
 
+    /// All distinct inputs with the `detect` role (M22.2). Falls back to the
+    /// first input when no explicit `detect` role is present.
+    pub fn detect_inputs(&self) -> Vec<&FfmpegInput> {
+        let explicit: Vec<&FfmpegInput> = self
+            .inputs
+            .iter()
+            .filter(|input| input.has_role(CameraRole::Detect) && !input.path.is_empty())
+            .collect();
+        if !explicit.is_empty() {
+            return explicit;
+        }
+        self.inputs.iter().take(1).collect()
+    }
+
     /// First input with the `record` role (M20.2), if distinct from detect.
     pub fn record_input(&self) -> Option<&FfmpegInput> {
         let detect = self.detect_input();
@@ -732,6 +746,11 @@ pub struct CameraConfig {
 impl CameraConfig {
     pub fn detect_input(&self) -> Option<&FfmpegInput> {
         self.ffmpeg.detect_input()
+    }
+
+    /// All detect inputs for this camera (M22.2).
+    pub fn detect_inputs(&self) -> Vec<&FfmpegInput> {
+        self.ffmpeg.detect_inputs()
     }
 
     /// Input URL: `ffmpeg.inputs[detect].path`, else the first input, else the

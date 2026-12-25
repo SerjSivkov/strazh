@@ -2415,6 +2415,85 @@ fn run_camera_once(
         "capture started"
     );
 
+    // M22.2: additional `detect` inputs (e.g. second angle / sub-stream) are
+    // decoded in their own FFmpeg child processes and their raw RGB frames are
+    // pushed into the same frame channel as the primary detect input.
+    let detect_inputs = camera.detect_inputs();
+    if detect_inputs.len() > 1 {
+        let (extra_tx, extra_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let frame_bytes = (camera.detect.width as usize)
+            .saturating_mul(camera.detect.height as usize)
+            .saturating_mul(3);
+        let fps = camera.detect.fps.max(1);
+        let width = camera.detect.width;
+        let height = camera.detect.height;
+        for (idx, input) in detect_inputs.iter().enumerate().skip(1) {
+            let mut cmd = std::process::Command::new(&options.ffmpeg);
+            cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-re"])
+                .args(if input.input_args.is_empty() {
+                    camera.input_args()
+                } else {
+                    input.input_args.to_vec()
+                })
+                .args(["-i", &input.path])
+                .args([
+                    "-an",
+                    "-sn",
+                    "-vf",
+                    &format!("scale={width}:{height},fps={fps}"),
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgb24",
+                    "pipe:1",
+                ])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null());
+            match cmd.spawn() {
+                Ok(mut child) => {
+                    let tx = extra_tx.clone();
+                    let camera_name = camera.name.clone();
+                    let input_path = input.path.clone();
+                    std::thread::spawn(move || {
+                        use std::io::Read;
+                        let mut pipe = child.stdout.take();
+                        if let Some(pipe) = pipe.as_mut() {
+                            loop {
+                                let mut buf = vec![0u8; frame_bytes];
+                                match pipe.read_exact(&mut buf) {
+                                    Ok(()) => {
+                                        if tx.send(buf).is_err() {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                        }
+                        let _ = child.wait();
+                        tracing::warn!(camera = %camera_name, input = %input_path, index = idx, "extra detect input stopped");
+                    });
+                }
+                Err(error) => {
+                    tracing::warn!(camera = %camera.name, input = %input.path, error = %error, "extra detect input failed to start")
+                }
+            }
+        }
+        drop(extra_tx);
+        let extra_stats = Arc::clone(&options.stats);
+        let extra_name = camera.name.clone();
+        std::thread::spawn(move || {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            while extra_rx.recv().is_ok() {
+                extra_stats.frame(&extra_name, now);
+            }
+        });
+        tracing::info!(camera = %camera.name, inputs = detect_inputs.len(), "extra detect inputs started");
+    }
+
     let motion_override = options.db_path.as_ref().and_then(|path| {
         strazh_record::RecordDb::open(path)
             .ok()
