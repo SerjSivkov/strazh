@@ -652,6 +652,9 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
+        .route("/api/v2/status", get(version_handler))
+        .route("/api/openapi.json", get(openapi_handler))
+        .route("/api/v2/openapi.json", get(openapi_handler))
         .route("/api/auth/login", post(auth_login_handler))
         .route("/api/auth/logout", post(auth_logout_handler))
         .route("/api/auth/session", get(auth_session_handler))
@@ -1533,6 +1536,99 @@ li{{margin:.35rem 0}}
 struct VersionResponse {
     service: &'static str,
     version: &'static str,
+}
+
+/// OpenAPI 3.0 specification for the documented public API (M23.9).
+fn openapi_spec() -> serde_json::Value {
+    use serde_json::json;
+    let routes: &[(&str, &str, &str)] = &[
+        ("/api/version", "get", "Service version"),
+        ("/api/v2/status", "get", "Service version (v2 alias)"),
+        ("/api/openapi.json", "get", "OpenAPI specification"),
+        ("/api/cameras", "get", "List cameras (effective state)"),
+        (
+            "/api/cameras",
+            "post",
+            "Add camera to canonical SQLite config",
+        ),
+        (
+            "/api/stats",
+            "get",
+            "Per-camera counters and system resources",
+        ),
+        ("/api/events", "get", "List events with filters"),
+        ("/api/events/purge", "post", "Delete events in a date range"),
+        (
+            "/api/recordings/count",
+            "get",
+            "Count recording segments in a range",
+        ),
+        (
+            "/api/recordings/purge",
+            "post",
+            "Delete recording segments in a range",
+        ),
+        (
+            "/api/settings/record-cameras",
+            "get",
+            "Recording allow-list",
+        ),
+        ("/api/settings/retention", "get", "Retention settings"),
+        ("/api/settings/camera-order", "get", "Camera display order"),
+        ("/api/settings/camera-names", "get", "Camera display names"),
+        ("/api/settings/camera-groups", "get", "Camera groups"),
+        (
+            "/api/settings/camera-state",
+            "get",
+            "Camera disabled/deleted/record/detect state",
+        ),
+        (
+            "/api/settings/export",
+            "get",
+            "Export all user settings as JSON",
+        ),
+        (
+            "/api/settings/import",
+            "post",
+            "Import user settings from JSON",
+        ),
+        ("/api/config/canonical", "get", "Canonical config in SQLite"),
+        (
+            "/api/auth/login",
+            "post",
+            "Login (cookie session + CSRF token)",
+        ),
+        ("/api/auth/logout", "post", "Logout"),
+        ("/api/auth/session", "get", "Current session info"),
+        ("/api/auth/users", "get", "List users (admin)"),
+        ("/api/auth/log", "get", "Auth event log (admin)"),
+        ("/api/system/restart", "post", "Restart Strazh (admin)"),
+    ];
+    let mut paths = serde_json::Map::new();
+    for (path, method, summary) in routes {
+        let entry = paths
+            .entry((*path).to_string())
+            .or_insert_with(|| serde_json::Map::new().into());
+        if let Some(obj) = entry.as_object_mut() {
+            obj.insert(
+                (*method).to_string(),
+                json!({"summary": summary, "responses": {"200": {"description": "OK"}}}),
+            );
+        }
+    }
+    json!({
+        "openapi": "3.0.3",
+        "info": {
+            "title": "Strazh NVR API",
+            "version": "2.0.0",
+            "description": "Frigate-inspired NVR API. Cookie sessions require X-CSRF-Token for mutations; API clients may use Bearer token or Basic auth."
+        },
+        "paths": paths,
+    })
+}
+
+async fn openapi_handler() -> Json<serde_json::Value> {
+    Json(openapi_spec())
 }
 
 async fn version_handler() -> Json<VersionResponse> {
