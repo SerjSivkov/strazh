@@ -174,7 +174,9 @@ impl RecordDb {
         };
         if !schema_ok {
             if let Err(e) = db.init() {
-                note_error(&e);
+                if let DbError::Sqlite(ref sqlite_err) = e {
+                    note_error(sqlite_err);
+                }
                 return Err(e);
             }
             guard.insert(key);
