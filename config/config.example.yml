@@ -14,6 +14,16 @@ auth:
   # Секреты не коммитьте: !env STRAZH_ADMIN_PASSWORD или переменная
   # STRAZH_ADMIN_PASSWORD (приоритет над файлом, не попадает в БД).
 
+# Исходящие webhooks (M20.4, M22.5). Настраиваются также в UI:
+# «Система» → «API и конфиг» → «Webhooks» (применяется без рестарта).
+webhooks:
+  enabled: false
+  url: ""
+  secret: ""            # заголовок X-Strazh-Secret; секрет держите в !env
+  labels: []            # пусто = все события; например [person, car, sound]
+  started_only: false
+  timeout_secs: 5
+
 mqtt:
   enabled: false
 

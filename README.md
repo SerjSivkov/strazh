@@ -142,7 +142,7 @@ STRAZH_DETECTOR=openvino docker compose up -d
 ```
 
 Другие варианты: `yolo`, `face`, `lpr`, `all` — см. `./scripts/download-models.sh`.
-Путь к моделям меняется через `STRAZH_MODELS_DIR`.
+`STRAZH_MODELS_DIR` задаёт каталог загрузки для `download-models.sh`; контейнер читает модели из `/models` (при необходимости смонтируйте его отдельно).
 
 ### Локальная сборка
 
