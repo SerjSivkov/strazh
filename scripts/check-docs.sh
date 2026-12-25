@@ -66,7 +66,9 @@ for f in docs/[0-9][0-9]-*.md; do
     target="${link%%#*}"
     [ -e "docs/$target" ] || BROKEN="$BROKEN$f -> $link
 "
-  done < <(grep -oE '\]\(([^)]+)\)' "$f" | sed -E 's/^\]\((.*)\)$/\1/' || true)
+  done <<EOF
+$(grep -oE '\]\(([^)]+)\)' "$f" | sed -E 's/^\]\((.*)\)$/\1/' || true)
+EOF
 done
 if [ -n "$BROKEN" ]; then
   echo "check-docs: broken local links:" >&2
