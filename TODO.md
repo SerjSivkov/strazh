@@ -25,21 +25,6 @@
 
 - [ ] **M21.3** arm64-образ: проверить на реальном ARM-хосте (сборка multiarch уже есть).
 
-## M22. Функционал (оставшиеся пробелы по Frigate)
-
-- [x] **M22.1** Classes/training UI: словарь классов (`GET/PUT /api/classes`),
-      массовая классификация (`PATCH /api/events/bulk/classify`), редактор
-      JSON-карты на вкладке «API и конфиг».
-- [x] **M22.2** Несколько `detect`-входов на камеру: `FfmpegConfig::detect_inputs()`,
-      дополнительные FFmpeg-процессы с подсчётом кадров в `/api/stats`.
-- [x] **M22.3** Object cropping/export: `GET /api/events/:id/crop.jpg` по
-      `box_norm` с паддингом, превью и кнопка скачивания в карточке события.
-- [x] **M22.4** Face training UI + reprocess: `POST /api/persons/:id/train`
-      (загрузка фото, сохранение в галерею и `face_embeddings`),
-      `POST /api/persons/reprocess`, кнопки в разделе «Персоны».
-- [x] **M22.5** Webhooks UI: `GET/PUT /api/settings/webhooks` + форма на вкладке
-      «API и конфиг», hot-apply `WebhookSender` без рестарта.
-
 ## M24. Производительность, надёжность и качество (по аудиту 0.4.49)
 
 Контекст: ~27.8k LOC Rust (12 crates), ~4.9k LOC UI, 76 docs, 17 ADR, прод на
