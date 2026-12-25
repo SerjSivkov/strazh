@@ -1,12 +1,12 @@
 // Strazh service worker (M14.3).
 // Network-first for the UI shell so upgrades are picked up immediately;
 // API and media requests are always live (never cached).
-const CACHE = 'strazh-shell-v15';
+const CACHE = 'strazh-shell-v16';
 const SHELL = [
   '/',
-  '/assets/app.js?v=0.4.52',
-  '/assets/i18n.js?v=0.4.52',
-  '/assets/style.css?v=0.4.52',
+  '/assets/app.js?v=0.4.53',
+  '/assets/i18n.js?v=0.4.53',
+  '/assets/style.css?v=0.4.53',
   '/assets/hls.min.js',
   '/assets/favicon.svg',
   '/assets/no-signal.svg',

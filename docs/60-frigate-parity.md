@@ -1,7 +1,7 @@
 # Frigate → Strazh: feature coverage
 
 Сравнение возможностей Frigate 0.19 (репозиторий обновлён 2026-12-18,
-`aa063a28d`) и Strazh **0.4.49** (2026-12-25). Таблица — **рабочий чеклист**:
+`aa063a28d`) и Strazh **0.4.53** (2026-12-25). Таблица — **рабочий чеклист**:
 отмечайте `да` после реализации и коммита, `часть` для частичной поддержки,
 `нет` для отсутствия, `n/a` — архитектурное отличие. Ссылки ведут в
 документацию/код Strazh и [TODO.md](../TODO.md).
@@ -16,7 +16,7 @@
 | In-process libav decode | нет | M21.4: нет libav-dev в образе, ADR-0002 |
 | fps/reconnect/stall watchdog | да | supervisor + stall timeout, `docs/13-runner.md` |
 | Metrics fps/skipped/decode/queue/drops | да | `skipped`, `decode_ms`, `queue`, `drops` в `/api/stats` и таблице «Система» (M20.3) |
-| Multiple ffmpeg inputs per camera | часть | отдельный `record`-вход в своём FFmpeg-процессе (M20.2); несколько detect-входов — нет |
+| Multiple ffmpeg inputs per camera | да | отдельный `record`-вход (M20.2) и несколько `detect`-входов (M22.2) в своих FFmpeg-процессах |
 | PTZ/autotracking | нет | M22.6, отдельный ADR, нужны PTZ-камеры для теста |
 
 ## Детекция
@@ -51,7 +51,7 @@
 | Delete event | да | `DELETE /api/events/{id}` + bulk delete |
 | Review status / timeline | да | `/api/timeline` + UI (2026-12-18) |
 | Semantic search | да | `semantic_search:` HTTP-сайдкар, `event_embeddings`, `GET /api/events/search` (M11.7) |
-| Object classification (custom) | да | `PATCH /api/events/{id}/attributes`, поле `model:value`, подсказка в UI |
+| Object classification (custom) | да | `PATCH /api/events/{id}/attributes`, `GET/PUT /api/classes`, `PATCH /api/events/bulk/classify`, редактор словаря в UI (M22.1) |
 | LPR | да | `strazh-lpr` (YOLOv9 + PaddleOCR), `recognized_license_plate`, `PATCH /api/events/{id}/plate`, `known_plates`, `format:` regex (ADR-0015, docs/63) |
 | Audio detection / transcription | да | `strazh-audio`, PCM/RMS/dBFS, `transcription:` sidecar (`events.data.transcript`, docs/73), встроенный `classifier_url: builtin` для bark/speech/yell (M20.13) или внешний sidecar |
 
@@ -63,7 +63,7 @@
 | Face alignment (5-point) | да | similarity transform |
 | Face embeddings (FaceNet/ArcFace) | да | ONNX Runtime, прод на FaceNet small ONNX (docs/48) |
 | Face library + sub_label | да | SQLite + `/api/faces`, `/api/sub_labels` (docs/47) |
-| Face training UI + reprocess | нет | синхронизация из каталога + рестарт (M22.4) |
+| Face training UI + reprocess | да | `POST /api/persons/:id/train`, `POST /api/persons/reprocess`, кнопки в «Персонах» (M22.4) |
 | Blur confidence filter | да | Лапласиан на выровненном лице, `face_recognition.blur_confidence_filter` (M20.9) |
 | GenAI / notifications | да | `genai:` HTTP-сайдкар → `data.genai`, GenAI-описание в Telegram-уведомлениях (ADR-0014, M13.5) |
 | Telegram-уведомления по персонам | да | `telegram:` конфиг, `STRAZH_TELEGRAM_TOKEN` читается из env (M17.4) |
@@ -82,7 +82,7 @@
 | Multiview + ZIP-выгрузка клипов | да | `#/multiview`, до 9 камер, `GET /api/vod/download` (docs/71) |
 | nginx-vod manifest / bootstrap ladder | нет | упрощённый HLS (M22.8) |
 | HTTP Range для clip.mp4 | да | 206/416, `Accept-Ranges`, `Content-Range` (M13.2); аудио сохраняется при `-c copy`, аудио-анализ на обрезку — нет |
-| Object clipping/export UI | часть | event clip + preview timelapse через API/UI, автоматический object cropping — нет |
+| Object clipping/export UI | да | `GET /api/events/:id/crop.jpg` по `box_norm`, превью и скачивание в карточке события (M22.3) |
 | Timeline/review UI | да | разделы «Таймлайн» и «События», review-кнопки |
 | Cloud storage / SMB shares | нет | M22.9 |
 
@@ -105,7 +105,7 @@
 | WebSocket `/ws` | да | `docs/44` |
 | Auth / roles / users (API) | да | форма входа, cookie-сессия, роли `admin`/`viewer`, PBKDF2, `X-CSRF-Token` + Origin, rate limit, `auth_log`, Basic/Bearer для API (M18.1/M18.2) |
 | Self-restart `/api/system/restart` | да | opt-in через `STRAZH_RESTART_SOCK`, admin-only, кнопка на странице «Система» |
-| Webhooks / notifications | да | MQTT, Telegram, `webhooks:` POST JSON с фильтром по label и `X-Strazh-Secret` (M20.4) |
+| Webhooks / notifications | да | MQTT, Telegram, `webhooks:` POST JSON, `X-Strazh-Secret`; UI + hot-apply (M20.4, M22.5) |
 | Home Assistant integration | часть | MQTT-совместимость (topic prefix) |
 | Frigate++, Plus model upload | нет | n/a для локального NVR |
 
@@ -125,7 +125,7 @@
 | Config editor UI | да | textarea на странице «Система», `GET/PUT /api/config` с merge секретов, бэкап; YAML опционален с M17 |
 | Settings (auth/users/roles/profiles) | да | запись, retention, камеры/группы/порядок/имена, пользователи/роли, добавление камеры, экспорт/импорт JSON в UI (M18.1, M19.3) |
 | Search / Explore / Review | да | review-кнопки, таймлайн, семантический поиск (M11.7) |
-| Classification training UI | нет | атрибуты `model:value` через API/UI, training UI — M22.1 |
+| Classification training UI | да | словарь классов + массовая классификация (M22.1); дообучение детектора — отдельная задача |
 | PWA / i18n / themes | часть | PWA (manifest + service worker) и dark/light тема есть; i18n нет (M19.1), drag&drop вершин масок — M19.2 |
 | Timeline / review workflow | да | раздел «Таймлайн», статусы review |
 | Camera groups + drag&drop ordering | да | группы и порядок камер/групп в SQLite, отдельные секции на `#/` (M14.8, M14.9, 0.4.24–0.4.28) |
@@ -158,14 +158,12 @@
 Выполненные этапы M16–M20 и M21/M23 (кроме отложенных) закрыты — см.
 [CHANGELOG.md](../CHANGELOG.md) и [TODO.md](../TODO.md). Осталось:
 
-1. **Производительность и надёжность (новый этап M24):** синхронный SQLite в
+1. **M22.6–M22.9** — PTZ, GPU, nginx-vod, cloud/SMB (отложено, требуют внешних ресурсов).
+2. **Производительность и надёжность (этап M24):** синхронный SQLite в
    `/api/cameras` на tokio-воркерах, hot-apply только через перезапуск всех
    камер, отсутствие пула/коалесcinга FFmpeg-задач, `/ws` не используется в UI,
    `expect()` в production-коде, CSRF для Basic-авторизации.
-2. **M22.1–M22.5** — UI для словаря классов, face training + reprocess,
-   webhooks, несколько `detect`-входов, object cropping.
-3. **M21.3 / M21.4 / M21.5 / M22.6–M22.9** — отложено до появления
-   ARM-хоста, libav-dev, GPU, PTZ-камер и внешнего хранилища.
+3. **M21.3 / M21.4 / M21.5** — отложено до появления ARM-хоста и libav-dev.
 
 ## Ссылки
 

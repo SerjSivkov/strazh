@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+## [0.4.53] — 2026-12-25
+
+### Добавлено (M22)
+- **M22.1** Словарь классов (`GET/PUT /api/classes`), массовая классификация
+  (`PATCH /api/events/bulk/classify`), редактор JSON-карты в UI.
+- **M22.2** Несколько `detect`-входов на камеру (`FfmpegConfig::detect_inputs`).
+- **M22.3** Вырезка объекта по `box_norm`: `GET /api/events/:id/crop.jpg`,
+  превью и скачивание в карточке события.
+- **M22.4** Обучение персон по фото (`POST /api/persons/:id/train`) и пересчёт
+  эмбеддингов (`POST /api/persons/reprocess`), кнопки в «Персонах».
+- **M22.5** Настройка webhooks в UI (`GET/PUT /api/settings/webhooks`) с
+  hot-apply без рестарта процесса.
+
 ## [0.4.52] — 2026-12-25
 
 ### Исправления
@@ -490,7 +503,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.52...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.53...HEAD
+[0.4.53]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.53
 [0.4.52]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.52
 [0.4.51]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.51
 [0.4.50]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.50

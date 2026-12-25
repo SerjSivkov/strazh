@@ -1,6 +1,6 @@
 # TODO — Strazh (Rust)
 
-Актуально на **0.4.52** (2026-12-25). Выполненные этапы M0–M20 и закрытые
+Актуально на **0.4.53** (2026-12-25). Выполненные этапы M0–M20 и закрытые
 пункты M21/M23 удалены из плана — их история в [CHANGELOG.md](CHANGELOG.md) и
 [docs/60-frigate-parity.md](docs/60-frigate-parity.md). Один пункт = один
 коммит. Отмечать `[x]` только после сборки, тестов и (для пунктов с нагрузкой)
@@ -10,7 +10,7 @@
 
 ## Текущий прод (контекст для задач)
 
-- Docker `ghcr.io/serjsivkov/strazh:0.4.52`, `:5001 → 5000`, Traefik/k3s HTTPS
+- Docker `ghcr.io/serjsivkov/strazh:0.4.53`, `:5001 → 5000`, Traefik/k3s HTTPS
   `strazh.cloud-basis.ru`, ingress без `basicAuth` (вход через форму в UI).
 - 43 активные камеры (в каноническом конфиге SQLite `config` table), 6 групп,
   `strazh.db` ~129 МБ; YAML `/opt/strazh/config.yml` остаётся смонтированным
@@ -27,18 +27,18 @@
 
 ## M22. Функционал (оставшиеся пробелы по Frigate)
 
-- [ ] **M22.1** Classes/training UI: дообучение classification-моделей и
-      управление словарём классов из UI (сейчас только атрибуты `model:value`,
-      `labels.rs` содержит заглушки `class_1..class_79`).
-- [ ] **M22.2** Несколько `detect`-входов на камеру (M20.2 закрывает только
-      отдельный `record`-вход).
-- [ ] **M22.3** Автоматический object cropping/export (вырезка объекта по
-      bounding box из события; сейчас есть clip.mp4 и preview timelapse).
-- [ ] **M22.4** Face training UI + reprocess существующих событий: загрузка
-      фото в персону, пересчёт эмбеддингов без рестарта (`face.rs:111` синхронизирует
-      каталог только при старте).
-- [ ] **M22.5** Webhooks UI: форма настройки URL/секрета/фильтра `labels` в
-      разделе «Система» (бэкенд `webhooks:` уже есть, M20.4).
+- [x] **M22.1** Classes/training UI: словарь классов (`GET/PUT /api/classes`),
+      массовая классификация (`PATCH /api/events/bulk/classify`), редактор
+      JSON-карты на вкладке «API и конфиг».
+- [x] **M22.2** Несколько `detect`-входов на камеру: `FfmpegConfig::detect_inputs()`,
+      дополнительные FFmpeg-процессы с подсчётом кадров в `/api/stats`.
+- [x] **M22.3** Object cropping/export: `GET /api/events/:id/crop.jpg` по
+      `box_norm` с паддингом, превью и кнопка скачивания в карточке события.
+- [x] **M22.4** Face training UI + reprocess: `POST /api/persons/:id/train`
+      (загрузка фото, сохранение в галерею и `face_embeddings`),
+      `POST /api/persons/reprocess`, кнопки в разделе «Персоны».
+- [x] **M22.5** Webhooks UI: `GET/PUT /api/settings/webhooks` + форма на вкладке
+      «API и конфиг», hot-apply `WebhookSender` без рестарта.
 
 ## M24. Производительность, надёжность и качество (по аудиту 0.4.49)
 
