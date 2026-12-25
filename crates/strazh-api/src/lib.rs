@@ -1118,96 +1118,92 @@ impl CameraState {
     }
 }
 
+/// M24.1: one blocking SQLite read for all camera settings and the latest
+/// segment per camera, instead of 4+ sync connections on the tokio worker.
 async fn cameras_handler(State(state): State<ApiState>) -> Json<Vec<CameraInfo>> {
-    let cam_state = CameraState::load(state.db_path.as_deref());
+    let cfg = state.config_snapshot();
+    let db_path = state.db_path.clone();
+    let fallback_record = state.record_cameras.clone();
+    let cam_state = CameraState::load(db_path.as_deref());
+
+    type CameraSqlData = (
+        std::collections::BTreeMap<String, String>,
+        Vec<String>,
+        std::collections::BTreeMap<String, f64>,
+    );
+    let (name_overrides, record_allowed, last_segments): CameraSqlData =
+        tokio::task::spawn_blocking(move || {
+            let Some(path) = db_path else {
+                return Default::default();
+            };
+            let Ok(db) = RecordDb::open(&path) else {
+                return Default::default();
+            };
+            let names = db
+                .get_setting("camera_names")
+                .ok()
+                .flatten()
+                .and_then(|json| serde_json::from_str(&json).ok())
+                .unwrap_or_default();
+            let allowed = db
+                .get_setting("record_cameras")
+                .ok()
+                .flatten()
+                .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+                .unwrap_or(fallback_record);
+            let segments = db.last_segment_times().unwrap_or_default();
+            (names, allowed, segments)
+        })
+        .await
+        .unwrap_or_default();
+
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0);
-    // P0: name overrides saved by the UI editor (falls back to config YAML).
-    let name_overrides: std::collections::BTreeMap<String, String> = state
-        .db_path
-        .as_ref()
-        .and_then(|path| RecordDb::open(path).ok())
-        .and_then(|db| db.get_setting("camera_names").ok())
-        .flatten()
-        .and_then(|json| serde_json::from_str(&json).ok())
-        .unwrap_or_default();
-    // Effective recording allow-list (same source the runner uses).
-    let record_allowed: Vec<String> = state
-        .db_path
-        .as_ref()
-        .and_then(|path| RecordDb::open(path).ok())
-        .and_then(|db| db.get_setting("record_cameras").ok())
-        .flatten()
-        .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
-        .unwrap_or_else(|| state.record_cameras.clone());
-
-    let last_segments: std::collections::BTreeMap<String, f64> = state
-        .db_path
-        .as_ref()
-        .and_then(|path| RecordDb::open(path).ok())
-        .map(|db| {
-            state
-                .config_snapshot()
-                .cameras
-                .keys()
-                .filter_map(|name| {
-                    db.last_segment_time(name)
-                        .ok()
-                        .flatten()
-                        .map(|t| (name.clone(), t))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let cameras = state
-        .config_snapshot()
+    let cameras = cfg
         .cameras
         .values()
         .filter(|camera| !cam_state.deleted.contains(&camera.name))
-        .map(|camera| CameraInfo {
-            name: camera.name.clone(),
-            friendly_name: name_overrides
-                .get(&camera.name)
-                .cloned()
-                .unwrap_or_else(|| camera.friendly_name.clone()),
-            enabled: camera.enabled && !cam_state.disabled.contains(&camera.name),
-            detect_enabled: if cam_state.detect_enabled.contains(&camera.name) {
-                true
-            } else if cam_state.detect_disabled.contains(&camera.name) {
-                false
-            } else {
-                camera.detect.enabled
-            },
-            width: camera.detect.width,
-            height: camera.detect.height,
-            fps: camera.detect.fps,
-            zones: camera.zones.keys().cloned().collect(),
-            record_enabled: camera.record_enabled(&state.config_snapshot().record)
-                && (record_allowed.is_empty()
-                    || record_allowed.iter().any(|name| name == &camera.name))
-                && !cam_state.record_disabled.contains(&camera.name),
-            motion_threshold: camera.motion.threshold,
-            motion_frame_height: camera.motion.frame_height,
-            motion_mask_count: camera.motion.mask.len(),
-            last_frame_age_seconds: state
-                .stats
-                .last_frame_time(&camera.name)
-                .map(|t| (now - t).max(0.0)),
-            stale: state
-                .stats
-                .last_frame_time(&camera.name)
-                .map(|t| now - t > 30.0)
-                .unwrap_or(false),
-            last_segment_age_seconds: last_segments.get(&camera.name).map(|t| (now - t).max(0.0)),
-            // Serve live through our own proxy so go2rtc's relative playlist
-            // URLs resolve correctly in hls.js (avoids cross-origin path bugs).
-            live_url: state
-                .live_url
-                .as_ref()
-                .map(|_| format!("/api/live/{}/master.m3u8", camera.name)),
+        .map(|camera| {
+            let last_frame = state.stats.last_frame_time(&camera.name);
+            CameraInfo {
+                name: camera.name.clone(),
+                friendly_name: name_overrides
+                    .get(&camera.name)
+                    .cloned()
+                    .unwrap_or_else(|| camera.friendly_name.clone()),
+                enabled: camera.enabled && !cam_state.disabled.contains(&camera.name),
+                detect_enabled: if cam_state.detect_enabled.contains(&camera.name) {
+                    true
+                } else if cam_state.detect_disabled.contains(&camera.name) {
+                    false
+                } else {
+                    camera.detect.enabled
+                },
+                width: camera.detect.width,
+                height: camera.detect.height,
+                fps: camera.detect.fps,
+                zones: camera.zones.keys().cloned().collect(),
+                record_enabled: camera.record_enabled(&cfg.record)
+                    && (record_allowed.is_empty()
+                        || record_allowed.iter().any(|name| name == &camera.name))
+                    && !cam_state.record_disabled.contains(&camera.name),
+                motion_threshold: camera.motion.threshold,
+                motion_frame_height: camera.motion.frame_height,
+                motion_mask_count: camera.motion.mask.len(),
+                last_frame_age_seconds: last_frame.map(|t| (now - t).max(0.0)),
+                stale: last_frame.map(|t| now - t > 30.0).unwrap_or(false),
+                last_segment_age_seconds: last_segments
+                    .get(&camera.name)
+                    .map(|t| (now - t).max(0.0)),
+                // Serve live through our own proxy so go2rtc's relative playlist
+                // URLs resolve correctly in hls.js (avoids cross-origin path bugs).
+                live_url: state
+                    .live_url
+                    .as_ref()
+                    .map(|_| format!("/api/live/{}/master.m3u8", camera.name)),
+            }
         })
         .collect();
 

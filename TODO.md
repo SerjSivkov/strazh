@@ -33,7 +33,7 @@
 
 ### Производительность и архитектура
 
-- [ ] **M24.1** Снять синхронный SQLite с tokio-воркеров: `cameras_handler`
+- [x] **M24.1** Снять синхронный SQLite с tokio-воркеров: `cameras_handler`
       (`crates/strazh-api/src/lib.rs:1097-1195`) открывает БД 4 раза и делает
       43 `last_segment_time` на запрос, `auth_log`/`CameraState` тоже синхронны.
       Ввести пул соединений или `spawn_blocking` + батч-запрос последних сегментов.

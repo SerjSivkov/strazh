@@ -1293,6 +1293,23 @@ impl RecordDb {
         )?)
     }
 
+    /// Most recent segment timestamp per camera in one query (M24.1).
+    pub fn last_segment_times(&self) -> Result<std::collections::BTreeMap<String, f64>, DbError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT camera, MAX(start_time) FROM recordings GROUP BY camera")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<f64>>(1)?))
+        })?;
+        let mut out = std::collections::BTreeMap::new();
+        for row in rows {
+            if let (name, Some(ts)) = row? {
+                out.insert(name, ts);
+            }
+        }
+        Ok(out)
+    }
+
     pub fn summary(&self, camera: &str) -> Result<Vec<DaySummary>, DbError> {
         let mut statement = self.conn.prepare(
             "SELECT local_date, local_hour, MIN(start_time), SUM(duration), SUM(motion), SUM(objects)
