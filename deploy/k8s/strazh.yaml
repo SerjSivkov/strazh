@@ -78,17 +78,3 @@ spec:
                 port:
                   number: 80
 
----
-# Basic auth. Create the secret first:
-#   PASS=$(openssl rand -base64 18)
-#   HASH=$(openssl passwd -apr1 "$PASS")
-#   kubectl create secret generic strazh-auth -n default \
-#     --from-literal=users="strazh:$HASH"
-apiVersion: traefik.containo.us/v1alpha1
-kind: Middleware
-metadata:
-  name: strazh-auth
-  namespace: default
-spec:
-  basicAuth:
-    secret: strazh-auth
