@@ -779,6 +779,7 @@ pub fn router(state: ApiState) -> Router {
             get(event_snapshot_handler),
         )
         .route("/api/events/:event_id/clip.mp4", get(event_clip_handler))
+        .route("/api/events/:event_id/crop.jpg", get(event_crop_handler))
         .route(
             "/api/:camera/start/:start/end/:end/clip.mp4",
             get(clip_handler),
@@ -4780,6 +4781,71 @@ async fn clip_handler(
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
     Ok(mp4_response_with_range(range.as_deref(), bytes))
+}
+
+/// M22.3: crop the detected object bounding box from the event snapshot.
+async fn event_crop_handler(
+    State(state): State<ApiState>,
+    AxumPath(event_id): AxumPath<String>,
+) -> Result<Response, ApiError> {
+    let db_path = events_db(&state)?;
+    let event = tokio::task::spawn_blocking(move || -> Result<Option<EventRow>, ApiError> {
+        Ok(RecordDb::open(&db_path)?.event(&event_id)?)
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??
+    .ok_or_else(|| ApiError::not_found("event not found"))?;
+
+    let snapshot = event
+        .snapshot_path
+        .ok_or_else(|| ApiError::not_found("event snapshot not found"))?;
+    let data = event.data;
+    let box_norm = data
+        .get("box_norm")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            if arr.len() == 4 {
+                Some([
+                    arr[0].as_f64().unwrap_or(0.0) as f32,
+                    arr[1].as_f64().unwrap_or(0.0) as f32,
+                    arr[2].as_f64().unwrap_or(1.0) as f32,
+                    arr[3].as_f64().unwrap_or(1.0) as f32,
+                ])
+            } else {
+                None
+            }
+        })
+        .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+
+    let padding = 0.05f32;
+    let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
+        let img = image::open(&snapshot)
+            .map_err(|e| ApiError::not_found(format!("snapshot unavailable: {e}")))?;
+        let (w, h) = (img.width(), img.height());
+        let x1 = ((box_norm[0] - padding).max(0.0) * w as f32).floor() as u32;
+        let y1 = ((box_norm[1] - padding).max(0.0) * h as f32).floor() as u32;
+        let x2 = ((box_norm[2] + padding).min(1.0) * w as f32).ceil() as u32;
+        let y2 = ((box_norm[3] + padding).min(1.0) * h as f32).ceil() as u32;
+        let cw = x2.saturating_sub(x1).max(1).min(w - x1.min(w - 1));
+        let ch = y2.saturating_sub(y1).max(1).min(h - y1.min(h - 1));
+        let cropped = img.crop_imm(x1.min(w - 1), y1.min(h - 1), cw, ch);
+        let mut out = std::io::Cursor::new(Vec::new());
+        cropped
+            .write_to(&mut out, image::ImageFormat::Jpeg)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        Ok(out.into_inner())
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "private, max-age=60"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 async fn event_clip_handler(

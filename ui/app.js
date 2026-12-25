@@ -1248,6 +1248,7 @@ async function openEvent(id) {
       <div class="modal-body">
         <div class="modal-media">
           ${event.has_snapshot ? `<img class="modal-snapshot" src="/api/events/${encodeURIComponent(event.id)}/snapshot.jpg" alt="">` : `<div class="empty">${tt("str.346")}</div>`}
+          ${event.has_snapshot && event.data?.box_norm ? `<img class="modal-snapshot" src="/api/events/${encodeURIComponent(event.id)}/crop.jpg" alt="${tt("str.453")}" title="${tt("str.453")}">` : ''}
           ${event.has_clip ? `<video class="modal-video" controls preload="none" poster="${NO_SIGNAL_URL}" src="/api/events/${encodeURIComponent(event.id)}/clip.mp4"></video>` : ''}
         </div>
         <dl class="details">
@@ -1276,6 +1277,7 @@ async function openEvent(id) {
         <button id="set-classification">${tt("str.347")}</button>
         <input id="plate-input" placeholder="${tt("str.026")}" value="${escapeHtml(event.recognized_license_plate || '')}" aria-label="${tt("str.026")}">
         <button id="set-plate">${tt("str.348")}</button>
+        ${event.has_snapshot ? `<a class="button" href="/api/events/${encodeURIComponent(event.id)}/crop.jpg" download="crop_${encodeURIComponent(event.id)}.jpg">${tt("str.454")}</a>` : ''}
         <button id="delete-event" class="danger">${tt("str.349")}</button>
       </div>
     </div>`;
