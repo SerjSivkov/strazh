@@ -56,3 +56,12 @@ sqlite3 /opt/nvr/backups/.../strazh.db "SELECT key FROM settings ORDER BY key;"
 - `strazh.db` (этот документ);
 - **не** бэкапить `/opt/nvr/media/recordings` (сотни ГБ — восстанавливается
   из архива/переснимается).
+
+## M23.11 — Автобэкап на проде
+
+В cron добавлена задача `35 3 * * * /opt/nvr/scripts/backup-db.sh`.
+Скрипт выполняет `docker exec strazh strazh db backup` в смонтированный
+каталог `/media/frigate/strazh/backups`, переносит файл в
+`/opt/nvr/backups/<YYYYMMDD-HHMM>/strazh.db` и хранит последние 14 снимков.
+Проверено на проде 2026-12-25: снимок 122 МБ создан, `PRAGMA integrity_check`
+проходит.
