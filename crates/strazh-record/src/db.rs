@@ -122,6 +122,21 @@ pub struct RecordDb {
 static INITIALIZED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<PathBuf>>> =
     std::sync::OnceLock::new();
 
+/// Count of SQLITE_BUSY errors across all connections (M23.13).
+static BUSY_ERRORS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn busy_errors() -> u64 {
+    BUSY_ERRORS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn note_error(error: &rusqlite::Error) {
+    if matches!(error, rusqlite::Error::SqliteFailure(e, _)
+        if e.code == rusqlite::ErrorCode::DatabaseBusy || e.code == rusqlite::ErrorCode::DatabaseLocked)
+    {
+        BUSY_ERRORS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 impl RecordDb {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DbError> {
         let path = path.as_ref();
@@ -129,7 +144,13 @@ impl RecordDb {
             std::fs::create_dir_all(parent)?;
         }
 
-        let conn = Connection::open(path)?;
+        let conn = match Connection::open(path) {
+            Ok(c) => c,
+            Err(e) => {
+                note_error(&e);
+                return Err(e.into());
+            }
+        };
         let mut db = Self { conn };
         let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let set =
@@ -152,7 +173,10 @@ impl RecordDb {
             false
         };
         if !schema_ok {
-            db.init()?;
+            if let Err(e) = db.init() {
+                note_error(&e);
+                return Err(e);
+            }
             guard.insert(key);
         }
         drop(guard);

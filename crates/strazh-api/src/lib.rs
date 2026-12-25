@@ -1642,6 +1642,10 @@ async fn prometheus_handler(State(state): State<ApiState>) -> Response {
         "# HELP strazh_uptime_seconds Uptime.\n# TYPE strazh_uptime_seconds gauge\nstrazh_uptime_seconds {:.1}\n",
         snapshot.uptime_seconds
     ));
+    out.push_str(&format!(
+        "# HELP strazh_sqlite_busy_total SQLITE_BUSY / SQLITE_LOCKED errors.\n# TYPE strazh_sqlite_busy_total counter\nstrazh_sqlite_busy_total {}\n",
+        strazh_record::db::busy_errors()
+    ));
     if let Some(cpu) = snapshot.system.cpu_percent {
         out.push_str(&format!(
             "# HELP strazh_host_cpu_percent Host CPU usage.\n# TYPE strazh_host_cpu_percent gauge\nstrazh_host_cpu_percent {cpu:.2}\n"
