@@ -47,7 +47,7 @@
       лимит размера body в `live_proxy_handler` (`lib.rs:4606-4640`), кэш кадров
       не только для выключенных камер (сейчас `updatePreviews` даёт ~21 req/s
       к `/api/:camera/latest.jpg`).
-- [ ] **M24.4** Дашборд на 43 камеры: `IntersectionObserver` для previews,
+- [x] **M24.4** Дашборд на 43 камеры: `IntersectionObserver` для previews,
       пагинация/виртуализация, использовать существующий WebSocket `/ws`
       (`lib.rs:4772-4798`, сейчас не используется в `ui/app.js`) для инвалидации
       вместо polling.

@@ -867,14 +867,65 @@ async function renderDashboard() {
   }
 
   updatePreviews();
+  // M24.4: only poll previews that are actually visible in the viewport.
+  observePreviews();
   refreshTimer = setInterval(updatePreviews, 2000);
+  connectEventSocket();
+}
+
+let previewObserver = null;
+const visiblePreviews = new WeakSet();
+
+function observePreviews() {
+  if (previewObserver) previewObserver.disconnect();
+  if (!('IntersectionObserver' in window)) {
+    for (const image of document.querySelectorAll('img[data-preview]')) visiblePreviews.add(image);
+    return;
+  }
+  previewObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) visiblePreviews.add(entry.target);
+      else visiblePreviews.delete(entry.target);
+    }
+  }, { rootMargin: '120px' });
+  for (const image of document.querySelectorAll('img[data-preview]')) {
+    previewObserver.observe(image);
+  }
 }
 
 function updatePreviews() {
   for (const image of document.querySelectorAll('img[data-preview]')) {
+    if (!visiblePreviews.has(image)) continue;
     setCameraImage(image, `/api/${encodeURIComponent(image.dataset.preview)}/latest.jpg?t=${Date.now()}`);
   }
   installNoSignal(app);
+}
+
+// M24.4: use the existing /ws event bus to invalidate views on new events
+// instead of relying solely on timers.
+let eventSocket = null;
+let eventSocketTimer = null;
+function connectEventSocket() {
+  if (eventSocket && (eventSocket.readyState === WebSocket.OPEN || eventSocket.readyState === WebSocket.CONNECTING)) return;
+  if (!('WebSocket' in window)) return;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const socket = new WebSocket(`${proto}//${location.host}/ws`);
+  eventSocket = socket;
+  socket.addEventListener('message', (message) => {
+    let data;
+    try { data = JSON.parse(message.data); } catch (_) { return; }
+    if (!data || data.type !== 'event') return;
+    const hash = location.hash.split('/')[0];
+    if (hash === '#/events' || hash === '#/log' || hash === '#/timeline') {
+      clearTimeout(eventSocketTimer);
+      eventSocketTimer = setTimeout(() => route(), 400);
+    }
+  });
+  socket.addEventListener('close', () => {
+    eventSocket = null;
+    clearTimeout(eventSocketTimer);
+    eventSocketTimer = setTimeout(connectEventSocket, 5000);
+  });
 }
 
 function eventCard(event, variant = 'grid') {
