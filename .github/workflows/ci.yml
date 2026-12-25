@@ -16,6 +16,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check UI syntax
+        run: |
+          node --check ui/app.js
+          node --check ui/i18n.js
+          node --check ui/sw.js
+          node ui/i18n.test.js
+
       - name: Check docs consistency
         run: ./scripts/check-docs.sh
 

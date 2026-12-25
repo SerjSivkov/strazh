@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
 
       - name: Install Playwright Chromium
         run: |
@@ -47,6 +49,8 @@ jobs:
             --config /tmp/strazh-ui-smoke/config.yml \
             --addr 127.0.0.1:5000 \
             --db-path /tmp/strazh-ui-smoke/media/strazh.db &
+          echo $! > /tmp/strazh-ui-smoke/server.pid
+          trap 'kill "$(cat /tmp/strazh-ui-smoke/server.pid)" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
             curl -fsS http://127.0.0.1:5000/api/version >/dev/null && break
             sleep 1
@@ -77,6 +81,18 @@ jobs:
               return r.status;
             });
             if (noCsrf !== 403) throw new Error('expected 403 without CSRF token, got ' + noCsrf);
+            // M24.16: interactive checks (EN/RU, settings tabs, webhooks & classes forms).
+            await page.goto(base + '/#/system');
+            await page.waitForSelector('#system-tabs');
+            await page.click('[data-settings-tab="api"]');
+            await page.waitForSelector('#webhooks-panel');
+            await page.waitForSelector('#classes-panel');
+            await page.click('#lang-toggle');
+            await page.waitForTimeout(200);
+            if (await page.evaluate(() => currentLang) !== 'en') throw new Error('EN toggle failed');
+            await page.click('#lang-toggle');
+            await page.waitForTimeout(200);
+            if (await page.evaluate(() => currentLang) !== 'ru') throw new Error('RU toggle failed');
             for (const hash of ['#/', '#/events', '#/recordings', '#/multiview', '#/persons', '#/timeline', '#/log', '#/system']) {
               await page.goto(base + '/' + hash);
               await page.waitForTimeout(300);

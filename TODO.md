@@ -94,7 +94,7 @@
 - [x] **M24.15** Тесты API handlers: `camera_frame`, `live_proxy`, `vod`,
       `vod_download` (ZIP), `camera_restart`, `events_search`, `settings_import/export`,
       `log`, `prometheus_handler`; feature-gated тесты ORT/OpenVINO.
-- [ ] **M24.16** UI-тесты: `node --check` в `ci.yml`, JS unit-тесты для
+- [x] **M24.16** UI-тесты: `node --check` в `ci.yml`, JS unit-тесты для
       `i18n.js`/`app.js`, интерактивные Playwright-сценарии (создание камеры,
       motion tuner, мультивью, purge, EN/RU), cleanup фонового процесса в
       `ui-smoke.yml`, coverage-отчёт в CI (M21.6 заявляет coverage, но его нет).
