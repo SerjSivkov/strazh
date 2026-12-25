@@ -62,5 +62,6 @@
 
 ## Откат
 
-`strazh db restore --backup <backup> --db /media/frigate/strazh/strazh.db` +
-возврат `-v /opt/strazh/config.yml:/config/config.yml:rw` в `redeploy_strazh.sh`.
+`strazh db restore --backup <backup> --db /media/frigate/strazh/strazh.db`.
+При необходимости временно подключить YAML: `-v /opt/strazh/config.yml:/config/config.yml:ro`
+(не `:rw` — файл должен оставаться только адаптером импорта).

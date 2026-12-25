@@ -98,8 +98,9 @@ curl -s https://strazh.example.com/api/stats | head -c 200
 
 - nvr использует DNS-01 с ручным обновлением TXT в reg.ru; для strazh
   выбран HTTP-01 через webroot — продление полностью автоматическое.
-- nvr дополнительно проксирует go2rtc на `:1984`; у Strazh live-потока
-  нет, только API.
+- nvr дополнительно проксирует go2rtc на `:1984`; Strazh проксирует
+  live-потоки через `--live-url` / `STRAZH_LIVE_URL` (HLS) и отдаёт
+  `/api/live/:camera/*path`.
 
 ## Ссылки
 

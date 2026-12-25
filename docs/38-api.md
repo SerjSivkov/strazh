@@ -104,10 +104,16 @@ M7.2–M7.6 добавляют маршруты без изменения CLI.
 
 ## Ограничения
 
-- Нет auth (Frigate `auth.enabled`), TLS и CORS.
+- Auth реализован: форма входа + cookie-сессия (`X-CSRF-Token` на мутации),
+  `Authorization: Bearer`, HTTP Basic; пользователи с ролями `admin`/`viewer`,
+  PBKDF2, rate limit, `auth_log`. TLS terminating на reverse proxy (docs/58).
+  Публичный API: `/api/openapi.json`, `/api/v2/openapi.json`, `/api/v2/status`,
+  Prometheus `/metrics`.
 - `/api/stats` — упрощённая схема, не полный Frigate (`cpu_usages`,
   `service`, `detectors`).
 - `run` не перезапускает API-поток при ошибке bind — ошибка только в логе.
+- Изменения канонического конфига в SQLite применяются к камерным циклам
+  без рестарта процесса (M23.7); добавление/удаление камер требует рестарта.
 
 ## Ссылки
 

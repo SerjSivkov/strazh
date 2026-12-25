@@ -1,125 +1,151 @@
 # TODO — Strazh (Rust)
 
-Актуально на **0.4.49** (2026-12-25). Выполненные этапы M0–M20 удалены из
-плана — их история в [CHANGELOG.md](CHANGELOG.md) и [docs/60-frigate-parity.md](docs/60-frigate-parity.md).
-Один пункт = один коммит. Отмечать `[x]` только после сборки, тестов и
-(для пунктов с нагрузкой) проверки на сервере.
+Актуально на **0.4.49** (2026-12-25). Выполненные этапы M0–M20 и закрытые
+пункты M21/M23 удалены из плана — их история в [CHANGELOG.md](CHANGELOG.md) и
+[docs/60-frigate-parity.md](docs/60-frigate-parity.md). Один пункт = один
+коммит. Отмечать `[x]` только после сборки, тестов и (для пунктов с нагрузкой)
+проверки на сервере.
 
 Легенда: `[ ]` — todo, `[~]` — in progress.
 
 ## Текущий прод (контекст для задач)
 
-- Docker `ghcr.io/serjsivkov/strazh:0.4.46`, `:5001 → 5000`, Traefik/k3s HTTPS
+- Docker `ghcr.io/serjsivkov/strazh:0.4.49`, `:5001 → 5000`, Traefik/k3s HTTPS
   `strazh.cloud-basis.ru`, ingress без `basicAuth` (вход через форму в UI).
-- 43 активные камеры в каноническом конфиге SQLite (`config` table), 6 групп,
-  `strazh.db` ~108 МБ; YAML `/opt/strazh/config.yml` остаётся резервным.
-- Модель безопасности: пользователи с ролями `admin`/`viewer` (PBKDF2),
-  cookie-сессия + CSRF-токен, rate limit логина, `auth_log`, admin-only restart.
-- Бэкап: `strazh db backup` / `scripts/backup-db.sh` (docs/76), миграции v3.
+- 43 активные камеры (в каноническом конфиге SQLite `config` table), 6 групп,
+  `strazh.db` ~129 МБ; YAML `/opt/strazh/config.yml` остаётся смонтированным
+  только как резервный адаптер импорта (ADR-0017).
+- Безопасность: пользователи с ролями `admin`/`viewer` (PBKDF2), cookie-сессия
+  + `X-CSRF-Token` + Origin, rate limit логина, `auth_log`, admin-only restart.
+- Бэкап: `strazh db backup` / `scripts/backup-db.sh` (cron `35 3 * * *`, docs/76),
+  миграции `schema_version` v3. Идемпотентный деплой: `scripts/redeploy_strazh.sh`.
 - Frigate остановлен и удалён; watchdog в cron отключён.
 
-## M21. Инфраструктура и качество
+## M21. Инфраструктура и качество (остаток)
 
-- [x] **M21.1** Non-root пользователь в Docker (`USER strazh`), read-only rootfs
-      где возможно, resource limits в compose.
-- [x] **M21.2** Уменьшение образа (~768 МБ → <300 МБ): multi-stage без
-      Python-wheel-прослойки, отдельный runtime-слой.
-- [ ] **M21.3** arm64-образ: проверить на реальном ARM-хосте (сборка уже multiarch).
-- [ ] **M21.4** In-process libav decode при появлении libav-dev в образе;
-      ADR-0002.
-- [ ] **M21.5** TFLite-детектор при появлении совместимой модели без квантования
-      или `libtensorflowlite_c.so`.
-- [x] **M21.6** Интеграционные тесты capture/ffmpeg с синтетическим видео,
-      coverage-отчёт.
-- [x] **M21.7** Свести устаревшие статусы в `docs/05`, `docs/58-traefik.md`,
-      `docs/74-audit` к текущей нумерации; обновить README под M16–M20.
+- [ ] **M21.3** arm64-образ: проверить на реальном ARM-хосте (сборка multiarch уже есть).
 
 ## M22. Функционал (оставшиеся пробелы по Frigate)
 
 - [ ] **M22.1** Classes/training UI: дообучение classification-моделей и
-      управление словарём классов из UI (сейчас только атрибуты `model:value`).
-- [ ] **M22.2** Несколько `detect`-входов на камеру (сейчас M20.2 закрывает
-      только отдельный `record`-вход).
+      управление словарём классов из UI (сейчас только атрибуты `model:value`,
+      `labels.rs` содержит заглушки `class_1..class_79`).
+- [ ] **M22.2** Несколько `detect`-входов на камеру (M20.2 закрывает только
+      отдельный `record`-вход).
 - [ ] **M22.3** Автоматический object cropping/export (вырезка объекта по
-      bounding box из события, сейчас есть clip.mp4 и preview timelapse).
+      bounding box из события; сейчас есть clip.mp4 и preview timelapse).
 - [ ] **M22.4** Face training UI + reprocess существующих событий: загрузка
-      фото в персону, пересчёт эмбеддингов без рестарта.
-- [ ] **M22.5** Webhooks UI: форма настройки URL/секрета/фильтра label в
+      фото в персону, пересчёт эмбеддингов без рестарта (`face.rs:111` синхронизирует
+      каталог только при старте).
+- [ ] **M22.5** Webhooks UI: форма настройки URL/секрета/фильтра `labels` в
       разделе «Система» (бэкенд `webhooks:` уже есть, M20.4).
-- [ ] **M22.6** PTZ/autotracking — отдельный ADR, нужны PTZ-камеры для теста.
-- [ ] **M22.7** TensorRT / CUDA detector — требуется GPU для разработки и
-      smoke-теста.
-- [ ] **M22.8** nginx-vod manifest / bootstrap ladder для VOD (сейчас
-      упрощённый HLS).
-- [ ] **M22.9** Cloud storage / SMB shares для архивов (S3/MinIO/SMB).
 
-## M23. Анализ проекта: улучшения интерфейса, архитектуры и надёжности
+## M24. Производительность, надёжность и качество (по аудиту 0.4.49)
 
-**Контекст:** 27k LOC Rust, 12 crates, ~4.1k LOC UI (ванильный JS без сборки),
-75 документов, прод с 43 камерами и ~108 МБ БД. Ниже — приоритетный план,
-вытекающий из ревью кода и реальных инцидентов (дрейф конфига, ENOSPC,
-регрессии деплоя, кэш SW).
+Контекст: ~27.8k LOC Rust (12 crates), ~4.9k LOC UI, 76 docs, 17 ADR, прод на
+43 камерах. Аудит кода и документации показал, что формально M21/M23 закрыты,
+но остались конкретные узкие места и расхождения плана с фактом.
 
-### Интерфейс
+### Производительность и архитектура
 
-- [x] **M23.1** Единая панель «Настройки» вместо разрозненных блоков на
-      «Система»: вкладки Каталог/Запись/Архив/Пользователи/Уведомления/API.
-- [x] **M23.2** Индикатор здоровья камер в реальном времени: время последнего
-      кадра/сегмента, статус FFmpeg, кнопка «Перезапустить камеру» (без
-      рестарта всего сервиса).
-- [x] **M23.3** Визард первоначальной настройки для нового пользователя:
-      импорт YAML → проверка камер → тест кадра → включение детекции → пароль админа.
-- [x] **M23.4** Улучшение событий: группировка по треку, предпросмотр клипа
-      при наведении, быстрые фильтры за сегодня/неделю, экспорт списка CSV.
-- [x] **M23.5** Полная локализация UI (сейчас `data-i18n` только для оболочки,
-      страницы остаются на RU).
+- [ ] **M24.1** Снять синхронный SQLite с tokio-воркеров: `cameras_handler`
+      (`crates/strazh-api/src/lib.rs:1097-1195`) открывает БД 4 раза и делает
+      43 `last_segment_time` на запрос, `auth_log`/`CameraState` тоже синхронны.
+      Ввести пул соединений или `spawn_blocking` + батч-запрос последних сегментов.
+- [ ] **M24.2** Hot-apply конфига как дельта: watcher (`strazh-cli/src/bin/strazh.rs:1616-1642`)
+      перезапускает все `initial_cameras` при любой смене `config.version`;
+      новые/удалённые камеры не подхватываются без рестарта. Атомарная обработка
+      `camera_restart_requests` (сейчас двойной consume в `run_camera` и
+      `run_camera_once`, `strazh.rs:2146-2153,2805-2820`).
+- [ ] **M24.3** Ограничить и коалесцировать FFmpeg в API: семафор на
+      `build_clip`/`export_hls`/`camera_frame_handler`/`vod_download_handler`,
+      лимит размера body в `live_proxy_handler` (`lib.rs:4606-4640`), кэш кадров
+      не только для выключенных камер (сейчас `updatePreviews` даёт ~21 req/s
+      к `/api/:camera/latest.jpg`).
+- [ ] **M24.4** Дашборд на 43 камеры: `IntersectionObserver` для previews,
+      пагинация/виртуализация, использовать существующий WebSocket `/ws`
+      (`lib.rs:4772-4798`, сейчас не используется в `ui/app.js`) для инвалидации
+      вместо polling.
+- [ ] **M24.5** Оптимизировать `birdseye.render()`: сейчас вызывается на каждый
+      кадр каждой камеры (~43 × FPS) вместо единого sampling-цикла 1 кадр/с.
 
-### Архитектура
+### Безопасность и надёжность
 
-- [x] **M23.6** ADR-0017: единый runtime-config в SQLite как единственный
-      источник правды; удалить обязательный `--config` и bind-монт YAML на
-      проде (M17 уже подготовил `config` table + `strazh config import`).
-- [x] **M23.7** Конфигурация через один `Arc<RwLock<RuntimeConfig>>` в раннере
-      с hot-apply без перезапуска процесса: смена камер/записи/распознавания
-      применяется к затронутым камерным циклам (M17.5 пока только watcher).
-- [x] **M23.8** Разделить монолит `strazh-cli/src/bin/strazh.rs` (3.3k LOC)
-      на модули `runner/camera.rs`, `runner/audio.rs`, `runner/api.rs`,
-      `runner/detector.rs`; вынести общую типизацию ошибок.
-- [x] **M23.9** Версионированный API `/api/v2/*` с OpenAPI-спецификацией
-      (`utoipa`), чтобы публичный проект был удобен для интеграций.
-- [x] **M23.10** Наблюдаемость: structured JSON-логи + Prometheus `/metrics`
-      (fps, decode_ms, queue, drops, event lag, DB size, disk free).
+- [ ] **M24.6** Убрать `expect()`/`panic!` в production-коде: `session.rs:49,57`,
+      `frame.rs:158,169,183`, `strazh.rs:1823,1839,1843,2914`, `db.rs:1329`,
+      `tensor.rs:309,316`. При `panic="abort"` это роняет весь процесс.
+- [ ] **M24.7** Закрыть CSRF для Basic-авторизации: mandatory `Origin` на
+      мутирующих запросах (`csrf_middleware`, `lib.rs:402-449`), проверка
+      `X-Forwarded-For` по доверенным прокси в rate limit, fail-fast при
+      `auth.enabled: true` без учётных данных.
+- [ ] **M24.8** Привести прод-деплой к ADR-0017: убрать конфликтующие монты
+      `/config` (`scripts/redeploy_strazh.sh:42,45`), смонтировать `docker.sock:ro`
+      (сейчас `:rw`, расходится с SECURITY.md), убрать `|| true` на бэкапе БД,
+      убрать захардкоженный `STRAZH_RECORD_CAMERAS` из скрипта.
+- [ ] **M24.9** Graceful shutdown аудио/record-only потоков по `STOP` и мапинг
+      `SQLITE_BUSY` в 503/429 вместо 500.
 
-### Надёжность и данные
+### UI и доступность
 
-- [x] **M23.11** Автоматический ежедневный бэкап `strazh.db` в cron на проде
-      (`scripts/backup-db.sh` готов, но не подключён) + проверка восстановления.
-- [x] **M23.12** Диск-гард: предсказание заполнения диска по скорости записи
-      и предупреждение в UI за 24 ч до аварии (вместо реактивного cleanup).
-- [x] **M23.13** Конкурентный доступ к SQLite: аудит всех `RecordDb::open`
-      под нагрузкой, `busy_timeout` и метрика `SQLITE_BUSY`; рассмотреть
-      пул соединений для API.
-- [x] **M23.14** Идемпотентный деплой: `redeploy_strazh.sh` не должен удалять
-      контейнер до успешного `docker pull` (реальная авария 0.4.39/0.4.40).
-- [x] **M23.15** Регрессионный CI для UI: smoke-тест Playwright на
-      `/`, `#/cameras`, `#/events`, `#/system`, `#/log` (поймал бы баги
-      CSRF-логина и пустого списка камер в purge).
+- [ ] **M24.10** Завершить локализацию: 6 оставшихся RU-строк в `ui/app.js`
+      (`722,2494,2819,2866,3151`), убрать 16 мёртвых/мусорных ключей
+      (`str.009..011` и др.) в `ui/i18n.js`, локализовать `title`/`aria-label`
+      в `ui/index.html`.
+- [ ] **M24.11** Авто-bump версии SW из `CARGO_PKG_VERSION` при сборке, убрать
+      ручной `?v=0.4.49` из `index.html`/`sw.js`; добавить `catch` на
+      `cache.addAll(SHELL)` и уведомление пользователя при смене SW.
+- [ ] **M24.12** Доступность: focus trap / Escape / возврат фокуса в модалках,
+      `<label for>` для полей, `aria-live` для статусов, keyboard-альтернатива
+      drag&drop ordering, горизонтальный скролл таблиц на мобильных.
+- [ ] **M24.13** Закрыть расхождения M23.4 и M23.9 с фактом: либо реализовать
+      группировку событий по треку и hover-превью клипа + полноценный
+      `/api/v2/*` с `utoipa`-схемами (сейчас `/api/v2/status` + OpenAPI на
+      25 путей из ~75), либо переформулировать их как отдельные этапы.
 
-## Отложено (не приоритет / требует внешних ресурсов)
+### Тесты и CI
 
-- **M21.4 / M2.5** In-process libav decode — нет libav-dev в образе.
-- **M21.5 / M4.5** TFLite detector — нет совместимой модели/libtensorflowlite_c.
-- **M22.6** PTZ/autotracking — нет PTZ-камер.
-- **M22.7** TensorRT/CUDA — нет GPU.
-- **M22.8** nginx-vod — упрощённый HLS устраивает.
-- **M22.9** Cloud/SMB — нет хранилища.
+- [ ] **M24.14** Тесты `strazh-cli` runner: сейчас 3 теста на 3046 строк
+      (`strazh.rs:3023-3046`); покрыть `load_effective_config`, `run_camera`,
+      `run_camera_once`, `detect_frame`, `run_audio`, `StallWatchdog`.
+- [ ] **M24.15** Тесты API handlers: `camera_frame`, `live_proxy`, `vod`,
+      `vod_download` (ZIP), `camera_restart`, `events_search`, `settings_import/export`,
+      `log`, `prometheus_handler`; feature-gated тесты ORT/OpenVINO.
+- [ ] **M24.16** UI-тесты: `node --check` в `ci.yml`, JS unit-тесты для
+      `i18n.js`/`app.js`, интерактивные Playwright-сценарии (создание камеры,
+      motion tuner, мультивью, purge, EN/RU), cleanup фонового процесса в
+      `ui-smoke.yml`, coverage-отчёт в CI (M21.6 заявляет coverage, но его нет).
+- [ ] **M24.17** CI hardening: `cargo test --features openvino,ort-dynamic`,
+      `cargo audit`, `shellcheck` для shell-скриптов, `@playwright/test` cache,
+      синхронизация `RUST_VERSION` в `Dockerfile` (`1.96`) с `Cargo.toml` (`1.80`).
+
+### Документация и релизная дисциплина
+
+- [ ] **M24.18** Расширить `scripts/check-docs.sh`: проверка `CHANGELOG.md`
+      ↔ `git tag` (нет дублей версий, все теги отражены), `README.en.md`
+      и не-JSON упоминаний версии в `TODO.md`/`docs/60`, ссылок на docs.
+- [ ] **M24.19** Актуализировать `config/config.example.yml`: добавить
+      закомментированный пример `webhooks:`, `auth.enabled: true` с `!env`;
+      уточнить в README, что `STRAZH_MODELS_DIR` влияет только на
+      `download-models.sh`, а не на entrypoint контейнера.
+- [ ] **M24.20** Убрать остатки исторических инструкций в `docs/56`, `docs/57`,
+      `docs/75`, `SECURITY.md` и шаблон `basicAuth` middleware в
+      `deploy/k8s/strazh.yaml:39`.
+
+## Отложено (требует внешних ресурсов)
+
+- **M21.4 / M2.5** In-process libav decode — нет `libav-dev` в образе, ADR-0002.
+- **M21.5 / M4.5** TFLite detector — нет совместимой модели/`libtensorflowlite_c`.
+- **M22.6** PTZ/autotracking — нет PTZ-камер, нужен отдельный ADR.
+- **M22.7** TensorRT/CUDA — нет GPU для разработки и smoke-теста.
+- **M22.8** nginx-vod manifest / bootstrap ladder — упрощённый HLS устраивает.
+- **M22.9** Cloud storage / SMB (S3/MinIO/SMB) — нет хранилища.
 - **M9.4** Наблюдение за продом после остановки Frigate до 2027-01-03.
 
 ## Правила
 
 - Каждый пункт — отдельный коммит с осмысленным сообщением.
 - Перед коммитом: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo test`, `node --check ui/app.js` (для UI-правок).
+  `cargo test`, `node --check ui/app.js` (для UI-правок), `./scripts/check-docs.sh`.
 - Документация по реализации/замерам — в `docs/`; ADR — в `architecture/`.
 - Замеры нагрузки — только на тестовом сервере, не на проде без крайней нужды.
 - Не коммитить секреты (`.env`, MQTT-пароли, `/opt/strazh/config.yml`).
@@ -128,8 +154,9 @@
 ### Релиз и публикация (проверено на практике)
 
 - Версия в `Cargo.toml` обязательно равна тегу: перед `git tag vX.Y.Z`
-  поднять workspace version и запушить Cargo.lock. `/api/version` берётся
-  из `CARGO_PKG_VERSION`.
+  поднять workspace version, `ui/index.html`/`ui/sw.js` (`?v=X.Y.Z`,
+  `strazh-shell-vN`), примеры `/api/version` в docs и запушить `Cargo.lock`.
+  `/api/version` берётся из `CARGO_PKG_VERSION`.
 - GitHub Actions НЕ пересобирает образ при повторном push уже существующего
   тега (force-push тега тоже не запускает workflow) — создавать новый тег.
 - Перед сборкой проверять диск: `cargo build` создаёт ~8 ГБ в `target/`;
@@ -139,7 +166,7 @@
 - Если GHCR/Docker Hub отдают слои с таймаутом, доставлять образ через
   `docker save/load` (AMD64!).
 - Перед релизом: `cargo fmt --check`, `cargo test --workspace`,
-  `cargo clippy --workspace --all-targets -- -D warnings`.
+  `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/check-docs.sh`.
 - После деплоя проверять: `/api/version`, `/api/auth/session`,
   что секреты не отдаёт `/api/config`, `PUT /api/config` (с бэкапом),
   список камер, load average, отсутствие Frigate-контейнеров.

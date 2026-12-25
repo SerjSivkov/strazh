@@ -74,5 +74,5 @@ chmod +x download-models.sh && ./download-models.sh detector
 
 - Образ собирается для `linux/amd64` и `linux/arm64`; arm64 пока не проверен
   на реальном железе (TODO M15.2).
-- Размер образа ~768 МБ (TODO M15.3 — уменьшение).
+- Размер образа уменьшен в M21.2 (multi-stage без Python-wheel-прослойки в runtime).
 - Модели не входят в образ по соображениям размера и лицензий.

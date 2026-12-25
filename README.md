@@ -35,9 +35,19 @@ Frigate, но не использует его код или процессы. �
   система, motion tuner с редактором масок и `detect_fps`; форма входа (логин/пароль,
   cookie-сессия, роли admin/viewer), группы камер, переименование, настройка
   записи и хранения архивов, ручная очистка логов и записей, заглушка
-  «нет изображения», RU/EN-переключатель.
-- **Docker:** образ на базе Debian, API на `:5000`, healthcheck, пример
-  docker-compose и k3s/Traefik-манифесты.
+  «нет изображения», полная локализация RU/EN.
+- **Наблюдаемость и интеграции:** Prometheus `/metrics` (включая
+  `strazh_sqlite_busy_total`, прогноз заполнения диска), structured JSON-логи
+  (`STRAZH_LOG_FORMAT=json`), OpenAPI 3.0 (`/api/openapi.json`,
+  `/api/v2/openapi.json`, `/api/v2/status`), webhooks (`webhooks:`,
+  `X-Strazh-Secret`, фильтр `labels`), MQTT, Telegram.
+- **Надёжность:** онлайн-бэкап SQLite (`strazh db backup/restore`,
+  `scripts/backup-db.sh` + cron, docs/76), идемпотентный деплой
+  (`scripts/redeploy_strazh.sh`), CI: fmt/clippy/test, `check-docs.sh`,
+  Playwright UI smoke.
+- **Docker:** multiarch amd64/arm64 образ на базе Debian, non-root (`USER strazh`),
+  `read_only: true`, healthcheck через `strazh health`, пример docker-compose
+  и k3s/Traefik-манифесты.
 
 ## Требования
 
@@ -79,7 +89,7 @@ docker compose up -d --build
 ### Готовый `docker-compose.yml`
 
 Если хотите запускать через compose с готовым образом (без сборки), создайте
-`docker-compose.yml` со таким содержимым:
+`docker-compose.yml` с таким содержимым:
 
 ```yaml
 services:
@@ -144,9 +154,13 @@ cargo build --release --features openvino,ort-dynamic
 
 ## Конфигурация: что в YAML, что в БД
 
-`/config/config.yml` **нужен при запуске** (`docker/entrypoint.sh` проверяет его
-наличие, `strazh run --config` парсит через `NvrConfig::load`). В нём задаются
-базовые вещи, без которых раннер не знает, что захватывать:
+С `0.4.44` **канонический источник правды — SQLite** (`config` table в
+`strazh.db`, [ADR-0017](architecture/adr-0017-sqlite-runtime-config.md)):
+камеры, группы, имена, порядок, флаги и пороги хранятся в БД и применяются
+без рестарта процесса. YAML `/config/config.yml` **опционален** — используется
+для первичного импорта (`strazh config import`) и как резервный адаптер
+(`docker/entrypoint.sh` передаёт `--config` только если файл существует).
+В нём задаются базовые вещи:
 
 - `cameras:` — список камер, URL streams (`input:` или `ffmpeg.inputs:`),
   `detect` (fps, width/height, detector), `motion`, `record`, `objects`, `zones`;
@@ -154,10 +168,13 @@ cargo build --release --features openvino,ort-dynamic
 - `detectors:`, `mqtt:`, `telegram:`, `genai:`, `semantic_search:`, `lpr:`,
   `audio:`, `transcription:`, `face_recognition:` — опциональные интеграции.
 
-Пользовательские настройки из UI сохраняются в **SQLite** (`strazh.db`) и
-переживают перезапуск: названия и группы камер, порядок отображения,
-включение/выключение и удаление камер, запись на диск и распознавание,
-срок хранения архивов (общий и по камерам), motion-маски и пороги.
+Через UI в канонический конфиг SQLite сохраняются: добавление/удаление
+камер, названия и группы, порядок отображения, включение/выключение,
+запись на диск и распознавание, срок хранения архивов (общий и по камерам),
+motion-маски и пороги. Экспорт/импорт настроек — `/api/settings/export|import`.
+Секреты (`auth.password`, `mqtt.password`, `telegram.bot_token`) задаются
+через env (`STRAZH_ADMIN_PASSWORD`, `STRAZH_MQTT_PASSWORD`,
+`STRAZH_TELEGRAM_TOKEN`) или `!env VAR` и не попадают в канонический JSON.
 
 Минимальный пример `/config/config.yml` (полный — в
 [config/config.example.yml](config/config.example.yml)):
@@ -195,7 +212,11 @@ cameras:
 
 С `0.4.29` в веб-интерфейсе **форма входа**: поля «Логин» и «Пароль» на
 странице, HttpOnly cookie-сессия (`SameSite=Lax`, 12 часов), кнопка «Выйти».
-Включите её в `config.yml`:
+С `0.4.37` — пользователи с ролями `admin`/`viewer` (PBKDF2-HMAC-SHA256 в
+SQLite), `X-CSRF-Token` на мутации из cookie, проверка `Origin`, rate limit
+логина (10 попыток / 5 мин) и журнал `auth_log`. Пользователи и смена пароля
+управляются на вкладке «Пользователи» страницы «Система»; перезапуск сервиса
+и управление пользователями доступны только `admin`. Включите auth:
 
 ```yaml
 auth:
@@ -216,6 +237,9 @@ auth:
 через переменные окружения на reverse proxy. Поддерживаются `!env VAR` в YAML и переменные окружения
 `STRAZH_ADMIN_PASSWORD`, `STRAZH_ADMIN_USER`, `STRAZH_TELEGRAM_TOKEN`,
 `STRAZH_MQTT_PASSWORD` (имеют приоритет над файлом и не попадают в БД).
+`POST /api/system/restart` по умолчанию выключен и включается только при
+`STRAZH_RESTART_SOCK` (монт `docker.sock`) и `STRAZH_CONTAINER_NAME`;
+`STRAZH_RESTART_ENABLED=0` принудительно отключает его.
 Если Traefik стоит перед Strazh, не вешайте на ingress `basicAuth` middleware —
 он перехватывает запросы раньше формы входа (пример настройки:
 [docs/58-traefik.md](docs/58-traefik.md)).
@@ -256,14 +280,18 @@ auth:
 - **Камеры** — сетка по группам с preview 1 fps, Live (go2rtc), motion tuner и
   маски; drag&drop порядка камер и групп, переименование, кадр по запросу,
   заглушка «нет изображения», кнопки записи/распознавания/включения.
-- **События** — фильтры (камера/label/номер/период), массовые операции,
-  семантический поиск, карточка со снапшотом и клипом.
-- **Записи** — сводка по дням/часам, HLS-плеер.
+- **События** — фильтры (камера/label/номер/период), быстрые фильтры
+  «Сегодня» / «7 дней», экспорт CSV, массовые операции, семантический поиск,
+  карточка со снапшотом и клипом.
+- **Записи** — сводка по дням/часам, HLS-плеер, ручная очистка за период,
+  экспорт preview timelapse MP4.
 - **Мультивью** — до 9 камер (Live/архив), синхронное управление, ZIP-выгрузка.
 - **Персоны** — известные/неизвестные лица, фото, ручная корректировка.
 - **Таймлайн / Логи / Система** — review-статусы, текстовые сводки, метрики
-  хоста и контейнеров, управление записью и хранением, редактор конфига,
-  кнопка перезапуска Strazh.
+  хоста и контейнеров, прогноз заполнения диска, вкладки «Обзор / Запись /
+  Архив / Пользователи / API и конфиг», индикатор здоровья камер и перезапуск
+  отдельной камеры, мастер первого запуска, добавление камеры из UI,
+  экспорт/импорт настроек, редактор конфига, кнопка перезапуска Strazh.
 
 ## Архитектура
 
@@ -284,7 +312,7 @@ auth:
 
 ## Документация
 
-- [docs/](docs/) — 76 документов: бенчмарки, API, конфиг, деплой, UI, бэкап (docs/76).
+- [docs/](docs/) — 76 документов: бенчмарки, API, конфиг, деплой, UI, бэкап ([docs/76](docs/76-backup-restore.md)).
 - [docs/57-docker.md](docs/57-docker.md) — Docker.
 - [docs/58-traefik.md](docs/58-traefik.md) — HTTPS через Traefik.
 - [docs/60-frigate-parity.md](docs/60-frigate-parity.md) — что реализовано.

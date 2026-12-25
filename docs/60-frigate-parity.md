@@ -1,7 +1,7 @@
 # Frigate → Strazh: feature coverage
 
 Сравнение возможностей Frigate 0.19 (репозиторий обновлён 2026-12-18,
-`aa063a28d`) и Strazh **0.4.43+** (2026-12-24). Таблица — **рабочий чеклист**:
+`aa063a28d`) и Strazh **0.4.49** (2026-12-25). Таблица — **рабочий чеклист**:
 отмечайте `да` после реализации и коммита, `часть` для частичной поддержки,
 `нет` для отсутствия, `n/a` — архитектурное отличие. Ссылки ведут в
 документацию/код Strazh и [TODO.md](../TODO.md).
@@ -66,7 +66,7 @@
 | Face training UI + reprocess | нет | синхронизация из каталога + рестарт (M22.4) |
 | Blur confidence filter | да | Лапласиан на выровненном лице, `face_recognition.blur_confidence_filter` (M20.9) |
 | GenAI / notifications | да | `genai:` HTTP-сайдкар → `data.genai`, GenAI-описание в Telegram-уведомлениях (ADR-0014, M13.5) |
-| Telegram-уведомления по персонам | да | `telegram:` конфиг, `STRAZH_TELEGRAM_TOKEN` пока не читается Rust (M17.4) |
+| Telegram-уведомления по персонам | да | `telegram:` конфиг, `STRAZH_TELEGRAM_TOKEN` читается из env (M17.4) |
 
 ## Запись и воспроизведение
 
@@ -98,9 +98,13 @@
 | `/api/preview/.../frames` | да | `docs/41` |
 | `/api/vod/...`, clip.mp4 | да | `docs/43` |
 | On-demand frame /api/cameras/{cam}/frame | да | кадр по запросу для выключенных камер |
+| Per-camera restart `/api/cameras/{cam}/restart` | да | индикатор здоровья + кнопка «↻» на «Система» (M23.2) |
+| OpenAPI 3.0 / v2 status | да | `/api/openapi.json`, `/api/v2/openapi.json`, `/api/v2/status` (M23.9) |
+| Prometheus `/metrics` + JSON-логи | да | fps, decode_ms, SQLITE_BUSY, disk_hours_left, `STRAZH_LOG_FORMAT=json` (M23.10/M23.12/M23.13) |
+| Settings export/import, manual purge | да | `/api/settings/export|import`, `/api/events/purge`, `/api/recordings/purge|count` |
 | WebSocket `/ws` | да | `docs/44` |
-| Auth / roles / users (API) | часть | форма входа (логин/пароль, cookie-сессия, 0.4.29), Basic/Bearer для API; ролей и нескольких пользователей нет (M18.1), CSRF-токен — M18.2 |
-| Self-restart `/api/system/restart` | да | opt-in через `STRAZH_RESTART_SOCK`, кнопка на странице «Система» |
+| Auth / roles / users (API) | да | форма входа, cookie-сессия, роли `admin`/`viewer`, PBKDF2, `X-CSRF-Token` + Origin, rate limit, `auth_log`, Basic/Bearer для API (M18.1/M18.2) |
+| Self-restart `/api/system/restart` | да | opt-in через `STRAZH_RESTART_SOCK`, admin-only, кнопка на странице «Система» |
 | Webhooks / notifications | да | MQTT, Telegram, `webhooks:` POST JSON с фильтром по label и `X-Strazh-Secret` (M20.4) |
 | Home Assistant integration | часть | MQTT-совместимость (topic prefix) |
 | Frigate++, Plus model upload | нет | n/a для локального NVR |
@@ -118,10 +122,10 @@
 | System metrics page | да | `#/system`, CPU/RAM/диск + по контейнерам, спарклайны, restart |
 | Motion tuner / masks editor | да | ползунки и редактор полигонов, оверрайды в SQLite (M11.5) |
 | Region grid settings | часть | fixed 8×8 learned grid + UI-оверрайд `detect_fps` в motion tuner (M20.7) |
-| Config editor UI | да | textarea на странице «Система», `GET/PUT /api/config`, бэкап; YAML обязателен до M17 |
-| Settings (auth/users/roles/profiles) | часть | запись, retention, камеры/группы/порядок/имена в UI; users/roles — M18.1, добавление камер — M19.3 |
+| Config editor UI | да | textarea на странице «Система», `GET/PUT /api/config` с merge секретов, бэкап; YAML опционален с M17 |
+| Settings (auth/users/roles/profiles) | да | запись, retention, камеры/группы/порядок/имена, пользователи/роли, добавление камеры, экспорт/импорт JSON в UI (M18.1, M19.3) |
 | Search / Explore / Review | да | review-кнопки, таймлайн, семантический поиск (M11.7) |
-| Classification training UI | нет | атрибуты через API/UI, training UI — M22.4 |
+| Classification training UI | нет | атрибуты `model:value` через API/UI, training UI — M22.1 |
 | PWA / i18n / themes | часть | PWA (manifest + service worker) и dark/light тема есть; i18n нет (M19.1), drag&drop вершин масок — M19.2 |
 | Timeline / review workflow | да | раздел «Таймлайн», статусы review |
 | Camera groups + drag&drop ordering | да | группы и порядок камер/групп в SQLite, отдельные секции на `#/` (M14.8, M14.9, 0.4.24–0.4.28) |
@@ -131,16 +135,16 @@
 
 | Frigate | Статус | Strazh / комментарий |
 | --- | --- | --- |
-| Docker image | да | `docker/Dockerfile`, multiarch amd64+arm64, ~764 МБ; уменьшение — M21.2 |
+| Docker image | да | `docker/Dockerfile`, multiarch amd64+arm64, non-root `USER strazh`, read-only rootfs (M21.1/M21.2) |
 | Docker Compose | да | `docker-compose.yml` |
 | k3s Traefik ingress + TLS | да | `docs/58-traefik.md` |
 | Authentication | да | форма логина в UI (cookie-сессия), Basic/Bearer для API; **не** basic auth на ingress — он ломает форму входа |
-| CI fmt/clippy/test | да | `.github/workflows/ci.yml` |
+| CI fmt/clippy/test | да | `.github/workflows/ci.yml`, `check-docs.sh`, Playwright UI smoke (`.github/workflows/ui-smoke.yml`) |
 | GHCR + Docker Hub publish | да | `.github/workflows/publish.yml`, `serjsivkov/strazh` (M12.7–M12.8) |
 | Config generator | да | UI «Добавить камеру» + `strazh config import` (M19.3) |
-| Config as single source (SQLite) | часть | пользовательские настройки в SQLite, базовый конфиг в YAML; полный перенос — M17 |
-| Migrations / backup | да | `schema_version` v3, `strazh db backup/restore`, `scripts/backup-db.sh`, docs/76 |
-| Healthcheck | да | `/api/version` |
+| Config as single source (SQLite) | да | ADR-0017: канонический runtime-config в SQLite (`config` table), YAML — только импорт/экспорт (M17/M23.6/M23.7) |
+| Migrations / backup | да | `schema_version` v3, `strazh db backup/restore`, `scripts/backup-db.sh` + cron, docs/76 |
+| Healthcheck | да | `strazh health` (GET `/api/version` с таймаутом 3 с, M21.2) |
 
 ## Как править эту таблицу
 
@@ -149,25 +153,24 @@
 3. Новые фичи Frigate добавлять с датой коммита, например
    `TensorRT/CUDA blocking sync (2026-12-18)`.
 
-## Приоритетные пробелы (актуально на 0.4.34)
+## Приоритетные пробелы (актуально на 0.4.49)
 
-См. [TODO.md](../TODO.md) разделы M16–M21. Кратко по влиянию:
+Выполненные этапы M16–M20 и M21/M23 (кроме отложенных) закрыты — см.
+[CHANGELOG.md](../CHANGELOG.md) и [TODO.md](../TODO.md). Осталось:
 
-1. **M16.1 Бэкап `strazh.db`** — сейчас БД с настройками, событиями и
-   индексом записей не бэкапится вообще.
-2. **M16.2 Версионируемые миграции SQLite** + `busy_timeout`.
-3. **M17 Единое хранилище настроек** — уход от обязательного `config.yml`
-   (два источника правды уже давали расхождение имён/групп).
-4. **M16.4 Индикатор свежести сегментов** — чтобы «record» без записи был
-   заметен сразу.
-5. **M18.1 Роли/пользователи и смена пароля из UI**; M18.2 CSRF-токен.
-6. **M22.1–M22.9** — оставшиеся пробелы по функциональности Frigate
-   (обучение классификаторов, PTZ, GPU, cloud/SMB, nginx-vod, face training UI).
+1. **Производительность и надёжность (новый этап M24):** синхронный SQLite в
+   `/api/cameras` на tokio-воркерах, hot-apply только через перезапуск всех
+   камер, отсутствие пула/коалесcinга FFmpeg-задач, `/ws` не используется в UI,
+   `expect()` в production-коде, CSRF для Basic-авторизации.
+2. **M22.1–M22.5** — UI для словаря классов, face training + reprocess,
+   webhooks, несколько `detect`-входов, object cropping.
+3. **M21.3 / M21.4 / M21.5 / M22.6–M22.9** — отложено до появления
+   ARM-хоста, libav-dev, GPU, PTZ-камер и внешнего хранилища.
 
 ## Ссылки
 
-- [TODO.md](../TODO.md) — актуальный план по M16–M21.
-- [CHANGELOG.md](../CHANGELOG.md) — история релизов 0.1–0.4.34.
+- [TODO.md](../TODO.md) — актуальный план (M21–M24).
+- [CHANGELOG.md](../CHANGELOG.md) — история релизов 0.1–0.4.49.
 - [docs/54-motion-bench.md](54-motion-bench.md)
 - [docs/48-face-bench.md](48-face-bench.md)
 - [docs/56-migration.md](56-migration.md)

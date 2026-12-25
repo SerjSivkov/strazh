@@ -2,7 +2,7 @@
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Проект следует [Semantic Versioning](https://semver.org/lang/ru/):
-`0.1.x` — прототип, API и БД могут меняться без миграции.
+`0.x` — до 1.0 API и схема БД могут меняться; миграции SQLite версионируются (`schema_version`).
 
 ## [Unreleased]
 
@@ -17,9 +17,21 @@
 - M23.5: полная локализация UI RU/EN — восстановлены шаблонные выражения
   интерполяции в `app.js` (убраны `eval` из `tt()`), исправлены атрибуты
   `title`/`placeholder`/`aria-label` и непереведённые подписи на страницах.
-- Cache-busting ассетов (`?v=0.4.49`) и service worker `strazh-shell-v12`,
+- Cache-busting ассетов (`?v=0.4.48`) и service worker `strazh-shell-v11`,
   чтобы после релиза клиенты не держали старый `app.js`.
 - Исправлен селектор в Playwright UI smoke (`#login-screen` state hidden).
+
+## [0.4.47] — 2026-12-25 (не публиковался)
+
+### Примечание
+- Промежуточная версия для проверки cache-busting; тег не создавался, образ
+  опубликован не был (функции вошли в `0.4.48`).
+
+## [0.4.46] — 2026-12-25
+
+### Исправления
+- Финальное исправление `tt()` (eval только при `${...}`) и очистка вызовов
+  локализации внутри кавычек; исправлен селектор в Playwright UI smoke.
 
 ## [0.4.45] — 2026-12-25
 
@@ -48,8 +60,6 @@
 - OpenAPI 3.0 (`/api/openapi.json`, `/api/v2/openapi.json`), `/api/v2/status`.
 - Prometheus `/metrics`, JSON-логи (`STRAZH_LOG_FORMAT=json`), счётчик
   `SQLITE_BUSY`, автобэкап БД в cron, идемпотентный redeploy, UI smoke CI.
-
-## [0.4.44] — 2026-12-24
 
 ### Добавлено (M20)
 - Расширенные метрики capture (`skipped`, `decode_ms`, `queue`, `drops`)
@@ -458,7 +468,13 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.4.49...HEAD
+[0.4.49]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.49
+[0.4.48]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.48
+[0.4.46]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.46
+[0.4.45]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.45
+[0.4.44]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.44
+[0.4.43]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.43
 [0.4.7]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.7
 [0.2.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.2.1
 [0.2.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.2.0

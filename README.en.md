@@ -34,9 +34,19 @@ Frigate. It was started as a lower-CPU alternative to Frigate.
   cameras at once + ZIP download), persons, timeline, logs, system, motion
   tuner with a mask editor and `detect_fps`; login form (cookie session, admin/viewer
   roles), camera groups, renaming, recording/retention controls, manual log/recording
-  purge, "no signal" placeholder, RU/EN toggle.
-- **Docker:** Debian-based image, API on `:5000`, healthcheck, example
-  docker-compose and k3s/Traefik manifests.
+  purge, "no signal" placeholder, full RU/EN localization.
+- **Observability & integrations:** Prometheus `/metrics` (including
+  `strazh_sqlite_busy_total` and disk exhaustion forecast), structured JSON
+  logs (`STRAZH_LOG_FORMAT=json`), OpenAPI 3.0 (`/api/openapi.json`,
+  `/api/v2/openapi.json`, `/api/v2/status`), webhooks (`webhooks:`,
+  `X-Strazh-Secret`, `labels` filter), MQTT, Telegram.
+- **Reliability:** online SQLite backup (`strazh db backup/restore`,
+  `scripts/backup-db.sh` + cron, docs/76), idempotent redeploy
+  (`scripts/redeploy_strazh.sh`), CI: fmt/clippy/test, `check-docs.sh`,
+  Playwright UI smoke.
+- **Docker:** multiarch amd64/arm64 Debian-based image, non-root (`USER strazh`),
+  `read_only: true`, healthcheck via `strazh health`, example docker-compose
+  and k3s/Traefik manifests.
 
 ## Requirements
 
@@ -145,9 +155,12 @@ cargo build --release --features openvino,ort-dynamic
 
 ## Configuration: what lives in YAML vs SQLite
 
-`/config/config.yml` **is required at startup** (`docker/entrypoint.sh` checks
-for it, `strazh run --config` parses it via `NvrConfig::load`). It defines the
-basics the runner needs to know what to capture:
+Since `0.4.44` the **canonical source of truth is SQLite** (`config` table in
+`strazh.db`, [ADR-0017](architecture/adr-0017-sqlite-runtime-config.md)):
+cameras, groups, names, order, flags and thresholds live in the DB and apply
+without restarting the process. YAML `/config/config.yml` is **optional** —
+used for initial import (`strazh config import`) and as a fallback adapter
+(`docker/entrypoint.sh` passes `--config` only if the file exists).
 
 - `cameras:` — camera list, stream URLs (`input:` or `ffmpeg.inputs:`),
   `detect` (fps, width/height, detector), `motion`, `record`, `objects`, `zones`;
@@ -155,10 +168,13 @@ basics the runner needs to know what to capture:
 - `detectors:`, `mqtt:`, `telegram:`, `genai:`, `semantic_search:`, `lpr:`,
   `audio:`, `transcription:`, `face_recognition:` — optional integrations.
 
-UI-managed settings are stored in **SQLite** (`strazh.db`) and survive
-restarts: camera names and groups, display order, enable/disable/delete,
-recording and detection toggles, archive retention (global and per-camera),
-motion masks and thresholds.
+UI-managed settings are written to the canonical SQLite config: add/remove
+cameras, names and groups, display order, enable/disable, recording and
+detection toggles, archive retention (global and per-camera), motion masks
+and thresholds. JSON export/import: `/api/settings/export|import`.
+Secrets (`auth.password`, `mqtt.password`, `telegram.bot_token`) come from
+env (`STRAZH_ADMIN_PASSWORD`, `STRAZH_MQTT_PASSWORD`,
+`STRAZH_TELEGRAM_TOKEN`) or `!env VAR` and are never written to the canonical JSON.
 
 Minimal `/config/config.yml` (full example in
 [config/config.example.yml](config/config.example.yml)):
@@ -197,7 +213,11 @@ cameras:
 
 Since `0.4.29` the web UI has a **login form**: "Login" and "Password" fields
 on the page, an HttpOnly cookie session (`SameSite=Lax`, 12 hours), and a
-"Log out" button. Enable it in `config.yml`:
+"Log out" button. Since `0.4.37` users have `admin`/`viewer` roles (PBKDF2-HMAC-SHA256
+in SQLite), `X-CSRF-Token` on cookie-authenticated mutations, `Origin` check,
+login rate limit (10 attempts / 5 min) and an `auth_log`. Users and password
+changes are managed on the "Users" tab of the System page; service restart
+and user management require `admin`. Enable auth:
 
 ```yaml
 auth:
@@ -218,7 +238,10 @@ must not be committed: keep `config.yml` outside git with mode `600`, or use
 environment variables on the reverse proxy. `!env VAR` in YAML and the environment variables
 `STRAZH_ADMIN_PASSWORD`, `STRAZH_ADMIN_USER`, `STRAZH_TELEGRAM_TOKEN`,
 `STRAZH_MQTT_PASSWORD` are supported (they take precedence over the file and
-are never written to SQLite).
+are never written to the canonical JSON). `POST /api/system/restart` is
+disabled by default and only enabled with `STRAZH_RESTART_SOCK` (mounted
+`docker.sock`) and `STRAZH_CONTAINER_NAME`; `STRAZH_RESTART_ENABLED=0`
+forces it off.
 If Traefik sits in front of Strazh, do not attach a `basicAuth` middleware to
 its ingress — it intercepts requests before the login form (see
 [docs/58-traefik.md](docs/58-traefik.md)).
@@ -259,13 +282,18 @@ Methods: [docs/54](docs/54-motion-bench.md),
 - **Cameras** — grouped grid with 1 fps preview, go2rtc Live, motion tuner and
   masks; drag-and-drop ordering of cameras and groups, renaming, on-demand
   frame, "no signal" placeholder, recording/detection/power buttons.
-- **Events** — filters (camera/label/plate/period), bulk operations, semantic
-  search, detail modal with snapshot and clip.
-- **Recordings** — day/hour summary, HLS player.
+- **Events** — filters (camera/label/plate/period), Today / 7 days quick
+  filters, CSV export, bulk operations, semantic search, detail modal with
+  snapshot and clip.
+- **Recordings** — day/hour summary, HLS player, manual purge by date range,
+  preview timelapse MP4 export.
 - **Multiview** — up to 9 cameras (Live/archive), sync controls, ZIP download.
 - **Persons** — known/unknown faces, photos, manual correction.
 - **Timeline / Logs / System** — review statuses, text summaries, host and
-  container metrics, recording/retention controls, config editor, restart button.
+  container metrics, disk exhaustion forecast, "Overview / Recording / Archive /
+  Users / API & config" tabs, camera health indicator and per-camera restart,
+  first-run wizard, add camera from UI, settings export/import, config editor,
+  restart button.
 
 ## Architecture
 
@@ -286,7 +314,7 @@ Decisions: [architecture/](architecture/), overview — [docs/04-architecture.md
 
 ## Documentation
 
-- [docs/](docs/) — 76 documents: benchmarks, API, config, deployment, UI, backup (docs/76).
+- [docs/](docs/) — 76 documents: benchmarks, API, config, deployment, UI, backup ([docs/76](docs/76-backup-restore.md)).
 - [docs/57-docker.md](docs/57-docker.md) — Docker.
 - [docs/58-traefik.md](docs/58-traefik.md) — HTTPS via Traefik.
 - [docs/60-frigate-parity.md](docs/60-frigate-parity.md) — feature coverage.
