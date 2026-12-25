@@ -104,7 +104,7 @@
 
 ### Документация и релизная дисциплина
 
-- [ ] **M24.18** Расширить `scripts/check-docs.sh`: проверка `CHANGELOG.md`
+- [x] **M24.18** Расширить `scripts/check-docs.sh`: проверка `CHANGELOG.md`
       ↔ `git tag` (нет дублей версий, все теги отражены), `README.en.md`
       и не-JSON упоминаний версии в `TODO.md`/`docs/60`, ссылок на docs.
 - [ ] **M24.19** Актуализировать `config/config.example.yml`: добавить
