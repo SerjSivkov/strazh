@@ -80,12 +80,14 @@ jobs:
               });
               return r.status;
             });
+            console.error('SMOKE noCsrf=' + noCsrf);
             require('fs').appendFileSync('/tmp/smoke-diag.txt', 'noCsrf=' + noCsrf + '\n');
             if (noCsrf !== 403) throw new Error('expected 403 without CSRF token, got ' + noCsrf);
             for (const hash of ['#/', '#/events', '#/recordings', '#/multiview', '#/persons', '#/timeline', '#/log', '#/system']) {
               await page.goto(base + '/' + hash);
               await page.waitForTimeout(300);
               const body = await page.locator('#app').innerText();
+              console.error('SMOKE page ' + hash + ': ' + body.slice(0, 80).replace(/\n/g, ' '));
               require('fs').appendFileSync('/tmp/smoke-diag.txt', 'page ' + hash + ': ' + body.slice(0, 80).replace(/\n/g, ' ') + '\n');
               if (!body || body.includes('Ошибка')) throw new Error('bad page ' + hash + ': ' + body.slice(0, 100));
             }
