@@ -3043,6 +3043,20 @@ async function renderSystem() {
   }, 5000);
 }
 
+function showToast(message) {
+  let el = document.getElementById('strazh-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'strazh-toast';
+    el.className = 'pill';
+    el.style.cssText = 'position:fixed;bottom:1rem;right:1rem;z-index:9999;background:var(--panel);box-shadow:0 4px 16px rgba(0,0,0,.4)';
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.remove(), 6000);
+}
+
 function escapeAttr(value) {
   return escapeHtml(value).replace(/`/g, '&#96;');
 }
@@ -3563,9 +3577,16 @@ window.addEventListener('hashchange', () => {
   route();
 });
 // Register the PWA service worker (M14.3); failures are non-fatal.
+let lastSwCache = null;
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => { /* offline shell is optional */ });
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type !== 'sw-updated') return;
+      if (event.data.cache === lastSwCache) return;
+      lastSwCache = event.data.cache;
+      if (lastSwCache) showToast(tt("str.461"));
+    });
   });
 }
 initTheme();
