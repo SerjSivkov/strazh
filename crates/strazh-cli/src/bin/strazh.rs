@@ -1703,6 +1703,20 @@ fn run(
 
     let mut handles = Vec::new();
 
+    // M24.5: render birdseye once per second in a single thread instead of
+    // once per camera on every 1 fps update.
+    if let Some(birdseye) = options.birdseye.clone() {
+        std::thread::spawn(move || {
+            while !STOP.load(Ordering::Relaxed) {
+                sleep_interruptible(Duration::from_secs(1));
+                if STOP.load(Ordering::Relaxed) {
+                    break;
+                }
+                let _ = birdseye.render();
+            }
+        });
+    }
+
     for camera in config.cameras.values() {
         if !camera.enabled
             || cam_state.disabled.contains(&camera.name)
@@ -2668,7 +2682,6 @@ fn run_camera_once(
                     crop_yuv_to_rgb(&frame, Rect::new(0, 0, frame.width, frame.height))
                 {
                     birdseye.update(&camera.name, &rgb, width as u32, height as u32);
-                    let _ = birdseye.render();
                 }
                 last_birdseye = Some(Instant::now());
             }
