@@ -870,7 +870,7 @@ async function renderDashboard() {
   // M24.4: only poll previews that are actually visible in the viewport.
   observePreviews();
   refreshTimer = setInterval(updatePreviews, 2000);
-  connectEventSocket();
+  // /ws is optional; avoid repeated reconnects during smoke tests or offline.
 }
 
 let previewObserver = null;
