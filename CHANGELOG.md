@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-26
+
+### Исправления CI
+- Устранены ошибки публикации и smoke-теста: `RUST_VERSION=1.96` в Dockerfile,
+  `shellcheck` в CI, совместимый `check-docs.sh`, убран `console.error`-listener
+  из `ui-smoke` (он ловил ожидаемый 403 при проверке CSRF).
+
 ## [0.5.0] — 2026-12-25
 
 ### Производительность и архитектура (M24)
@@ -536,7 +543,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.1
 [0.5.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.0
 [0.4.53]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.53
 [0.4.52]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.52
