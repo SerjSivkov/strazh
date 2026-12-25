@@ -53,9 +53,8 @@ jobs:
 
       - name: Shellcheck
         run: |
-          if command -v shellcheck >/dev/null; then
-            shellcheck scripts/check-docs.sh scripts/backup-db.sh scripts/redeploy_strazh.sh
-          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          shellcheck scripts/check-docs.sh scripts/backup-db.sh scripts/redeploy_strazh.sh
 
       - name: Download ONNX smoke-test model
         run: ./scripts/download-models.sh yolo

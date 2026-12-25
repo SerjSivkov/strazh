@@ -21,13 +21,13 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: package-lock.json
+          cache-dependency-path: ui-smoke-package-lock.json
 
       - name: Install Playwright Chromium
         run: |
           npm init -y >/dev/null
           npm i -D @playwright/test >/dev/null
-          node -e "const fs=require('fs');fs.writeFileSync('package-lock.json',JSON.stringify({lockfileVersion:3,packages:{'':{dependencies:{'@playwright/test':'*'}}}}))"
+          node -e "const fs=require('fs');fs.writeFileSync('ui-smoke-package-lock.json',JSON.stringify({lockfileVersion:3,packages:{'':{dependencies:{'@playwright/test':'*'}}}}))"
           npx playwright install --with-deps chromium
 
       - name: Run Strazh API + static UI
