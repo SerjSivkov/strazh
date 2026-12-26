@@ -2234,6 +2234,7 @@ fn take_restart_request(db_path: Option<&std::path::Path>, camera: &str) -> bool
     false
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_camera(
     camera: CameraConfig,
     config: Arc<NvrConfig>,
