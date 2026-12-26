@@ -74,7 +74,7 @@
 - [x] **M25.12** Гонки рендеров UI: `renderGeneration` token в `route()`,
       `AbortController` для `api()`, очистка таймеров/HLS/observers,
       повторная привязка delegated handler'ов после `renderGroupSections()`.
-- [ ] **M25.13** Redaction в `/api/config` URL с инлайн-кредами
+- [x] **M25.13** Redaction в `/api/config` URL с инлайн-кредами
       (`rtsp://user:pass@`, `?token=`) и произвольных секретных ключей.
 - [ ] **M25.14** O(1) `SessionStore` + очистка/кап `attempts`;
       PBKDF2 310k–600k + dummy-хеш для несуществующего пользователя.

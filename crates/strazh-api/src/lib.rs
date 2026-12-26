@@ -2223,9 +2223,54 @@ const SECRET_KEYS: &[&str] = &[
 ];
 
 fn is_secret_key(name: &str) -> bool {
-    SECRET_KEYS
-        .iter()
-        .any(|secret| name.eq_ignore_ascii_case(secret))
+    let lower = name.to_ascii_lowercase();
+    SECRET_KEYS.iter().any(|secret| lower == *secret)
+        || ["pass", "token", "secret", "api_key"]
+            .iter()
+            .any(|k| lower.contains(k))
+        || lower == "auth_token"
+        || lower == "url"
+        || lower == "path"
+}
+
+/// M25.13: scrub inline credentials from URLs (`scheme://user:pass@host`)
+/// and query-string tokens (`?token=`/`?key=`).
+fn redact_inline_url(value: &str) -> String {
+    let mut out = value.to_string();
+    if let Some(scheme_end) = out.find("://") {
+        let after = scheme_end + 3;
+        if let Some(at) = out[after..].find('@') {
+            let at_abs = after + at;
+            let host_start = out[at_abs + 1..]
+                .find('/')
+                .map(|i| at_abs + 1 + i)
+                .unwrap_or(out.len());
+            out.replace_range(after..at_abs, "REDACTED");
+            let _ = host_start;
+        }
+    }
+    if let Some(q) = out.find('?') {
+        let (base, query) = out.split_at(q);
+        let scrubbed = query
+            .split('&')
+            .map(|pair| {
+                let key = pair.split('=').next().unwrap_or("").to_ascii_lowercase();
+                if [
+                    "token", "key", "secret", "pass", "password", "auth", "apikey",
+                ]
+                .iter()
+                .any(|k| key.contains(k))
+                {
+                    format!("{}={}", pair.split('=').next().unwrap_or(""), REDACTED)
+                } else {
+                    pair.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("&");
+        out = format!("{base}{scrubbed}");
+    }
+    out
 }
 
 /// P0.1: restore secret values from the on-disk config when the editor saves
@@ -2259,6 +2304,14 @@ fn merge_redacted_secrets(new_yaml: &str, old_yaml: &str) -> String {
                     }
                 }
                 if let Some(old_child) = old_map.get(key) {
+                    if let (serde_yaml::Value::String(new_s), serde_yaml::Value::String(old_s)) =
+                        (&mut *child, old_child)
+                    {
+                        if new_s.contains(REDACTED) {
+                            *new_s = old_s.clone();
+                            continue;
+                        }
+                    }
                     merge(child, old_child);
                 }
             }
@@ -2280,6 +2333,13 @@ fn redact_config_yaml(yaml: &str) -> String {
                     if let serde_yaml::Value::String(name) = key {
                         if is_secret_key(name) {
                             *child = serde_yaml::Value::String(REDACTED.to_string());
+                            continue;
+                        }
+                        if let serde_yaml::Value::String(text) = child {
+                            let k = name.to_ascii_lowercase();
+                            if k == "url" || k == "path" || k.contains("url") {
+                                *text = redact_inline_url(text);
+                            }
                             continue;
                         }
                     }
