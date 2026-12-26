@@ -71,7 +71,7 @@
 - [x] **M25.11** Унифицировать источник «включённых камер»: env/CLI
       `state.record_cameras`, SQLite `record_cameras`, эвристика
       `archive_daily_estimate` (B1); убрать двойной вызов `fs::metadata`.
-- [ ] **M25.12** Гонки рендеров UI: `renderGeneration` token в `route()`,
+- [x] **M25.12** Гонки рендеров UI: `renderGeneration` token в `route()`,
       `AbortController` для `api()`, очистка таймеров/HLS/observers,
       повторная привязка delegated handler'ов после `renderGroupSections()`.
 - [ ] **M25.13** Redaction в `/api/config` URL с инлайн-кредами

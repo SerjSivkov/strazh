@@ -348,6 +348,7 @@ function cameraCard(camera, counters, editing = false, groups = [], currentGroup
 }
 
 async function renderDashboard() {
+  const generation = renderGeneration;
   app.innerHTML = loadingHtml(tt("str.037"));
 
   let cameras = [];
@@ -362,7 +363,8 @@ async function renderDashboard() {
     ]);
     try { birdseyeInfo = await api('/api/birdseye/info'); } catch (error) { /* not enabled */ }
   } catch (error) {
-    app.innerHTML = `<div class="empty">${tt("str.384")} ${escapeHtml(error.message)}</div>`;
+    if (!isCurrentRender(generation)) return;
+  app.innerHTML = `<div class="empty">${tt("str.384")} ${escapeHtml(error.message)}</div>`;
     return;
   }
 
@@ -403,6 +405,7 @@ async function renderDashboard() {
     return `<div id="camera-groups-sections">${ungroupedHtml}${sections}</div>`;
   };
 
+  if (!isCurrentRender(generation)) return;
   app.innerHTML = `
     <section class="summary">
       <div><strong>${visible.length}</strong><span>${tt("str.308")}</span></div>
@@ -500,6 +503,7 @@ async function renderDashboard() {
     const wrap = document.getElementById('camera-groups-sections');
     if (!wrap) return;
     wrap.innerHTML = groupSections(groups, cameraGroups).replace(/^<div id="camera-groups-sections">|<\/div>$/g, '');
+    bindCameraListHandlers();
     for (const g of allCameraLists()) {
       for (const card of g.querySelectorAll('.card[data-camera]')) {
         const select = card.querySelector('.camera-group-select');
@@ -712,7 +716,8 @@ async function renderDashboard() {
   });
 
   // Reflect group selection changes on the card immediately (until Save).
-  for (const g of allGrids()) {
+  function bindCameraListHandlers() {
+  for (const g of freshGrids) {
     g.addEventListener('change', (event) => {
       const select = event.target.closest('.camera-group-select');
       if (!select) return;
@@ -722,9 +727,8 @@ async function renderDashboard() {
       orderStatus.textContent = t("str.462", { p0: escapeHtml(camera), p1: escapeHtml(select.value || tt("str.187")) });
     });
   }
-
   // On-demand frame for disabled cameras on the dashboard.
-  for (const g of allGrids()) {
+  for (const g of freshGrids) {
     g.addEventListener('click', (event) => {
       const btn = event.target.closest('[data-frame-camera]');
       if (!btn) return;
@@ -745,7 +749,7 @@ async function renderDashboard() {
   }
 
   // Delegate disable/enable/delete clicks from edit mode.
-  for (const g of allGrids()) {
+  for (const g of freshGrids) {
     g.addEventListener('click', (event) => {
       const btn = event.target.closest('[data-camera-action]');
       if (!btn) return;
@@ -780,6 +784,9 @@ async function renderDashboard() {
       orderStatus.textContent = t("str.052", { p0: id, p1: action });
     });
   }
+  }
+
+  bindCameraListHandlers();
 
   // Drag-and-drop reordering of group sections themselves (like camera cards).
   const groupSectionsWrap = document.getElementById('camera-groups-sections');
@@ -993,6 +1000,8 @@ function periodParams() {
 }
 
 async function renderEvents() {
+  const generation = renderGeneration;
+  if (!isCurrentRender(generation)) return;
   app.innerHTML = `
     <section class="row">
       <select id="filter-camera"><option value="">${tt("str.333")}</option></select>
@@ -1462,6 +1471,7 @@ async function openEvent(id) {
 /** Multi-camera simultaneous view: select up to 9 cameras, watch live or a
  *  shared archive period, and download a ZIP of clips for the period. */
 async function renderMultiView() {
+  const generation = renderGeneration;
   destroyMultiHls();
   app.innerHTML = loadingHtml();
 
@@ -1473,6 +1483,7 @@ async function renderMultiView() {
     return;
   }
 
+  if (!isCurrentRender(generation)) return;
   app.innerHTML = `
     <section class="panel">
       <div class="row" style="justify-content:space-between;align-items:center">
@@ -1665,6 +1676,8 @@ async function renderMultiView() {
 let hlsPlayer = null;
 
 async function renderRecordings() {
+  const generation = renderGeneration;
+  if (!isCurrentRender(generation)) return;
   app.innerHTML = `
     <section class="row">
       <select id="rec-camera"></select>
@@ -1838,6 +1851,7 @@ function playHour(camera, start, duration, label) {
 }
 
 async function renderCamera(name) {
+  const generation = renderGeneration;
   app.innerHTML = loadingHtml(tt("str.036"));
 
   let camera;
@@ -1858,7 +1872,8 @@ async function renderCamera(name) {
   }
 
   if (!camera) {
-    app.innerHTML = `<div class="empty">${tt("str.362")}</div>`;
+    if (!isCurrentRender(generation)) return;
+  app.innerHTML = `<div class="empty">${tt("str.362")}</div>`;
     return;
   }
 
@@ -1868,6 +1883,7 @@ async function renderCamera(name) {
     camera.enabled ? '<span class="badge on">online</span>' : '<span class="badge off">disabled</span>',
   ].join('');
 
+  if (!isCurrentRender(generation)) return;
   app.innerHTML = `
     <section class="camera-head">
       <div>
@@ -2183,6 +2199,7 @@ async function renderCamera(name) {
 
 /** Interactive motion tuner: scalar sliders + polygon mask editor. */
 async function setupMotionTuner(name) {
+  const generation = renderGeneration;
   const ids = ['motion-threshold', 'motion-area', 'motion-height', 'motion-alpha', 'motion-detect-fps'];
   const controls = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
   if (!controls['motion-threshold']) return;
@@ -2407,6 +2424,7 @@ function hostResourcesHtml(stats) {
 }
 
 async function renderSystem() {
+  const generation = renderGeneration;
   app.innerHTML = loadingHtml();
 
   let stats;
@@ -2503,6 +2521,7 @@ async function renderSystem() {
     recSettings.cameras.includes(name) && !(camState.record_disabled || []).includes(name);
   const retentionCamerasList = retentionCameras.all.filter(recordingActive);
 
+  if (!isCurrentRender(generation)) return;
   app.innerHTML = `
     <section class="summary">
       <div><strong>v${escapeHtml(version.version)}</strong><span>${escapeHtml(version.service)}</span></div>
@@ -3104,10 +3123,12 @@ function escapeAttr(value) {
 }
 
 async function renderLog(camera = null, personId = null, personName = null) {
+  const generation = renderGeneration;
   const params = new URLSearchParams({ limit: '500' });
   if (camera) params.set('camera', camera);
   if (personId) params.set('person_id', personId);
 
+  if (!isCurrentRender(generation)) return;
   app.innerHTML = `
     <section class="row">
       <h3 class="section-title" style="margin:0">${personName ? t("str.134", { p0: escapeHtml(personName) }) : camera ? t("str.066", { p0: escapeHtml(camera) }) : tt("str.073")}</h3>
@@ -3199,6 +3220,7 @@ async function renderLog(camera = null, personId = null, personName = null) {
 }
 
 async function renderTimeline() {
+  const generation = renderGeneration;
   app.innerHTML = loadingHtml(tt("str.041"));
 
   let entries;
@@ -3209,6 +3231,7 @@ async function renderTimeline() {
     return;
   }
 
+  if (!isCurrentRender(generation)) return;
   app.innerHTML = `
     <h3 class="section-title">${tt("nav.timeline")}</h3>
     <section class="events-grid">
@@ -3237,6 +3260,7 @@ async function renderTimeline() {
 }
 
 async function renderPersons() {
+  const generation = renderGeneration;
   app.innerHTML = loadingHtml(tt("str.039"));
 
   let persons;
@@ -3503,7 +3527,9 @@ const pages = {
   system: renderSystem,
 };
 
+let renderGeneration = 0;
 function route() {
+  renderGeneration += 1;
   if (refreshTimer) {
     clearInterval(refreshTimer);
     refreshTimer = null;
@@ -3511,6 +3537,10 @@ function route() {
   if (birdseyeTimer) {
     clearInterval(birdseyeTimer);
     birdseyeTimer = null;
+  }
+  if (previewObserver) {
+    previewObserver.disconnect();
+    previewObserver = null;
   }
   if (hlsPlayer) {
     hlsPlayer.destroy();
@@ -3534,6 +3564,10 @@ function route() {
 
   const render = pages[page] || pages.dashboard;
   render();
+}
+
+function isCurrentRender(generation) {
+  return generation === renderGeneration;
 }
 
 // Web login form with HttpOnly cookie session (replaces the browser Basic popup).
