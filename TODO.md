@@ -123,6 +123,12 @@
 
 ### Релиз и публикация (проверено на практике)
 
+- **Правило (обязательное): перед проставлением тега `vX.Y.Z` CI должен быть
+  зелёным** — `ci` и `ui-smoke` на коммите, который тегируется. Не создавать
+  тег и не пушить его, если любой из workflows красный или ещё выполняется;
+  сначала исправить причину и дождаться success. `publish.yml` запускается
+  только на теге и не является предусловием тега.
+
 - Версия в `Cargo.toml` обязательно равна тегу: перед `git tag vX.Y.Z`
   поднять workspace version, `ui/index.html`/`ui/sw.js` (`?v=X.Y.Z`,
   `strazh-shell-vN`), примеры `/api/version` в docs и запушить `Cargo.lock`.
@@ -136,7 +142,9 @@
 - Если GHCR/Docker Hub отдают слои с таймаутом, доставлять образ через
   `docker save/load` (AMD64!).
 - Перед релизом: `cargo fmt --check`, `cargo test --workspace`,
-  `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/check-docs.sh`.
+  `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/check-docs.sh`,
+  `node --check ui/*.js`, `node ui/i18n.test.js`, `./scripts/check-ci-green.sh`
+  (проверяет зелёный `ci` и `ui-smoke` для HEAD перед тегом).
 - После деплоя проверять: `/api/version`, `/api/auth/session`,
   что секреты не отдаёт `/api/config`, `PUT /api/config` (с бэкапом),
   список камер, load average, отсутствие Frigate-контейнеров.
