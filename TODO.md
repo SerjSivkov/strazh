@@ -76,7 +76,7 @@
       повторная привязка delegated handler'ов после `renderGroupSections()`.
 - [x] **M25.13** Redaction в `/api/config` URL с инлайн-кредами
       (`rtsp://user:pass@`, `?token=`) и произвольных секретных ключей.
-- [ ] **M25.14** O(1) `SessionStore` + очистка/кап `attempts`;
+- [x] **M25.14** O(1) `SessionStore` + очистка/кап `attempts`;
       PBKDF2 310k–600k + dummy-хеш для несуществующего пользователя.
 - [ ] **M25.15** `ConfigSync`: дельта hot-apply в watcher сравнивает
       `fresh` с последним применённым конфигом, а не со стартовым;

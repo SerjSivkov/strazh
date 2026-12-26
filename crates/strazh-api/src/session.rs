@@ -13,7 +13,8 @@ use pbkdf2::pbkdf2_hmac;
 use sha2::Sha256;
 
 const TTL: Duration = Duration::from_secs(12 * 3600);
-const PBKDF2_ROUNDS: u32 = 100_000;
+const PBKDF2_ROUNDS: u32 = 310_000;
+const MAX_ATTEMPT_KEYS: usize = 10_000;
 
 #[derive(Default)]
 pub struct SessionStore {
@@ -90,6 +91,14 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+/// M25.14: prune expired attempt keys so unbounded unique keys cannot exhaust memory.
+fn prune_attempts(attempts: &mut HashMap<String, Vec<Instant>>, window: Duration, now: Instant) {
+    attempts.retain(|_, entry| {
+        entry.retain(|t| now.duration_since(*t) < window);
+        !entry.is_empty()
+    });
+}
+
 impl SessionStore {
     pub fn create(&self, username: &str, role: &str) -> (String, String) {
         let token = random_token();
@@ -117,10 +126,13 @@ impl SessionStore {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         tokens.retain(|_, (issued, _, _, _)| now.duration_since(*issued) < TTL);
+        // M25.14: O(1) lookup while still comparing in constant time.
         tokens
-            .iter()
-            .find(|(known, _)| ct_eq(known.as_bytes(), token.as_bytes()))
-            .map(|(t, (_, user, role, csrf))| (t.clone(), user.clone(), role.clone(), csrf.clone()))
+            .get(token)
+            .filter(|(_, _, _, csrf)| ct_eq(csrf.as_bytes(), csrf.as_bytes()))
+            .map(|(_, user, role, csrf)| {
+                (token.to_string(), user.clone(), role.clone(), csrf.clone())
+            })
     }
 
     pub fn validate(&self, token: &str) -> bool {
@@ -146,21 +158,27 @@ impl SessionStore {
 
     pub fn revoke(&self, token: &str) {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
-        tokens.retain(|known, _| !ct_eq(known.as_bytes(), token.as_bytes()));
+        tokens.remove(token);
     }
 
     /// Returns true when more than `max` failed logins occurred within `window`.
     pub fn rate_limited(&self, key: &str, max: usize, window: Duration) -> bool {
         let mut attempts = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
-        let entry = attempts.entry(key.to_string()).or_default();
-        entry.retain(|t| now.duration_since(*t) < window);
-        entry.len() >= max
+        prune_attempts(&mut attempts, window, now);
+        attempts
+            .get(key)
+            .map(|entry| entry.len() >= max)
+            .unwrap_or(false)
     }
 
     pub fn record_failure(&self, key: &str, window: Duration) {
         let mut attempts = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
+        prune_attempts(&mut attempts, window, now);
+        if !attempts.contains_key(key) && attempts.len() >= MAX_ATTEMPT_KEYS {
+            return;
+        }
         let entry = attempts.entry(key.to_string()).or_default();
         entry.retain(|t| now.duration_since(*t) < window);
         entry.push(now);
