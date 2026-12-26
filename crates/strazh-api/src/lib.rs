@@ -856,6 +856,17 @@ pub fn router(state: ApiState) -> Router {
             state.clone(),
             csrf_middleware,
         ))
+        .layer(axum::middleware::from_fn(
+            |req: axum::extract::Request<axum::body::Body>, next: axum::middleware::Next| async move {
+                let mut req = req;
+                if req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().is_none() {
+                    req.extensions_mut().insert(axum::extract::ConnectInfo(
+                        std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+                    ));
+                }
+                next.run(req).await
+            },
+        ))
         .with_state(state)
 }
 
@@ -1885,20 +1896,9 @@ fn verify_user(state: &ApiState, user: &str, password: &str) -> Option<String> {
     None
 }
 
-async fn auth_login_handler(
-    State(state): State<ApiState>,
-    headers: HeaderMap,
-    Json(body): Json<LoginBody>,
-) -> Response {
-    if !auth_enabled(&state) {
-        return Json(serde_json::json!({"success": true})).into_response();
-    }
-    // M24.7: only trust X-Forwarded-For from configured proxy networks.
-    let xff = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .map(str::trim);
+/// M25.5: resolve the client IP for login rate limiting. XFF/X-Real-IP are
+/// trusted only when the direct peer is in STRAZH_TRUSTED_PROXIES (IP or CIDR).
+fn client_login_ip(headers: &HeaderMap, peer: Option<std::net::SocketAddr>) -> String {
     let trusted = std::env::var("STRAZH_TRUSTED_PROXIES")
         .ok()
         .map(|v| {
@@ -1908,18 +1908,51 @@ async fn auth_login_handler(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let remote_ip = headers
-        .get("x-real-ip")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .or(xff)
-        .filter(|_| !trusted.is_empty())
-        .unwrap_or("unknown");
-    let ip = if trusted.iter().any(|t| t == "*") {
-        xff.unwrap_or("unknown").to_string()
-    } else {
-        remote_ip.to_string()
-    };
+    let peer_ip = peer.map(|p| p.ip());
+    let proxy_ok = peer_ip.is_some_and(|ip| {
+        trusted.iter().any(|entry| {
+            if entry == "*" {
+                return std::env::var("STRAZH_TRUST_ALL_PROXIES").ok().as_deref() == Some("1");
+            }
+            if let Ok(cidr) = entry.parse::<ipnet::IpNet>() {
+                return cidr.contains(&ip);
+            }
+            entry.parse::<std::net::IpAddr>().ok() == Some(ip)
+        })
+    });
+    if proxy_ok {
+        if let Some(real) = headers
+            .get("x-real-ip")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+        {
+            if !real.is_empty() {
+                return real.to_string();
+            }
+        }
+        if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+            if let Some(first) = xff.split(',').next().map(str::trim) {
+                if !first.is_empty() {
+                    return first.to_string();
+                }
+            }
+        }
+    }
+    peer_ip
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+async fn auth_login_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    Json(body): Json<LoginBody>,
+) -> Response {
+    if !auth_enabled(&state) {
+        return Json(serde_json::json!({"success": true})).into_response();
+    }
+    let ip = client_login_ip(&headers, Some(peer));
     let key = format!("{ip}:{}", body.user);
     if state
         .sessions
@@ -5544,7 +5577,11 @@ async fn ws_loop(mut socket: WebSocket, mut receiver: broadcast::Receiver<String
 pub async fn serve(state: ApiState, addr: SocketAddr) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, "api listening");
-    axum::serve(listener, router(state)).await
+    axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }
 
 /// Serve on a dedicated runtime; used by the synchronous runner.

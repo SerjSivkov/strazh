@@ -50,7 +50,7 @@
       `apply_env_secrets()` подставляет пароль в `NvrConfig`, который затем
       сериализуется в `config` table (`config.rs:926-947`, `lib.rs:2310-2315`),
       противореча SECURITY.md/README. Вынести секреты в runtime-only слой.
-- [ ] **M25.5** Настоящая проверка `STRAZH_TRUSTED_PROXIES` против
+- [x] **M25.5** Настоящая проверка `STRAZH_TRUSTED_PROXIES` против
       `ConnectInfo<SocketAddr>` + CIDR в rate limit (`lib.rs:1892-1919`);
       сейчас XFF подменяем, лимит 10/5 мин обходится.
 - [ ] **M25.6** Rate limit на Basic/Bearer 401 в `auth_middleware` и отзыв

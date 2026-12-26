@@ -24,6 +24,7 @@ tracing = { workspace = true }
 zip = { workspace = true }
 pbkdf2 = "0.12.2"
 sha2 = "0.10.9"
+ipnet = "2"
 
 [features]
 ort-dynamic = ["strazh-face/ort-dynamic"]
