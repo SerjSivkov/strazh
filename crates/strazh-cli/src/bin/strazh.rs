@@ -1184,7 +1184,9 @@ fn load_effective_config(
     config_path: Option<&str>,
     db_path: Option<&std::path::Path>,
 ) -> Result<(NvrConfig, String)> {
-    if let (Some(_), Some(db)) = (config_path, db_path) {
+    // M25.8 / ADR-0017: canonical SQLite config is authoritative even when
+    // --config is not passed (read-only container without YAML mount).
+    if let Some(db) = db_path {
         if let Ok(db) = RecordDb::open(db) {
             if let Ok(Some((_, json, _))) = db.get_config() {
                 if let Ok(config) = NvrConfig::from_json_str(&json) {
@@ -1234,9 +1236,20 @@ fn run(
     only: Vec<String>,
 ) -> Result<()> {
     let mut options = options;
-    let (config_owned, config_yaml) =
-        load_effective_config(config_path, options.db_path.as_deref())?;
-    let config = Arc::new(config_owned);
+
+    // M25.8: canonical SQLite config requires db_path before config lookup.
+    if options.db_path.is_none() {
+        if let Some(recordings_dir) = &options.recordings_dir {
+            options.db_path = Some(
+                recordings_dir
+                    .parent()
+                    .unwrap_or(recordings_dir)
+                    .join("frigate.db"),
+            );
+        }
+    }
+    let (config, config_yaml) = load_effective_config(config_path, options.db_path.as_deref())?;
+    let config = Arc::new(config);
 
     #[cfg(feature = "ort-dynamic")]
     {
@@ -1255,18 +1268,6 @@ fn run(
     {
         if options.face.requested() {
             anyhow::bail!("face recognition requires a build with --features ort-dynamic");
-        }
-    }
-
-    // One index for both recording segments and events.
-    if options.db_path.is_none() {
-        if let Some(recordings_dir) = &options.recordings_dir {
-            options.db_path = Some(
-                recordings_dir
-                    .parent()
-                    .unwrap_or(recordings_dir)
-                    .join("frigate.db"),
-            );
         }
     }
 
@@ -3252,6 +3253,27 @@ mod tests {
         assert!(loaded.cameras.contains_key("from_db"));
         assert!(!loaded.cameras.contains_key("from_yaml"));
         assert!(raw.contains("from_db"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_effective_config_uses_canonical_db_without_yaml() {
+        let dir = std::env::temp_dir().join(format!("strazh_db_only_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("test.db");
+        let mut cfg = strazh_core::NvrConfig::default();
+        let cam = CameraConfig {
+            name: "from_db".into(),
+            input: Some("rtsp://db".into()),
+            ..Default::default()
+        };
+        cfg.cameras.insert("from_db".into(), cam);
+        let mut db = RecordDb::open(&db_path).unwrap();
+        db.set_config(&cfg.to_canonical_json_string().unwrap())
+            .unwrap();
+        drop(db);
+        let (loaded, _) = load_effective_config(None, Some(&db_path)).unwrap();
+        assert!(loaded.cameras.contains_key("from_db"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

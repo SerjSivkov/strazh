@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-27
+
+### Исправления
+- `load_effective_config()` читает канонический конфиг SQLite даже без
+  `--config` (необходимо для read-only контейнера без YAML-монта, ADR-0017);
+  `db_path` инициализируется до загрузки конфига в `run()`.
+
 ## [0.6.0] — 2026-12-27
 
 ### Безопасность и корректность (P0, M25.3–M25.8)
@@ -586,7 +593,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.6.1
 [0.6.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.6.0
 [0.5.2]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.2
 [0.5.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.1
