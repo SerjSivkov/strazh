@@ -104,6 +104,11 @@ impl SessionStore {
         (token, csrf)
     }
 
+    /// CSRF token bound to a valid session (S-P2.12).
+    pub fn csrf(&self, token: &str) -> Option<String> {
+        self.lookup(token).map(|(_, _, _, csrf)| csrf)
+    }
+
     pub fn identity(&self, token: &str) -> Option<(String, String)> {
         self.lookup(token).map(|(_, user, role, _)| (user, role))
     }

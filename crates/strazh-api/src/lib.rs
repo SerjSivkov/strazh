@@ -332,6 +332,9 @@ pub struct ApiState {
     pub face_models: Option<strazh_face::FaceModels>,
     #[cfg(not(feature = "ort-dynamic"))]
     pub face_models: Option<()>,
+    /// Cached daily archive estimate (bytes, days, cameras) and timestamp (M25.3).
+    #[allow(clippy::type_complexity)]
+    pub archive_estimate_cache: Arc<Mutex<Option<(std::time::Instant, u64, usize, usize)>>>,
     /// Limits concurrent FFmpeg subprocesses spawned by API handlers (M24.3).
     pub ffmpeg_semaphore: Arc<tokio::sync::Semaphore>,
     /// Live outbound webhook sender, replaceable from the UI without restart (M22.5).
@@ -410,6 +413,7 @@ impl ApiState {
             face_models: None,
             webhooks: Arc::new(std::sync::RwLock::new(None)),
             ffmpeg_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
+            archive_estimate_cache: Arc::new(Mutex::new(None)),
             frame_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             sessions: Arc::new(session::SessionStore::default()),
         }
@@ -616,8 +620,7 @@ pub async fn auth_middleware(
             {
                 if let Ok(pair) = std::str::from_utf8(&decoded) {
                     if let Some((user, password)) = pair.split_once(':') {
-                        authorized = ct_eq(user.as_bytes(), auth.user.as_bytes())
-                            && ct_eq(password.as_bytes(), auth.password.as_bytes());
+                        authorized = verify_user(&state, user, password).is_some();
                     }
                 }
             }
@@ -1837,8 +1840,9 @@ async fn auth_session_handler(State(state): State<ApiState>, headers: HeaderMap)
                 "".to_string()
             }
         });
+    let csrf_token = cookie_token(&headers, SESSION_COOKIE).and_then(|t| state.sessions.csrf(&t));
     let mut response = Json(
-        serde_json::json!({"auth_required": true, "authenticated": authenticated, "role": role}),
+        serde_json::json!({"auth_required": true, "authenticated": authenticated, "role": role, "csrf_token": csrf_token}),
     )
     .into_response();
     response
@@ -2397,6 +2401,17 @@ async fn config_update_handler(
 /// recordings, restricted to active cameras (derived from the archive itself).
 /// Returns `(bytes_per_day, days_counted, cameras_counted)`.
 async fn archive_daily_estimate(state: &ApiState) -> Result<Option<(u64, usize, usize)>, ApiError> {
+    {
+        let cache = state
+            .archive_estimate_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some((at, bytes, days, cameras)) = *cache {
+            if at.elapsed() < std::time::Duration::from_secs(60) {
+                return Ok(Some((bytes, days, cameras)));
+            }
+        }
+    }
     let db_path = events_db(state)?;
     tokio::task::spawn_blocking(move || -> Result<Option<(u64, usize, usize)>, ApiError> {
         let db = RecordDb::open(&db_path)?;
@@ -2452,6 +2467,7 @@ async fn archive_daily_estimate(state: &ApiState) -> Result<Option<(u64, usize, 
 struct WebhooksSettingsResponse {
     enabled: bool,
     url: String,
+    /// Always redacted in GET responses; PUT with "********" keeps the old value.
     secret: String,
     labels: Vec<String>,
     started_only: bool,
@@ -2463,7 +2479,11 @@ fn webhooks_from_config(cfg: &NvrConfig) -> WebhooksSettingsResponse {
     WebhooksSettingsResponse {
         enabled: cfg.webhooks.enabled,
         url: cfg.webhooks.url.clone(),
-        secret: cfg.webhooks.secret.clone(),
+        secret: if cfg.webhooks.secret.is_empty() {
+            String::new()
+        } else {
+            "********".to_string()
+        },
         labels: cfg.webhooks.labels.clone(),
         started_only: cfg.webhooks.started_only,
         timeout_secs: cfg.webhooks.timeout_secs,
@@ -2496,11 +2516,25 @@ async fn webhooks_settings_update_handler(
             "webhook url must be http:// or https://",
         ));
     }
-    let secret = body
+    let mut secret = body
         .get("secret")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    if secret == "********" {
+        let db_path = events_db(&state)?;
+        secret = tokio::task::spawn_blocking(move || -> Result<String, ApiError> {
+            let db = RecordDb::open(&db_path)?;
+            let current = db
+                .get_config()?
+                .and_then(|(_, json, _)| NvrConfig::from_json_str(&json).ok())
+                .map(|cfg| cfg.webhooks.secret)
+                .unwrap_or_default();
+            Ok(current)
+        })
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    }
     let labels: Vec<String> = body
         .get("labels")
         .and_then(|v| v.as_array())
@@ -4036,7 +4070,10 @@ struct PurgeEventsBody {
 
 fn parse_purge_time(raw: &str) -> Result<f64, ApiError> {
     if let Ok(secs) = raw.parse::<f64>() {
-        return Ok(secs);
+        if secs.is_finite() && (0.0..=1e12).contains(&secs) {
+            return Ok(secs);
+        }
+        return Err(ApiError::bad_request("timestamp out of range"));
     }
     let parts: Vec<&str> = raw.split('-').collect();
     if parts.len() != 3
@@ -4321,18 +4358,24 @@ async fn person_train_handler(
             return Err(ApiError::bad_request("no face detected in image"));
         };
         // Persist photo under <faces_dir>/<person.name>/ so startup sync keeps it.
-        let person_dir = dir.join(&person.name);
+        let safe_name: String = person
+            .name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == ' ' { c } else { '_' })
+            .collect();
+        let safe_name = if safe_name.trim().is_empty() { "person".to_string() } else { safe_name };
+        let person_dir = dir.join(&safe_name);
         std::fs::create_dir_all(&person_dir).map_err(|e| ApiError::internal(e.to_string()))?;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let filename = format!("train_{stamp}.jpg");
-        let relative = format!("{}/{}", person.name, filename);
+        let relative = format!("{}/{}", safe_name, filename);
         std::fs::write(person_dir.join(&filename), &body)
             .map_err(|e| ApiError::internal(e.to_string()))?;
         let library = FaceLibrary::open(&face_db).map_err(|e| ApiError::internal(e.to_string()))?;
-        library.insert(&person.name, Some(&relative), &best.embedding)
+        library.insert(&safe_name, Some(&relative), &best.embedding)
             .map_err(|e| ApiError::internal(e.to_string()))?;
         // Also add the embedding directly to the person store for immediate matching.
         store
@@ -5005,6 +5048,11 @@ async fn clip_handler(
     let db_path = events_db(&state)?;
     let ffmpeg = state.ffmpeg.clone();
 
+    let _permit = state
+        .ffmpeg_semaphore
+        .acquire()
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
     let bytes =
         tokio::task::spawn_blocking(move || build_clip(&db_path, &ffmpeg, &camera, start, end))
             .await
@@ -5038,16 +5086,20 @@ async fn event_crop_handler(
         .get("box_norm")
         .and_then(|v| v.as_array())
         .and_then(|arr| {
-            if arr.len() == 4 {
-                Some([
-                    arr[0].as_f64().unwrap_or(0.0) as f32,
-                    arr[1].as_f64().unwrap_or(0.0) as f32,
-                    arr[2].as_f64().unwrap_or(1.0) as f32,
-                    arr[3].as_f64().unwrap_or(1.0) as f32,
-                ])
-            } else {
-                None
+            if arr.len() != 4 {
+                return None;
             }
+            let vals: Option<Vec<f32>> = arr.iter().map(|v| v.as_f64().map(|n| n as f32)).collect();
+            vals.and_then(|v| v.try_into().ok())
+                .filter(|v: &[f32; 4]| v.iter().all(|n| n.is_finite()))
+        })
+        .map(|v| {
+            [
+                v[0].clamp(0.0, 1.0),
+                v[1].clamp(0.0, 1.0),
+                v[2].clamp(v[0], 1.0),
+                v[3].clamp(v[1], 1.0),
+            ]
         })
         .unwrap_or([0.0, 0.0, 1.0, 1.0]);
 
@@ -5090,6 +5142,11 @@ async fn event_clip_handler(
     let db_path = events_db(&state)?;
     let ffmpeg = state.ffmpeg.clone();
 
+    let _permit = state
+        .ffmpeg_semaphore
+        .acquire()
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
     let event = tokio::task::spawn_blocking(move || -> Result<Option<EventRow>, ApiError> {
         let db = RecordDb::open(&db_path)?;
         Ok(db.event(&event_id)?)
@@ -5232,6 +5289,16 @@ async fn live_proxy_handler(
         .trim_end_matches('/')
         .to_string();
 
+    // S-P1.6: restrict upstream go2rtc API exposure to HLS paths only.
+    if path != "master.m3u8"
+        && !path.starts_with("hls/")
+        && !path.ends_with(".m3u8")
+        && !path.ends_with(".ts")
+        && !path.ends_with(".mp4")
+        && !path.ends_with(".m4s")
+    {
+        return Err(ApiError::bad_request("unsupported live path"));
+    }
     let (upstream, prefix) = if path == "master.m3u8" {
         (
             format!("{base}/api/stream.m3u8?src={camera}"),

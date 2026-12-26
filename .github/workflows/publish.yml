@@ -3,10 +3,7 @@ name: publish
 on:
   push:
     tags:
-      - 'v*'
-  release:
-    types: [published]
-  workflow_dispatch:
+      - 'v*' 
 
 permissions:
   contents: read
@@ -80,6 +77,10 @@ jobs:
       - name: Prepare tags
         id: tags
         run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "refusing to publish :latest from non-tag ref $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
           V="${GITHUB_REF_NAME#v}"           # 0.2.1
           MAJOR_MINOR="${V%.*}"             # 0.2
           {

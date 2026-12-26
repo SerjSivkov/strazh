@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [0.5.2] — 2026-12-26
+
+### Исправления CI и безопасности (M25.1, M25.2, M25.9, M25.10, M25.16)
+- `ui-smoke`: убран `EXIT`-trap, убивавший сервер между шагами CI; закреплён
+  `@playwright/test@1.49.1`; `ci` и `ui-smoke` зелёные.
+- `GET /api/settings/webhooks` маскирует секрет (`********`), PUT с плейсхолдером
+  сохраняет прежнее значение; hot-apply синхронизируется при всех reload'ах конфига.
+- `POST /api/persons/:id/train`: санитизация `person.name` (path traversal),
+  валидация `box_norm` в `event_crop_handler`, allowlist путей `/api/live/:camera/*path`,
+  `is_finite()` в `parse_purge_time`, `csrf_token` в `/api/auth/session`.
+- Basic-авторизация проверяется через `verify_user()` (PBKDF2 из `users` +
+  конфиг как fallback), что позволяет отзывать пароль сменой в UI.
+- `/api/stats`: кэш оценки архива на 60 с; семафор FFmpeg расширен на
+  `clip_handler`/`event_clip_handler`.
+- UI: последние 4 RU-строки и оценка архива локализованы, удалены 3 мёртвых
+  ключа i18n, включена WS-инвалидация с backoff, `safeUrl`, guard'ы и cleanup
+  hover-видео, фикс двойного commit при переименовании.
+- `publish.yml`: запрещена публикация `:latest` из не-теговых ref.
+
 ## [0.5.1] — 2026-12-26
 
 ### Исправления CI
@@ -543,7 +562,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.2
 [0.5.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.1
 [0.5.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.0
 [0.4.53]: https://github.com/serjsivkov/strazh/releases/tag/v0.4.53

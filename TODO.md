@@ -1,7 +1,7 @@
 # TODO — Strazh (Rust)
 
-Актуально на **0.5.1** (2026-12-25). Выполненные этапы M0–M20 и закрытые
-пункты M21/M23 удалены из плана — их история в [CHANGELOG.md](CHANGELOG.md) и
+Актуально на **0.5.2** (2026-12-26). Выполненные этапы M0–M20 и закрытые
+пункты M21/M22/M23 удалены из плана — их история в [CHANGELOG.md](CHANGELOG.md) и
 [docs/60-frigate-parity.md](docs/60-frigate-parity.md). Один пункт = один
 коммит. Отмечать `[x]` только после сборки, тестов и (для пунктов с нагрузкой)
 проверки на сервере.
@@ -10,7 +10,7 @@
 
 ## Текущий прод (контекст для задач)
 
-- Docker `ghcr.io/serjsivkov/strazh:0.5.1`, `:5001 → 5000`, Traefik/k3s HTTPS
+- Docker `ghcr.io/serjsivkov/strazh:0.5.2`, `:5001 → 5000`, Traefik/k3s HTTPS
   `strazh.cloud-basis.ru`, ingress без `basicAuth` (вход через форму в UI).
 - 43 активные камеры (в каноническом конфиге SQLite `config` table), 6 групп,
   `strazh.db` ~129 МБ; YAML `/opt/strazh/config.yml` остаётся смонтированным
@@ -25,95 +25,81 @@
 
 - [ ] **M21.3** arm64-образ: проверить на реальном ARM-хосте (сборка multiarch уже есть).
 
-## M24. Производительность, надёжность и качество (по аудиту 0.4.49)
+## M24. Производительность, надёжность и качество (закрыто в 0.5.0)
 
-Контекст: ~27.8k LOC Rust (12 crates), ~4.9k LOC UI, 76 docs, 17 ADR, прод на
-43 камерах. Аудит кода и документации показал, что формально M21/M23 закрыты,
-но остались конкретные узкие места и расхождения плана с фактом.
+Все 20 пунктов M24.1–M24.20 выполнены и закоммичены в 0.5.0–0.5.1;
+подробности — в [CHANGELOG.md](CHANGELOG.md).
 
-### Производительность и архитектура (закрыто в 0.5.0)
+## M25. Аудит 0.5.1: безопасность, UI, производительность и CI
 
-- [x] **M24.1** Снять синхронный SQLite с tokio-воркеров: `cameras_handler`
-      (`crates/strazh-api/src/lib.rs:1097-1195`) открывает БД 4 раза и делает
-      43 `last_segment_time` на запрос, `auth_log`/`CameraState` тоже синхронны.
-      Ввести пул соединений или `spawn_blocking` + батч-запрос последних сегментов.
-- [x] **M24.2** Hot-apply конфига как дельта: watcher (`strazh-cli/src/bin/strazh.rs:1616-1642`)
-      перезапускает все `initial_cameras` при любой смене `config.version`;
-      новые/удалённые камеры не подхватываются без рестарта. Атомарная обработка
-      `camera_restart_requests` (сейчас двойной consume в `run_camera` и
-      `run_camera_once`, `strazh.rs:2146-2153,2805-2820`).
-- [x] **M24.3** Ограничить и коалесцировать FFmpeg в API: семафор на
-      `build_clip`/`export_hls`/`camera_frame_handler`/`vod_download_handler`,
-      лимит размера body в `live_proxy_handler` (`lib.rs:4606-4640`), кэш кадров
-      не только для выключенных камер (сейчас `updatePreviews` даёт ~21 req/s
-      к `/api/:camera/latest.jpg`).
-- [x] **M24.4** Дашборд на 43 камеры: `IntersectionObserver` для previews,
-      пагинация/виртуализация, использовать существующий WebSocket `/ws`
-      (`lib.rs:4772-4798`, сейчас не используется в `ui/app.js`) для инвалидации
-      вместо polling.
-- [x] **M24.5** Оптимизировать `birdseye.render()`: сейчас вызывается на каждый
-      кадр каждой камеры (~43 × FPS) вместо единого sampling-цикла 1 кадр/с.
+Контекст: ~29k LOC Rust (12 crates), ~5.2k LOC UI, 76 docs, 17 ADR.
+Аудит кода и безопасности выявил незавершённые части M22/M24 и новые дыры.
 
-### Безопасность и надёжность (закрыто в 0.5.0)
+### P0 — безопасность и корректность
 
-- [x] **M24.6** Убрать `expect()`/`panic!` в production-коде: `session.rs:49,57`,
-      `frame.rs:158,169,183`, `strazh.rs:1823,1839,1843,2914`, `db.rs:1329`,
-      `tensor.rs:309,316`. При `panic="abort"` это роняет весь процесс.
-- [x] **M24.7** Закрыть CSRF для Basic-авторизации: mandatory `Origin` на
-      мутирующих запросах (`csrf_middleware`, `lib.rs:402-449`), проверка
-      `X-Forwarded-For` по доверенным прокси в rate limit, fail-fast при
-      `auth.enabled: true` без учётных данных.
-- [x] **M24.8** Привести прод-деплой к ADR-0017: убрать конфликтующие монты
-      `/config` (`scripts/redeploy_strazh.sh:42,45`), смонтировать `docker.sock:ro`
-      (сейчас `:rw`, расходится с SECURITY.md), убрать `|| true` на бэкапе БД,
-      убрать захардкоженный `STRAZH_RECORD_CAMERAS` из скрипта.
-- [x] **M24.9** Graceful shutdown аудио/record-only потоков по `STOP` и мапинг
-      `SQLITE_BUSY` в 503/429 вместо 500.
+- [x] **M25.1** CI `ui-smoke`: убран EXIT-trap, убивавший сервер между шагами;
+      закреплён `@playwright/test@1.49.1`; `ci` и `ui-smoke` зелёные.
+- [x] **M25.2** Безопасность API: маскирование `secret` в
+      `GET /api/settings/webhooks`, санитизация `person.name` в
+      `/api/persons/:id/train`, валидация `box_norm` в `event_crop_handler`,
+      allowlist путей `/api/live/:camera/*path`, `is_finite()` в
+      `parse_purge_time`, `csrf_token` в `/api/auth/session`.
+- [ ] **M25.3** Auth по умолчанию: бинд `127.0.0.1:5000` вместо `0.0.0.0`
+      или явный `STRAZH_ALLOW_INSECURE=1`; включённый auth в `config.example.yml`.
+- [ ] **M25.4** Утечка env-секретов в канонический JSON/SQLite:
+      `apply_env_secrets()` подставляет пароль в `NvrConfig`, который затем
+      сериализуется в `config` table (`config.rs:926-947`, `lib.rs:2310-2315`),
+      противореча SECURITY.md/README. Вынести секреты в runtime-only слой.
+- [ ] **M25.5** Настоящая проверка `STRAZH_TRUSTED_PROXIES` против
+      `ConnectInfo<SocketAddr>` + CIDR в rate limit (`lib.rs:1892-1919`);
+      сейчас XFF подменяем, лимит 10/5 мин обходится.
+- [ ] **M25.6** Rate limit на Basic/Bearer 401 в `auth_middleware` и отзыв
+      Basic-пароля из конфига при смене пароля в UI (`auth_password_handler`).
+- [ ] **M25.7** Доделать M22.2 `detect_inputs`: кадры доп. входов сейчас не
+     передаются в основной pipeline (временно отключены с warning);
+      подключить к общему каналу + hwaccel + STOP.
+- [ ] **M25.8** Prod-деплой: убрать `docker.sock` и включить
+      `STRAZH_RESTART_ENABLED=0`, привести `docker run` к `read_only`,
+      `no-new-privileges`, `pids_limit`, `mem_limit`, `tmpfs` из compose.
 
-### UI и доступность (закрыто в 0.5.0)
+### P1 — производительность и надёжность
 
-- [x] **M24.10** Завершить локализацию: 6 оставшихся RU-строк в `ui/app.js`
-      (`722,2494,2819,2866,3151`), убрать 16 мёртвых/мусорных ключей
-      (`str.009..011` и др.) в `ui/i18n.js`, локализовать `title`/`aria-label`
-      в `ui/index.html`.
-- [x] **M24.11** Авто-bump версии SW из `CARGO_PKG_VERSION` при сборке, убрать
-      ручной `?v=0.4.49` из `index.html`/`sw.js`; добавить `catch` на
-      `cache.addAll(SHELL)` и уведомление пользователя при смене SW.
-- [x] **M24.12** Доступность: focus trap / Escape / возврат фокуса в модалках,
-      `<label for>` для полей, `aria-live` для статусов, keyboard-альтернатива
-      drag&drop ordering, горизонтальный скролл таблиц на мобильных.
-- [x] **M24.13** Hover-превью клипа в карточке события; формулировки M23.4
-      (группировка по треку) и M23.9 (полный `/api/v2/*`) перенесены в
-      отдельные пункты M25.
+- [x] **M25.9** `/api/stats`: кэш `archive_daily_estimate` на 60 с вместо
+      полного перебора `recordings` + `stat` на каждой строке каждые 2–5 с.
+- [x] **M25.10** Семафор FFmpeg расширен на `clip_handler` и
+      `event_clip_handler`; `updatePreviews` пропускает скрытую вкладку.
+- [ ] **M25.11** Унифицировать источник «включённых камер»: env/CLI
+      `state.record_cameras`, SQLite `record_cameras`, эвристика
+      `archive_daily_estimate` (B1); убрать двойной вызов `fs::metadata`.
+- [ ] **M25.12** Гонки рендеров UI: `renderGeneration` token в `route()`,
+      `AbortController` для `api()`, очистка таймеров/HLS/observers,
+      повторная привязка delegated handler'ов после `renderGroupSections()`.
+- [ ] **M25.13** Redaction в `/api/config` URL с инлайн-кредами
+      (`rtsp://user:pass@`, `?token=`) и произвольных секретных ключей.
+- [ ] **M25.14** O(1) `SessionStore` + очистка/кап `attempts`;
+      PBKDF2 310k–600k + dummy-хеш для несуществующего пользователя.
+- [ ] **M25.15** `ConfigSync`: дельта hot-apply в watcher сравнивает
+      `fresh` с последним применённым конфигом, а не со стартовым;
+     атомарный CAS для `camera_restart_requests`; подхват новых/удалённых камер.
 
-### Тесты и CI (закрыто в 0.5.0)
+### P2 — UI, доступность, тесты и документация
 
-- [x] **M24.14** Тесты `strazh-cli` runner: сейчас 3 теста на 3046 строк
-      (`strazh.rs:3023-3046`); покрыть `load_effective_config`, `run_camera`,
-      `run_camera_once`, `detect_frame`, `run_audio`, `StallWatchdog`.
-- [x] **M24.15** Тесты API handlers: `camera_frame`, `live_proxy`, `vod`,
-      `vod_download` (ZIP), `camera_restart`, `events_search`, `settings_import/export`,
-      `log`, `prometheus_handler`; feature-gated тесты ORT/OpenVINO.
-- [x] **M24.16** UI-тесты: `node --check` в `ci.yml`, JS unit-тесты для
-      `i18n.js`/`app.js`, интерактивные Playwright-сценарии (создание камеры,
-      motion tuner, мультивью, purge, EN/RU), cleanup фонового процесса в
-      `ui-smoke.yml`, coverage-отчёт в CI (M21.6 заявляет coverage, но его нет).
-- [x] **M24.17** CI hardening: `cargo test --features openvino,ort-dynamic`,
-      `cargo audit`, `shellcheck` для shell-скриптов, `@playwright/test` cache,
-      синхронизация `RUST_VERSION` в `Dockerfile` (`1.96`) с `Cargo.toml` (`1.80`).
-
-### Документация и релизная дисциплина (закрыто в 0.5.0)
-
-- [x] **M24.18** Расширить `scripts/check-docs.sh`: проверка `CHANGELOG.md`
-      ↔ `git tag` (нет дублей версий, все теги отражены), `README.en.md`
-      и не-JSON упоминаний версии в `TODO.md`/`docs/60`, ссылок на docs.
-- [x] **M24.19** Актуализировать `config/config.example.yml`: добавить
-      закомментированный пример `webhooks:`, `auth.enabled: true` с `!env`;
-      уточнить в README, что `STRAZH_MODELS_DIR` влияет только на
-      `download-models.sh`, а не на entrypoint контейнера.
-- [x] **M24.20** Убрать остатки исторических инструкций в `docs/56`, `docs/57`,
-      `docs/75`, `SECURITY.md` и шаблон `basicAuth` middleware в
-      `deploy/k8s/strazh.yaml:39`.
+- [x] **M25.16** Локализованы последние 4 RU-строки и оценка архива,
+      удалены 3 мёртвых ключа, `colspan` 15, защита от двойного commit
+      при переименовании, `safeUrl` для `src`/`href`, очистка hover-видео,
+      включена WS-инвалидация с backoff, `rec-purge-camera` guard.
+- [ ] **M25.17** Доделать M24.10/M24.12: подписи motion tuner/event modal,
+      `aria-live` для статусов, `:focus-visible`, убрать inline `onclick`,
+      расширить `i18n.test.js` проверкой used/unused.
+- [ ] **M25.18** Восстановить интерактивные Playwright-сценарии (EN/RU,
+      webhooks, classes, multiview, purge) и реальный coverage-отчёт
+      (`cargo llvm-cov`), убрать `continue-on-error` у `audit-check`.
+- [ ] **M25.19** Авто-bump `sw.js`/`index.html` из `CARGO_PKG_VERSION`;
+      расширить `check-docs.sh` (проверка `?v=`, `strazh-shell-vN`, git-теги,
+      `RUST_VERSION`); единый Rust toolchain (1.96 везде).
+- [ ] **M25.20** Security headers (CSP, X-Content-Type-Options,
+      X-Frame-Options, Referrer-Policy), `DefaultBodyLimit`,
+      `sanitize_camera` против `.`/`..`, скрытие admin-кнопок для `viewer`.
 
 ## Отложено (требует внешних ресурсов)
 

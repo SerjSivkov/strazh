@@ -1,7 +1,7 @@
 # Frigate → Strazh: feature coverage
 
 Сравнение возможностей Frigate 0.19 (репозиторий обновлён 2026-12-18,
-`aa063a28d`) и Strazh **0.5.1** (2026-12-25). Таблица — **рабочий чеклист**:
+`aa063a28d`) и Strazh **0.5.2** (2026-12-26). Таблица — **рабочий чеклист**:
 отмечайте `да` после реализации и коммита, `часть` для частичной поддержки,
 `нет` для отсутствия, `n/a` — архитектурное отличие. Ссылки ведут в
 документацию/код Strazh и [TODO.md](../TODO.md).
@@ -126,7 +126,7 @@
 | Settings (auth/users/roles/profiles) | да | запись, retention, камеры/группы/порядок/имена, пользователи/роли, добавление камеры, экспорт/импорт JSON в UI (M18.1, M19.3) |
 | Search / Explore / Review | да | review-кнопки, таймлайн, семантический поиск (M11.7) |
 | Classification training UI | да | словарь классов + массовая классификация (M22.1); дообучение детектора — отдельная задача |
-| PWA / i18n / themes | часть | PWA (manifest + service worker) и dark/light тема есть; i18n нет (M19.1), drag&drop вершин масок — M19.2 |
+| PWA / i18n / themes | да | PWA (manifest + service worker), dark/light тема, локализация RU/EN (M23.5, M24.10), drag&drop вершин масок (M19.2) |
 | Timeline / review workflow | да | раздел «Таймлайн», статусы review |
 | Camera groups + drag&drop ordering | да | группы и порядок камер/групп в SQLite, отдельные секции на `#/` (M14.8, M14.9, 0.4.24–0.4.28) |
 | «Нет изображения» placeholder | да | `/assets/no-signal.svg` для всех img/video камер (0.4.25) |
@@ -153,22 +153,22 @@
 3. Новые фичи Frigate добавлять с датой коммита, например
    `TensorRT/CUDA blocking sync (2026-12-18)`.
 
-## Приоритетные пробелы (актуально на 0.4.49)
+## Приоритетные пробелы (актуально на 0.5.2)
 
 Выполненные этапы M16–M20 и M21/M23 (кроме отложенных) закрыты — см.
 [CHANGELOG.md](../CHANGELOG.md) и [TODO.md](../TODO.md). Осталось:
 
-1. **M22.6–M22.9** — PTZ, GPU, nginx-vod, cloud/SMB (отложено, требуют внешних ресурсов).
-2. **Производительность и надёжность (этап M24):** синхронный SQLite в
-   `/api/cameras` на tokio-воркерах, hot-apply только через перезапуск всех
-   камер, отсутствие пула/коалесcinга FFmpeg-задач, `/ws` не используется в UI,
-   `expect()` в production-коде, CSRF для Basic-авторизации.
-3. **M21.3 / M21.4 / M21.5** — отложено до появления ARM-хоста и libav-dev.
+1. **M25.1–M25.4** — WebSocket-инвалидация и гонки UI, M22.2 detect_inputs,
+   кэш `/api/stats`, безопасность webhooks.
+2. **M25.5–M25.10** — дельта hot-apply, uniformity API, локализация/CI,
+   CSRF за reverse proxy, авто-bump SW.
+3. **M21.3 / M21.4 / M21.5 / M22.6–M22.9** — отложено до появления
+   ARM-хоста, libav-dev, PTZ-камер, GPU и внешнего хранилища.
 
 ## Ссылки
 
-- [TODO.md](../TODO.md) — актуальный план (M21–M24).
-- [CHANGELOG.md](../CHANGELOG.md) — история релизов 0.1–0.4.49.
+- [TODO.md](../TODO.md) — актуальный план (M21, M25).
+- [CHANGELOG.md](../CHANGELOG.md) — история релизов 0.1–0.5.2.
 - [docs/54-motion-bench.md](54-motion-bench.md)
 - [docs/48-face-bench.md](48-face-bench.md)
 - [docs/56-migration.md](56-migration.md)

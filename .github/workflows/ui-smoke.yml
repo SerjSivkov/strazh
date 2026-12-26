@@ -25,7 +25,7 @@ jobs:
       - name: Install Playwright Chromium
         run: |
           npm init -y >/dev/null
-          npm i -D @playwright/test >/dev/null
+          npm i -D @playwright/test@1.49.1 >/dev/null
           npx playwright install --with-deps chromium
 
       - name: Run Strazh API + static UI

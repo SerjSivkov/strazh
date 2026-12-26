@@ -719,7 +719,7 @@ async function renderDashboard() {
       const camera = select.dataset.groupCamera;
       if (select.value) cameraGroups[camera] = select.value;
       else delete cameraGroups[camera];
-      orderStatus.textContent = `Группа для ${camera}: ${select.value || tt("str.187")} (нажмите «${tt("str.302")}»)`;
+      orderStatus.textContent = t("str.462", { p0: escapeHtml(camera), p1: escapeHtml(select.value || tt("str.187")) });
     });
   }
 
@@ -870,7 +870,8 @@ async function renderDashboard() {
   // M24.4: only poll previews that are actually visible in the viewport.
   observePreviews();
   refreshTimer = setInterval(updatePreviews, 2000);
-  // /ws is optional; avoid repeated reconnects during smoke tests or offline.
+  // M24.4: start WS invalidation only after login, with backoff.
+  if (authenticated) connectEventSocket();
 }
 
 let previewObserver = null;
@@ -894,6 +895,7 @@ function observePreviews() {
 }
 
 function updatePreviews() {
+  if (document.hidden) return;
   for (const image of document.querySelectorAll('img[data-preview]')) {
     if (!visiblePreviews.has(image)) continue;
     setCameraImage(image, `/api/${encodeURIComponent(image.dataset.preview)}/latest.jpg?t=${Date.now()}`);
@@ -905,12 +907,17 @@ function updatePreviews() {
 // instead of relying solely on timers.
 let eventSocket = null;
 let eventSocketTimer = null;
+let eventSocketAttempts = 0;
 function connectEventSocket() {
+  if (!authenticated) return;
   if (eventSocket && (eventSocket.readyState === WebSocket.OPEN || eventSocket.readyState === WebSocket.CONNECTING)) return;
   if (!('WebSocket' in window)) return;
+  if (eventSocketAttempts > 5) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = new WebSocket(`${proto}//${location.host}/ws`);
   eventSocket = socket;
+  eventSocketAttempts += 1;
+  socket.addEventListener('open', () => { eventSocketAttempts = 0; });
   socket.addEventListener('message', (message) => {
     let data;
     try { data = JSON.parse(message.data); } catch (_) { return; }
@@ -924,7 +931,7 @@ function connectEventSocket() {
   socket.addEventListener('close', () => {
     eventSocket = null;
     clearTimeout(eventSocketTimer);
-    eventSocketTimer = setTimeout(connectEventSocket, 5000);
+    eventSocketTimer = setTimeout(connectEventSocket, Math.min(30000, 5000 * (eventSocketAttempts + 1)));
   });
 }
 
@@ -1229,6 +1236,11 @@ async function loadEvents() {
     document.getElementById('events-prev').disabled = eventsPage === 0;
     document.getElementById('events-next').disabled = events.length < EVENTS_PER_PAGE;
 
+    for (const v of list.querySelectorAll('video.event-thumb')) {
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+    }
     list.innerHTML = events.length
       ? events.map(eventCard).join('')
       : `<div class="empty">${tt("str.104")}</div>`;
@@ -2008,11 +2020,17 @@ async function renderCamera(name) {
       }
       renderCamera(name);
     };
+    let committed = false;
+    const commitOnce = async () => {
+      if (committed) return;
+      committed = true;
+      await commit();
+    };
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') commit();
-      if (event.key === 'Escape') renderCamera(name);
+      if (event.key === 'Enter') { event.preventDefault(); commitOnce(); }
+      if (event.key === 'Escape') { committed = true; renderCamera(name); }
     });
-    input.addEventListener('blur', commit, { once: true });
+    input.addEventListener('blur', commitOnce, { once: true });
   });
 
   // Power / record / detect / delete camera from its own page.
@@ -2624,7 +2642,7 @@ async function renderSystem() {
     </section>
     <section class="panel" id="camera-add-panel" data-settings-tab-body="api" style="display:none">
       <h3 class="section-title">${tt("str.385")}</h3>
-      <div class="muted small" id="camera-add-status">${tt("str.061")} добавляется в канонический конфиг SQLite; после сохранения перезапустите Strazh.</div>
+      <div class="muted small" id="camera-add-status">${tt("str.463")}</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
         <input id="cam-new-name" placeholder="${tt("str.068")}" style="width:9rem">
         <input id="cam-new-friendly" placeholder="${tt("str.078")}">
@@ -3044,7 +3062,7 @@ async function renderSystem() {
     configStatus.textContent = tt("str.142");
     try {
       const result = await saveConfigYaml(text);
-      configStatus.textContent = `Сохранено. Бэкап: ${result.backup || tt("str.204")}. Перезапустите Strazh для применения.`;
+      configStatus.textContent = t("str.464", { p0: result.backup || tt("str.204") });
     } catch (error) {
       configStatus.textContent = t("str.123", { p0: error.message });
     }
@@ -3074,6 +3092,11 @@ function showToast(message) {
   el.textContent = message;
   clearTimeout(el._timer);
   el._timer = setTimeout(() => el.remove(), 6000);
+}
+
+function safeUrl(value) {
+  const raw = String(value || '');
+  return /^(https?:|\/|#|data:image\/)/i.test(raw) ? raw : NO_SIGNAL_URL;
 }
 
 function escapeAttr(value) {
@@ -3359,7 +3382,7 @@ async function renderPersons() {
 
   const bulkAction = async (action) => {
     if (!selectedPersons.size) return;
-    if (!confirm(`${action === 'delete' ? tt("str.168") : tt("str.137")} ${selectedPersons.size} персон?`)) return;
+    if (!confirm(t("str.465", { p0: selectedPersons.size }))) return;
     try {
       for (const id of selectedPersons) {
         if (action === 'delete') {
@@ -3389,7 +3412,7 @@ async function renderPersons() {
         // Open the same event modal used on the camera/event pages.
         const eventId = photo.dataset.eventId || photo.dataset.personPhoto.match(/\/api\/events\/([^/]+)\//)?.[1];
         if (eventId) openEvent(decodeURIComponent(eventId));
-        else openPhotoModal(photo.dataset.personPhoto, t("str.184", { p0: person.name }));
+        else openPhotoModal(safeUrl(photo.dataset.personPhoto), t("str.184", { p0: person.name }));
       });
     }
 
