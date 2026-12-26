@@ -1,7 +1,7 @@
 # TODO — Strazh (Rust)
 
-Актуально на **0.6.1** (2026-12-26). Выполненные этапы M0–M20 и закрытые
-пункты M21/M22/M23 удалены из плана — их история в [CHANGELOG.md](CHANGELOG.md) и
+Актуально на **0.7.0** (2026-12-27). Выполненные этапы M0–M20, M21/M22/M23,
+P0 и P1 M25 удалены из плана — их история в [CHANGELOG.md](CHANGELOG.md) и
 [docs/60-frigate-parity.md](docs/60-frigate-parity.md). Один пункт = один
 коммит. Отмечать `[x]` только после сборки, тестов и (для пунктов с нагрузкой)
 проверки на сервере.
@@ -10,13 +10,15 @@
 
 ## Текущий прод (контекст для задач)
 
-- Docker `ghcr.io/serjsivkov/strazh:0.6.1`, `:5001 → 5000`, Traefik/k3s HTTPS
+- Docker `ghcr.io/serjsivkov/strazh:0.6.1` → `0.7.0`, `:5001 → 5000`, Traefik/k3s HTTPS
   `strazh.cloud-basis.ru`, ingress без `basicAuth` (вход через форму в UI).
 - 43 активные камеры (в каноническом конфиге SQLite `config` table), 6 групп,
-  `strazh.db` ~129 МБ; YAML `/opt/strazh/config.yml` остаётся смонтированным
-  только как резервный адаптер импорта (ADR-0017).
+  `strazh.db` ~129 МБ; YAML-монт `/opt/strazh/config.yml` удалён, канонический
+  конфиг в SQLite (ADR-0017). Контейнер: `read_only`, `user 1000:1000`,
+  `no-new-privileges`, `docker.sock` не монтируется, `STRAZH_RESTART_ENABLED=0`.
 - Безопасность: пользователи с ролями `admin`/`viewer` (PBKDF2), cookie-сессия
-  + `X-CSRF-Token` + Origin, rate limit логина, `auth_log`, admin-only restart.
+  + `X-CSRF-Token` + Origin, rate limit логина и Basic/Bearer, `auth_log`;
+  `STRAZH_TRUSTED_PROXIES` проверяется против peer IP/CIDR; PBKDF2 310k.
 - Бэкап: `strazh db backup` / `scripts/backup-db.sh` (cron `35 3 * * *`, docs/76),
   миграции `schema_version` v3. Идемпотентный деплой: `scripts/redeploy_strazh.sh`.
 - Frigate остановлен и удалён; watchdog в cron отключён.
@@ -35,52 +37,13 @@
 Контекст: ~29k LOC Rust (12 crates), ~5.2k LOC UI, 76 docs, 17 ADR.
 Аудит кода и безопасности выявил незавершённые части M22/M24 и новые дыры.
 
-### P0 — безопасность и корректность
+### P0 и P1 (закрыто в 0.6.0–0.6.1 / 0.7.0)
 
-- [x] **M25.1** CI `ui-smoke`: убран EXIT-trap, убивавший сервер между шагами;
-      закреплён `@playwright/test@1.49.1`; `ci` и `ui-smoke` зелёные.
-- [x] **M25.2** Безопасность API: маскирование `secret` в
-      `GET /api/settings/webhooks`, санитизация `person.name` в
-      `/api/persons/:id/train`, валидация `box_norm` в `event_crop_handler`,
-      allowlist путей `/api/live/:camera/*path`, `is_finite()` в
-      `parse_purge_time`, `csrf_token` в `/api/auth/session`.
-- [x] **M25.3** Auth по умолчанию: бинд `127.0.0.1:5000` вместо `0.0.0.0`
-      или явный `STRAZH_ALLOW_INSECURE=1`; включённый auth в `config.example.yml`.
-- [x] **M25.4** Утечка env-секретов в канонический JSON/SQLite:
-      `apply_env_secrets()` подставляет пароль в `NvrConfig`, который затем
-      сериализуется в `config` table (`config.rs:926-947`, `lib.rs:2310-2315`),
-      противореча SECURITY.md/README. Вынести секреты в runtime-only слой.
-- [x] **M25.5** Настоящая проверка `STRAZH_TRUSTED_PROXIES` против
-      `ConnectInfo<SocketAddr>` + CIDR в rate limit (`lib.rs:1892-1919`);
-      сейчас XFF подменяем, лимит 10/5 мин обходится.
-- [x] **M25.6** Rate limit на Basic/Bearer 401 в `auth_middleware` и отзыв
-      Basic-пароля из конфига при смене пароля в UI (`auth_password_handler`).
-- [x] **M25.7** Доделать M22.2 `detect_inputs`: кадры доп. входов сейчас не
-     передаются в основной pipeline (временно отключены с warning);
-      подключить к общему каналу + hwaccel + STOP.
-- [x] **M25.8** Prod-деплой: убрать `docker.sock` и включить
-      `STRAZH_RESTART_ENABLED=0`, привести `docker run` к `read_only`,
-      `no-new-privileges`, `pids_limit`, `mem_limit`, `tmpfs` из compose.
-
-### P1 — производительность и надёжность
-
-- [x] **M25.9** `/api/stats`: кэш `archive_daily_estimate` на 60 с вместо
-      полного перебора `recordings` + `stat` на каждой строке каждые 2–5 с.
-- [x] **M25.10** Семафор FFmpeg расширен на `clip_handler` и
-      `event_clip_handler`; `updatePreviews` пропускает скрытую вкладку.
-- [x] **M25.11** Унифицировать источник «включённых камер»: env/CLI
-      `state.record_cameras`, SQLite `record_cameras`, эвристика
-      `archive_daily_estimate` (B1); убрать двойной вызов `fs::metadata`.
-- [x] **M25.12** Гонки рендеров UI: `renderGeneration` token в `route()`,
-      `AbortController` для `api()`, очистка таймеров/HLS/observers,
-      повторная привязка delegated handler'ов после `renderGroupSections()`.
-- [x] **M25.13** Redaction в `/api/config` URL с инлайн-кредами
-      (`rtsp://user:pass@`, `?token=`) и произвольных секретных ключей.
-- [x] **M25.14** O(1) `SessionStore` + очистка/кап `attempts`;
-      PBKDF2 310k–600k + dummy-хеш для несуществующего пользователя.
-- [x] **M25.15** `ConfigSync`: дельта hot-apply в watcher сравнивает
-      `fresh` с последним применённым конфигом, а не со стартовым;
-     атомарный CAS для `camera_restart_requests`; подхват новых/удалённых камер.
+- **M25.1–M25.8 (P0)** — CI `ui-smoke`, безопасность API, безопасный бинд,
+  защита env-секретов в SQLite, trusted proxies, rate limit Basic/Bearer,
+  `detect_inputs`, прод-деплой по ADR-0017.
+- **M25.9–M25.15 (P1)** — кэш `/api/stats`, семафор FFmpeg, unify enabled
+  cameras, гонки рендеров UI, redaction URL, O(1) SessionStore, дельта-watcher.
 
 ### P2 — UI, доступность, тесты и документация
 
@@ -100,6 +63,50 @@
 - [ ] **M25.20** Security headers (CSP, X-Content-Type-Options,
       X-Frame-Options, Referrer-Policy), `DefaultBodyLimit`,
       `sanitize_camera` против `.`/`..`, скрытие admin-кнопок для `viewer`.
+
+## M26. Новые улучшения и фичи (по аудиту 0.6.1/0.7.0)
+
+Контекст: после закрытия P0/P1 M25 главные резервы — это observability,
+удобство публичного продукта и защита от инцидентов при росте камер.
+
+### Безопасность и надёжность
+
+- [ ] **M26.1** Dummy-PBKDF2 для несуществующего пользователя (убрать
+      timing-различение имён), `getrandom`/fail-closed при отсутствии entropy.
+- [ ] **M26.2** Security headers (`CSP`, `X-Content-Type-Options`,
+      `X-Frame-Options`, `Referrer-Policy`), `DefaultBodyLimit` и `sanitize_camera`
+      против `.`/`..`.
+- [ ] **M26.3** Защита `/metrics`: отдельный порт или `/api/status/metrics`
+      под auth + документирование reverse-proxy gate.
+- [ ] **M26.4** Строгая схема `/api/settings/import` (serde по каждому ключу,
+      проверка всех камер, лимит размера).
+- [ ] **M26.5** Uniфицировать роли `admin`/`viewer` для cookie и Basic/Bearer;
+      скрывать admin-кнопки в UI при `role !== 'admin'`.
+
+### Функционал и публичный продукт
+
+- [ ] **M26.6** Экспорт конфигурации в YAML из UI (`GET /api/config/export`)
+      и `strazh config import` без ручного редактирования файла.
+- [ ] **M26.7** Планировщик архивов: выборочный экспорт клипов за период
+      по выбранным камерам/событиям в ZIP из страницы «Записи» (сейчас ZIP
+      только в `#/multiview`).
+- [ ] **M26.8** Уведомления о событиях по расписанию (digest в Telegram:
+      сводка за день/неделю по персонам и камерам) + настройка в UI.
+- [ ] **M26.9** Поиск по событиям с фильтром по диапазону confidence/label
+      и сохранённые пресеты фильтров в SQLite.
+- [ ] **M26.10** Health-дашборд камер: график FPS/событий/диска за 24 ч
+      на странице «Система» с использованием существующих `/metrics` и `/api/stats`.
+
+### Инфраструктура и качество
+
+- [ ] **M26.11** Реальный coverage-отчёт (`cargo llvm-cov`) в CI и
+      актуализация интерактивных Playwright-сценариев из M25.18.
+- [ ] **M26.12** Авто-bump `sw.js`/`index.html` из `CARGO_PKG_VERSION`;
+      единый Rust toolchain 1.96 в `Cargo.toml`/`rust-toolchain.toml`/Dockerfile.
+- [ ] **M26.13** Единый формат JSON-логов для всех потоков (capture, detector,
+      API, retention) с correlation id запроса.
+- [ ] **M26.14** Реестр таймеров/HLS/AbortController в UI + полный отказ от
+      inline `onclick` ради строгой CSP (M25.12, M25.17).
 
 ## Отложено (требует внешних ресурсов)
 

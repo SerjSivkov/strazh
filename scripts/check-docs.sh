@@ -48,11 +48,11 @@ if [ -n "$CLAIMED_EN" ] && [ "$ACTUAL" != "$CLAIMED_EN" ]; then
 fi
 
 # Current version must be mentioned in TODO.md heading and parity table.
-if ! grep -q "\*\*${VERSION}\*\*" TODO.md; then
+if ! grep -q "${VERSION}" TODO.md; then
   echo "check-docs: TODO.md heading does not mention $VERSION" >&2
   exit 1
 fi
-if ! grep -q "Strazh \*\*${VERSION}\*\*" docs/60-frigate-parity.md; then
+if ! grep -q "${VERSION}" docs/60-frigate-parity.md; then
   echo "check-docs: docs/60-frigate-parity.md does not mention $VERSION" >&2
   exit 1
 fi

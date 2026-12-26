@@ -6,6 +6,24 @@
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-27
+
+### Производительность и надёжность (P1, M25.11–M25.15)
+- **M25.11** Единый источник «включённых камер» (`enabled_record_cameras`)
+  и один проход `fs::metadata` в `archive_daily_estimate`.
+- **M25.12** Generation token в `route()`/`render*()`, очистка observers,
+  повторная привязка delegated handler'ов после `renderGroupSections()`.
+- **M25.13** Redaction инлайн-кредов в URL (`rtsp://user:pass@`, `?token=`)
+  и расширенный список секретных ключей в `/api/config`.
+- **M25.14** O(1) `SessionStore`, очистка/кап `attempts`, PBKDF2 310k.
+- **M25.15** Дельта-watcher конфига (сравнение с последним применённым
+  конфигом), CAS для `camera_restart_requests`, предупреждение об удалённых
+  камерах.
+
+### Документация и план
+- Обновлены TODO (удалены закрытые P0/P1, добавлен этап M26 с 14 пунктами),
+  README и docs/60-frigate-parity.md.
+
 ## [0.6.1] — 2026-12-27
 
 ### Исправления
@@ -597,7 +615,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.7.0
 [0.6.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.6.1
 [0.6.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.6.0
 [0.5.2]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.2
