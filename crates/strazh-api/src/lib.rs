@@ -628,6 +628,22 @@ pub async fn auth_middleware(
     }
 
     if !authorized {
+        // M25.6: rate-limit Basic/Bearer brute force, not just /api/auth/login.
+        let peer = request
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|p| p.0);
+        let ip = client_login_ip(request.headers(), peer);
+        let key = format!("api-auth:{ip}");
+        if state
+            .sessions
+            .rate_limited(&key, 30, std::time::Duration::from_secs(300))
+        {
+            return (StatusCode::TOO_MANY_REQUESTS, "Too many API auth attempts").into_response();
+        }
+        state
+            .sessions
+            .record_failure(&key, std::time::Duration::from_secs(300));
         // Never send WWW-Authenticate: Basic — browsers remember it and pop up
         // a native credential dialog instead of letting the SPA login form run.
         let mut response = (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
