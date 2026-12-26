@@ -2449,68 +2449,6 @@ async fn config_update_handler(
 /// Estimate daily archive bytes from complete (non-today) days of existing
 /// recordings, restricted to active cameras (derived from the archive itself).
 /// Returns `(bytes_per_day, days_counted, cameras_counted)`.
-async fn archive_daily_estimate(state: &ApiState) -> Result<Option<(u64, usize, usize)>, ApiError> {
-    {
-        let cache = state
-            .archive_estimate_cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some((at, bytes, days, cameras)) = *cache {
-            if at.elapsed() < std::time::Duration::from_secs(60) {
-                return Ok(Some((bytes, days, cameras)));
-            }
-        }
-    }
-    let db_path = events_db(state)?;
-    tokio::task::spawn_blocking(move || -> Result<Option<(u64, usize, usize)>, ApiError> {
-        let db = RecordDb::open(&db_path)?;
-        let rows = db.all_recordings()?;
-        let mut per_day: std::collections::BTreeMap<String, u64> =
-            std::collections::BTreeMap::new();
-        let mut recent: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
-        for row in &rows {
-            let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
-            *recent.entry(row.camera.clone()).or_default() += size;
-        }
-        let threshold = recent.values().max().unwrap_or(&0) / 10;
-        let active: std::collections::BTreeSet<String> = recent
-            .iter()
-            .filter(|(_, bytes)| **bytes >= threshold)
-            .map(|(name, _)| name.clone())
-            .collect();
-        let mut cameras_seen = std::collections::BTreeSet::new();
-        for row in rows {
-            if !active.contains(&row.camera) {
-                continue;
-            }
-            let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
-            cameras_seen.insert(row.camera);
-            *per_day.entry(row.local_date).or_default() += size;
-        }
-        if per_day.is_empty() {
-            return Ok(None);
-        }
-        let days = per_day.len();
-        let today = strazh_record::segment::local_date_now();
-        let mut complete: Vec<u64> = per_day
-            .iter()
-            .filter(|(date, _)| *date != &today)
-            .map(|(_, size)| *size)
-            .collect();
-        if complete.is_empty() {
-            complete.push(*per_day.values().next().unwrap_or(&0));
-        }
-        let total: u64 = complete.iter().sum();
-        Ok(Some((
-            total / complete.len() as u64,
-            days,
-            cameras_seen.len(),
-        )))
-    })
-    .await
-    .map_err(|error| ApiError::internal(error.to_string()))?
-}
-
 /// M22.5: webhook settings stored in the canonical SQLite config.
 #[derive(Debug, Serialize)]
 struct WebhooksSettingsResponse {
@@ -2642,6 +2580,83 @@ async fn webhooks_settings_update_handler(
     Ok(Json(response))
 }
 
+/// M25.11: single authoritative source of enabled recording cameras for
+/// retention estimates and settings responses: SQLite `record_cameras`, then
+/// env/CLI allow-list, then canonical config cameras with recording enabled.
+fn enabled_record_cameras(state: &ApiState) -> Vec<String> {
+    if let Ok(db_path) = events_db(state) {
+        if let Ok(db) = RecordDb::open(&db_path) {
+            if let Ok(Some(json)) = db.get_setting("record_cameras") {
+                if let Ok(list) = serde_json::from_str::<Vec<String>>(&json) {
+                    return list;
+                }
+            }
+        }
+    }
+    if !state.record_cameras.is_empty() {
+        return state.record_cameras.clone();
+    }
+    let cfg = state.config_snapshot();
+    cfg.cameras
+        .iter()
+        .filter(|(_, cam)| cam.enabled && (cam.record.enabled || cfg.record.enabled))
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+async fn archive_daily_estimate(state: &ApiState) -> Result<Option<(u64, usize, usize)>, ApiError> {
+    {
+        let cache = state
+            .archive_estimate_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some((at, bytes, days, cameras)) = *cache {
+            if at.elapsed() < std::time::Duration::from_secs(60) {
+                return Ok(Some((bytes, days, cameras)));
+            }
+        }
+    }
+    let db_path = events_db(state)?;
+    let enabled = enabled_record_cameras(state);
+    let enabled_set: std::collections::BTreeSet<String> = enabled.iter().cloned().collect();
+    tokio::task::spawn_blocking(move || -> Result<Option<(u64, usize, usize)>, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let rows = db.all_recordings()?;
+        let mut per_day: std::collections::BTreeMap<String, u64> =
+            std::collections::BTreeMap::new();
+        let mut cameras_seen = std::collections::BTreeSet::new();
+        for row in rows {
+            if !enabled_set.is_empty() && !enabled_set.contains(&row.camera) {
+                continue;
+            }
+            let size = std::fs::metadata(&row.path).map(|m| m.len()).unwrap_or(0);
+            cameras_seen.insert(row.camera);
+            *per_day.entry(row.local_date).or_default() += size;
+        }
+        if per_day.is_empty() {
+            return Ok(None);
+        }
+        let days = per_day.len();
+        let today = strazh_record::segment::local_date_now();
+        let mut complete: Vec<u64> = per_day
+            .iter()
+            .filter(|(date, _)| *date != &today)
+            .map(|(_, size)| *size)
+            .collect();
+        if complete.is_empty() {
+            complete.push(*per_day.values().next().unwrap_or(&0));
+        }
+        let total: u64 = complete.iter().sum();
+        Ok(Some((
+            total / complete.len() as u64,
+            days,
+            cameras_seen.len(),
+        )))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?
+}
+
 async fn stats_handler(State(state): State<ApiState>) -> Json<StatsSnapshot> {
     let disk_path = state
         .db_path
@@ -2746,7 +2761,7 @@ async fn retention_settings_handler(
         max_bytes,
         source,
         estimated_bytes_per_day: estimate,
-        cameras: state.record_cameras.clone(),
+        cameras: enabled_record_cameras(&state),
     }))
 }
 

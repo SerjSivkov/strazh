@@ -68,7 +68,7 @@
       полного перебора `recordings` + `stat` на каждой строке каждые 2–5 с.
 - [x] **M25.10** Семафор FFmpeg расширен на `clip_handler` и
       `event_clip_handler`; `updatePreviews` пропускает скрытую вкладку.
-- [ ] **M25.11** Унифицировать источник «включённых камер»: env/CLI
+- [x] **M25.11** Унифицировать источник «включённых камер»: env/CLI
       `state.record_cameras`, SQLite `record_cameras`, эвристика
       `archive_daily_estimate` (B1); убрать двойной вызов `fs::metadata`.
 - [ ] **M25.12** Гонки рендеров UI: `renderGeneration` token в `route()`,
