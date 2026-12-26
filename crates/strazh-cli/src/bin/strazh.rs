@@ -2482,15 +2482,83 @@ fn run_camera_once(
         "capture started"
     );
 
-    // M25: additional detect inputs are not fed into the main frame pipeline
-    // yet; log a warning instead of spawning redundant FFmpeg processes.
+    // M25.7: additional `detect` inputs are decoded into I420 frames and
+    // pushed into the same processing channel as the primary input.
     let detect_inputs = camera.detect_inputs();
+    let (extra_tx, extra_rx) = std::sync::mpsc::channel::<strazh_core::Frame>();
     if detect_inputs.len() > 1 {
-        tracing::warn!(
-            camera = %camera.name,
-            inputs = detect_inputs.len(),
-            "multiple detect inputs are not active yet; only the primary input is processed"
-        );
+        let width = camera.detect.width;
+        let height = camera.detect.height;
+        let fps = camera.detect.fps.max(1);
+        let y_size = (width as usize) * (height as usize);
+        let frame_bytes = y_size + 2 * (width as usize).div_ceil(2) * (height as usize).div_ceil(2);
+        let hwaccel_args = hwaccel
+            .as_ref()
+            .map(HwAccel::input_args)
+            .unwrap_or_default();
+        for (idx, input) in detect_inputs.iter().enumerate().skip(1) {
+            let mut cmd = std::process::Command::new(&options.ffmpeg);
+            let args = if input.input_args.is_empty() {
+                camera.input_args()
+            } else {
+                input.input_args.to_vec()
+            };
+            cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-re"])
+                .args(hwaccel_args.iter().flat_map(|a| a.split_whitespace()))
+                .args(args)
+                .args(["-i", &input.path])
+                .args([
+                    "-an",
+                    "-sn",
+                    "-vf",
+                    &format!("scale={width}:{height},fps={fps},format=yuv420p"),
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "pipe:1",
+                ])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null());
+            match cmd.spawn() {
+                Ok(child) => {
+                    let tx = extra_tx.clone();
+                    let camera_name = camera.name.clone();
+                    let mut child_for_thread = child;
+                    std::thread::spawn(move || {
+                        use std::io::Read;
+                        if let Some(mut pipe) = child_for_thread.stdout.take() {
+                            loop {
+                                let mut buf = vec![0u8; frame_bytes];
+                                match pipe.read_exact(&mut buf) {
+                                    Ok(()) => {
+                                        if let Ok(frame) = strazh_core::Frame::new(
+                                            width,
+                                            height,
+                                            strazh_core::PixelFormat::Yuv420p,
+                                            0,
+                                            buf,
+                                        ) {
+                                            if tx.send(frame).is_err() {
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                        }
+                        let _ = child_for_thread.wait();
+                        tracing::warn!(camera = %camera_name, index = idx, "extra detect input stopped");
+                    });
+                }
+                Err(error) => {
+                    tracing::warn!(camera = %camera.name, input = %input.path, error = %error, "extra detect input failed")
+                }
+            }
+        }
+        drop(extra_tx);
+        tracing::info!(camera = %camera.name, inputs = detect_inputs.len(), "extra detect inputs started");
     }
 
     let motion_override = options.db_path.as_ref().and_then(|path| {
@@ -2616,8 +2684,12 @@ fn run_camera_once(
         .map(|face| start_face_worker(Arc::clone(face)));
 
     while !STOP.load(Ordering::Relaxed) {
-        let Some(frame) = source.next_frame()? else {
-            break;
+        let frame = match source.next_frame()? {
+            Some(frame) => frame,
+            None => match extra_rx.try_recv() {
+                Ok(frame) => frame,
+                Err(_) => break,
+            },
         };
         last_frame_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
 
