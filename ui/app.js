@@ -1,4 +1,5 @@
 const app = document.getElementById('app');
+let renderGeneration = 0;
 const statusPill = document.getElementById('service-status');
 const NO_SIGNAL_URL = '/assets/no-signal.svg';
 
@@ -364,7 +365,7 @@ async function renderDashboard() {
     try { birdseyeInfo = await api('/api/birdseye/info'); } catch (error) { /* not enabled */ }
   } catch (error) {
     if (!isCurrentRender(generation)) return;
-  app.innerHTML = `<div class="empty">${tt("str.384")} ${escapeHtml(error.message)}</div>`;
+    app.innerHTML = `<div class="empty">${tt("str.384")} ${escapeHtml(error.message)}</div>`;
     return;
   }
 
@@ -717,6 +718,7 @@ async function renderDashboard() {
 
   // Reflect group selection changes on the card immediately (until Save).
   function bindCameraListHandlers() {
+  const freshGrids = allGrids();
   for (const g of freshGrids) {
     g.addEventListener('change', (event) => {
       const select = event.target.closest('.camera-group-select');
@@ -1873,7 +1875,7 @@ async function renderCamera(name) {
 
   if (!camera) {
     if (!isCurrentRender(generation)) return;
-  app.innerHTML = `<div class="empty">${tt("str.362")}</div>`;
+    app.innerHTML = `<div class="empty">${tt("str.362")}</div>`;
     return;
   }
 
@@ -3527,7 +3529,6 @@ const pages = {
   system: renderSystem,
 };
 
-let renderGeneration = 0;
 function route() {
   renderGeneration += 1;
   if (refreshTimer) {
