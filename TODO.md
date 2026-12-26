@@ -58,7 +58,7 @@
 - [x] **M25.7** Доделать M22.2 `detect_inputs`: кадры доп. входов сейчас не
      передаются в основной pipeline (временно отключены с warning);
       подключить к общему каналу + hwaccel + STOP.
-- [ ] **M25.8** Prod-деплой: убрать `docker.sock` и включить
+- [x] **M25.8** Prod-деплой: убрать `docker.sock` и включить
       `STRAZH_RESTART_ENABLED=0`, привести `docker run` к `read_only`,
       `no-new-privileges`, `pids_limit`, `mem_limit`, `tmpfs` из compose.
 

@@ -21,6 +21,13 @@ docker stop strazh
 docker rm strazh
 docker run -d --name strazh \
   --restart unless-stopped \
+  --read-only \
+  --user 1000:1000 \
+  --security-opt no-new-privileges:true \
+  --pids-limit 512 \
+  --memory 4g \
+  --tmpfs /tmp:rw,noexec,nosuid,size=512m \
+  --tmpfs /run:rw,noexec,nosuid,size=64m \
   -p 5001:5000 \
   -e TZ=Europe/Moscow \
   -e STRAZH_CONFIDENCE=0.4 \
@@ -36,10 +43,9 @@ docker run -d --name strazh \
   -e STRAZH_FACE_MODEL=/models/facedet.onnx \
   -e STRAZH_FACE_EMBEDDING=/models/facenet.onnx \
   -e STRAZH_FACE_EMBEDDING_KIND=facenet \
-  -e STRAZH_RESTART_SOCK=/var/run/docker.sock \
-  -e STRAZH_CONTAINER_NAME=strazh \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  -e STRAZH_RESTART_ENABLED=0 \
   -e STRAZH_TRUSTED_PROXIES=127.0.0.1 \
+  -e STRAZH_API_ADDR=0.0.0.0:5000 \
   -v /sys/fs/cgroup:/sys/fs/cgroup:ro \
   -v /var/lib/docker/containers:/var/lib/docker/containers:ro \
   -v /opt/nvr/media:/media/frigate \
