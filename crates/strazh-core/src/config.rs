@@ -901,7 +901,9 @@ fn resolve_env_tags(yaml: &str) -> Result<String, ConfigError> {
 
 impl NvrConfig {
     /// Parse YAML and attach map keys as camera names. Supports `!env VAR`
-    /// tags for secret values (M17.4).
+    /// tags for secret values (M17.4). Env overrides are applied only for
+    /// runtime; `to_json_string()` restores `!env` markers so secrets never
+    /// land in the canonical SQLite config (M25.4).
     pub fn from_yaml_str(yaml: &str) -> Result<Self, ConfigError> {
         let yaml = resolve_env_tags(yaml)?;
         let mut config: NvrConfig = serde_yaml::from_str(&yaml)?;
@@ -919,6 +921,33 @@ impl NvrConfig {
         config.apply_env_secrets();
         config.validate()?;
         Ok(config)
+    }
+
+    /// Serialize to canonical JSON for SQLite, replacing secrets supplied via
+    /// environment with `!env VAR` markers (M25.4).
+    pub fn to_canonical_json_string(&self) -> Result<String, ConfigError> {
+        let mut value: serde_json::Value = serde_json::to_value(self)?;
+        if let Some(obj) = value.as_object_mut() {
+            if let Some(auth) = obj.get_mut("auth").and_then(|v| v.as_object_mut()) {
+                if std::env::var("STRAZH_ADMIN_PASSWORD").is_ok() {
+                    auth.insert("password".into(), "!env STRAZH_ADMIN_PASSWORD".into());
+                }
+                if std::env::var("STRAZH_ADMIN_USER").is_ok() {
+                    auth.insert("user".into(), "!env STRAZH_ADMIN_USER".into());
+                }
+            }
+            if let Some(mqtt) = obj.get_mut("mqtt").and_then(|v| v.as_object_mut()) {
+                if std::env::var("STRAZH_MQTT_PASSWORD").is_ok() {
+                    mqtt.insert("password".into(), "!env STRAZH_MQTT_PASSWORD".into());
+                }
+            }
+            if let Some(tg) = obj.get_mut("telegram").and_then(|v| v.as_object_mut()) {
+                if std::env::var("STRAZH_TELEGRAM_TOKEN").is_ok() {
+                    tg.insert("bot_token".into(), "!env STRAZH_TELEGRAM_TOKEN".into());
+                }
+            }
+        }
+        Ok(serde_json::to_string(&value)?)
     }
 
     /// Environment overrides for secrets (M17.4). Never overwrite an env
@@ -1023,8 +1052,11 @@ impl NvrConfig {
 mod tests {
     use super::*;
 
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn env_tag_and_env_overrides_for_secrets() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("STRAZH_TEST_SECRET", "p@ss:word");
         let yaml = "auth:\n  enabled: true\n  user: admin\n  password: !env STRAZH_TEST_SECRET\ncameras:\n  cam:\n    input: /tmp/x.mp4\n";
         let cfg = NvrConfig::from_yaml_str(yaml).unwrap();
@@ -1272,5 +1304,21 @@ cameras:
         let audio = cam.audio.as_ref().unwrap();
         assert!(!audio.enabled);
         assert_eq!(audio.min_volume, 500.0);
+    }
+    #[test]
+    fn env_secrets_are_not_written_to_canonical_json() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("STRAZH_ADMIN_PASSWORD", "super-secret-from-env");
+        let cfg =
+            NvrConfig::from_yaml_str("cameras:\n  cam:\n    input: rtsp://example.invalid/cam\n")
+                .unwrap();
+        assert_eq!(cfg.auth.password, "super-secret-from-env");
+        let json = cfg.to_canonical_json_string().unwrap();
+        assert!(
+            !json.contains("super-secret-from-env"),
+            "env secret leaked into canonical JSON"
+        );
+        assert!(json.contains("!env STRAZH_ADMIN_PASSWORD"));
+        std::env::remove_var("STRAZH_ADMIN_PASSWORD");
     }
 }

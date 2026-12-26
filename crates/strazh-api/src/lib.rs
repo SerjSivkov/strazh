@@ -1078,7 +1078,7 @@ async fn camera_create_handler(
         };
         config.cameras.insert(name_for_closure.clone(), camera);
         let canonical = config
-            .to_json_string()
+            .to_canonical_json_string()
             .map_err(|e| ApiError::internal(e.to_string()))?;
         Ok(db.set_config(&canonical)?)
     })
@@ -2314,7 +2314,7 @@ async fn canonical_config_update_handler(
         let parsed = NvrConfig::from_json_str(&merged)
             .map_err(|error| ApiError::bad_request(format!("invalid config: {error}")))?;
         let canonical = parsed
-            .to_json_string()
+            .to_canonical_json_string()
             .map_err(|error| ApiError::internal(error.to_string()))?;
         Ok(db.set_config(&canonical)?)
     })
@@ -2577,7 +2577,7 @@ async fn webhooks_settings_update_handler(
             timeout_secs,
         };
         let canonical = config
-            .to_json_string()
+            .to_canonical_json_string()
             .map_err(|e| ApiError::internal(e.to_string()))?;
         db.set_config(&canonical)?;
         Ok(())

@@ -46,7 +46,7 @@
       `parse_purge_time`, `csrf_token` в `/api/auth/session`.
 - [x] **M25.3** Auth по умолчанию: бинд `127.0.0.1:5000` вместо `0.0.0.0`
       или явный `STRAZH_ALLOW_INSECURE=1`; включённый auth в `config.example.yml`.
-- [ ] **M25.4** Утечка env-секретов в канонический JSON/SQLite:
+- [x] **M25.4** Утечка env-секретов в канонический JSON/SQLite:
       `apply_env_secrets()` подставляет пароль в `NvrConfig`, который затем
       сериализуется в `config` table (`config.rs:926-947`, `lib.rs:2310-2315`),
       противореча SECURITY.md/README. Вынести секреты в runtime-only слой.

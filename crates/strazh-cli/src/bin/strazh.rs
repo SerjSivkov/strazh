@@ -486,7 +486,7 @@ fn import_config(config_path: &str, db_path: &str) -> Result<()> {
         }
     }
 
-    let json = config.to_json_string()?;
+    let json = config.to_canonical_json_string()?;
     let version = db.set_config(&json)?;
     println!(
         "config imported: {} cameras, canonical version {version} -> {db_path}",
@@ -3172,7 +3172,8 @@ mod tests {
         };
         cfg.cameras.insert("from_db".into(), cam);
         let mut db = RecordDb::open(&db_path).unwrap();
-        db.set_config(&cfg.to_json_string().unwrap()).unwrap();
+        db.set_config(&cfg.to_canonical_json_string().unwrap())
+            .unwrap();
         drop(db);
         let (loaded, raw) =
             load_effective_config(Some(yaml_path.to_str().unwrap()), Some(&db_path)).unwrap();
