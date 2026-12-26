@@ -12,6 +12,10 @@
 - `load_effective_config()` читает канонический конфиг SQLite даже без
   `--config` (необходимо для read-only контейнера без YAML-монта, ADR-0017);
   `db_path` инициализируется до загрузки конфига в `run()`.
+- `redeploy_strazh.sh`: убран `--pids-limit 512` (не хватало 43 камерам с
+  FFmpeg-потоками), бэкап и stop/rm tolerate отсутствие контейнера.
+- `check-ci-green.sh`: проверяет `ci` и `ui-smoke` именно для HEAD SHA через
+  API с fallback на публичную страницу Actions.
 
 ## [0.6.0] — 2026-12-27
 

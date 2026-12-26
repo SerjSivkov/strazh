@@ -6,8 +6,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 SHA="$(git rev-parse HEAD)"
 echo "check-ci-green: checking HEAD $SHA"
-PAGE="$(curl -fsS 'https://github.com/SerjSivkov/strazh/actions')"
 API="$(curl -fsS 'https://api.github.com/repos/SerjSivkov/strazh/actions/runs?per_page=30' 2>/dev/null || true)"
+PAGE=""
+if [ -z "$API" ]; then
+  PAGE="$(curl -fsS 'https://github.com/SerjSivkov/strazh/actions')"
+fi
 
 for wf in ci ui-smoke; do
   if [ -n "$API" ]; then

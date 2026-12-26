@@ -9,22 +9,23 @@ echo "redeploy: pulling $IMAGE"
 docker pull "$IMAGE"
 
 echo "redeploy: backing up database"
-if ! docker exec strazh strazh db backup \
-  --db /media/frigate/strazh/strazh.db \
-  --output /media/frigate/strazh/backups/pre-redeploy.db; then
-  echo "redeploy: database backup failed; aborting" >&2
-  exit 1
+if docker ps -a --format '{{.Names}}' | grep -qx strazh; then
+  if ! docker exec strazh strazh db backup \
+    --db /media/frigate/strazh/strazh.db \
+    --output /media/frigate/strazh/backups/pre-redeploy.db; then
+    echo "redeploy: database backup failed; aborting" >&2
+    exit 1
+  fi
 fi
 
 echo "redeploy: recreating container"
-docker stop strazh
-docker rm strazh
+docker stop strazh 2>/dev/null || true
+docker rm strazh 2>/dev/null || true
 docker run -d --name strazh \
   --restart unless-stopped \
   --read-only \
   --user 1000:1000 \
   --security-opt no-new-privileges:true \
-  --pids-limit 512 \
   --memory 4g \
   --tmpfs /tmp:rw,noexec,nosuid,size=512m \
   --tmpfs /run:rw,noexec,nosuid,size=64m \
