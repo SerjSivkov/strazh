@@ -4,15 +4,14 @@
 # Бенчмарки принимают параметры через CLI, этот файл используется
 # только рантаймом (`strazh run` / `strazh serve`).
 
-# Встроенная аутентификация API (M13.1). По умолчанию выключена —
-# если публикуете сервис наружу, включите или закройте reverse proxy.
+# Встроенная аутентификация API (M13.1, M25.3).
+# Публичный бинд 0.0.0.0 без auth запрещён (нужен STRAZH_ALLOW_INSECURE=1).
 auth:
-  enabled: false
-  # user: admin
-  # password: change-me
-  # token: change-me-too   # альтернатива: Authorization: Bearer <token>
-  # Секреты не коммитьте: !env STRAZH_ADMIN_PASSWORD или переменная
-  # STRAZH_ADMIN_PASSWORD (приоритет над файлом, не попадает в БД).
+  enabled: true
+  user: admin
+  password: !env STRAZH_ADMIN_PASSWORD
+  # token: !env STRAZH_API_TOKEN   # альтернатива для API-клиентов
+  # Секреты не коммитьте: задавайте STRAZH_ADMIN_PASSWORD в окружении.
 
 # Исходящие webhooks (M20.4, M22.5). Настраиваются также в UI:
 # «Система» → «API и конфиг» → «Webhooks» (применяется без рестарта).

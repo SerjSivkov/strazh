@@ -44,7 +44,7 @@
       `/api/persons/:id/train`, валидация `box_norm` в `event_crop_handler`,
       allowlist путей `/api/live/:camera/*path`, `is_finite()` в
       `parse_purge_time`, `csrf_token` в `/api/auth/session`.
-- [ ] **M25.3** Auth по умолчанию: бинд `127.0.0.1:5000` вместо `0.0.0.0`
+- [x] **M25.3** Auth по умолчанию: бинд `127.0.0.1:5000` вместо `0.0.0.0`
       или явный `STRAZH_ALLOW_INSECURE=1`; включённый auth в `config.example.yml`.
 - [ ] **M25.4** Утечка env-секретов в канонический JSON/SQLite:
       `apply_env_secrets()` подставляет пароль в `NvrConfig`, который затем

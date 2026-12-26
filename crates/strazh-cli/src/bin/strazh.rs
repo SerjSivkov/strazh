@@ -250,7 +250,7 @@ enum Command {
         config: Option<String>,
 
         /// Listen address.
-        #[arg(long, default_value = "0.0.0.0:5000")]
+        #[arg(long, default_value = "127.0.0.1:5000")]
         addr: String,
 
         /// SQLite recordings index.
@@ -1273,6 +1273,23 @@ fn run(
     let webhooks = Arc::new(std::sync::RwLock::new(
         strazh_events::webhooks::WebhookSender::new(&config.webhooks).map(Arc::new),
     ));
+
+    // M25.3: never expose an unauthenticated API on all interfaces by default.
+    if let Some(addr) = &options.api_addr {
+        let host = addr
+            .rsplit_once(':')
+            .map(|(h, _)| h)
+            .unwrap_or(addr.as_str());
+        let public = host.is_empty() || host == "0.0.0.0" || host == "::";
+        if public
+            && !config.auth.configured()
+            && std::env::var("STRAZH_ALLOW_INSECURE").ok().as_deref() != Some("1")
+        {
+            anyhow::bail!(
+                "refusing to bind {addr} without auth; enable auth: in config or set STRAZH_ALLOW_INSECURE=1"
+            );
+        }
+    }
 
     if let Some(addr) = &options.api_addr {
         let mut state = ApiState::new((*config).clone(), config_yaml.clone());
