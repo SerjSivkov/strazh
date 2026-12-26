@@ -1654,58 +1654,41 @@ fn run(
         });
     }
 
-    // M23.7: watch canonical config version and schedule restarts of active
-    // camera loops so UI setting changes apply without restarting the process.
+    // M25.15: watcher keeps the last applied config and schedules restarts
+    // only for cameras whose effective config actually changed.
     if let Some(db_path) = options.db_path.clone() {
-        let initial_cameras: Vec<String> = config.cameras.keys().cloned().collect();
-        let watcher_config = Arc::clone(&config);
+        let mut last_config = (*config).clone();
         std::thread::spawn(move || {
-            let config = watcher_config;
             let mut last_version: Option<i64> = None;
             while !STOP.load(Ordering::Relaxed) {
                 if let Ok(db) = RecordDb::open(&db_path) {
-                    if let Ok(Some((version, _, _))) = db.get_config() {
-                        if let Some(prev) = last_version {
-                            if version != prev {
-                                tracing::info!(
-                                    config_version = version,
-                                    "canonical config changed; restarting camera loops"
-                                );
-                                // M24.2: compare canonical config version against the
-                                // last applied one and restart only changed cameras.
-                                let applied = db
-                                    .get_setting("applied_config_version")
-                                    .ok()
-                                    .flatten()
-                                    .and_then(|v| v.parse::<i64>().ok())
-                                    .unwrap_or(0);
-                                if version != applied {
-                                    let mut changed: Vec<String> = Vec::new();
-                                    if let Ok(Some((_, json, _))) = db.get_config() {
-                                        if let Ok(fresh) = NvrConfig::from_json_str(&json) {
-                                            for name in &initial_cameras {
-                                                let prev = config.cameras.get(name);
-                                                let next = fresh.cameras.get(name);
-                                                let prev_json = prev
-                                                    .and_then(|c| serde_json::to_string(c).ok());
-                                                let next_json = next
-                                                    .and_then(|c| serde_json::to_string(c).ok());
-                                                if prev_json != next_json {
-                                                    changed.push(name.clone());
-                                                }
-                                            }
-                                        }
+                    if let Ok(Some((version, json, _))) = db.get_config() {
+                        if last_version.is_some_and(|prev| prev != version) {
+                            if let Ok(fresh) = NvrConfig::from_json_str(&json) {
+                                let mut changed: Vec<String> = Vec::new();
+                                for (name, next_cam) in &fresh.cameras {
+                                    let prev_json = last_config
+                                        .cameras
+                                        .get(name)
+                                        .and_then(|c| serde_json::to_string(c).ok());
+                                    let next_json = serde_json::to_string(next_cam).ok();
+                                    if prev_json != next_json {
+                                        changed.push(name.clone());
                                     }
-                                    if !changed.is_empty() {
-                                        if let Ok(j) = serde_json::to_string(&changed) {
-                                            let _ = db.set_setting("camera_restart_requests", &j);
-                                        }
+                                }
+                                // Removed cameras also need a process restart; log clearly.
+                                for name in last_config.cameras.keys() {
+                                    if !fresh.cameras.contains_key(name) {
+                                        tracing::warn!(camera = %name, "camera removed; restart Strazh to stop its loop");
                                     }
+                                }
+                                if !changed.is_empty() {
                                     let _ = db.set_setting(
-                                        "applied_config_version",
-                                        &version.to_string(),
+                                        "camera_restart_requests",
+                                        &serde_json::to_string(&changed).unwrap_or_default(),
                                     );
                                 }
+                                last_config = fresh;
                             }
                         }
                         last_version = Some(version);
@@ -2222,6 +2205,35 @@ fn detect_enabled_for(camera: &CameraConfig, db_path: Option<&std::path::Path>) 
 }
 
 #[allow(clippy::too_many_arguments)]
+/// M25.15: atomically consume restart requests for one camera under a single
+/// mutex so concurrent camera loops cannot overwrite each other's updates.
+static RESTART_REQUEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn take_restart_request(db_path: Option<&std::path::Path>, camera: &str) -> bool {
+    let Some(db_path) = db_path else { return false };
+    let _guard = RESTART_REQUEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let Ok(db) = RecordDb::open(db_path) else {
+        return false;
+    };
+    let Ok(Some(json)) = db.get_setting("camera_restart_requests") else {
+        return false;
+    };
+    let Ok(mut list) = serde_json::from_str::<Vec<String>>(&json) else {
+        return false;
+    };
+    if let Some(pos) = list.iter().position(|n| n == camera) {
+        list.remove(pos);
+        let _ = db.set_setting(
+            "camera_restart_requests",
+            &serde_json::to_string(&list).unwrap_or_default(),
+        );
+        return true;
+    }
+    false
+}
+
 fn run_camera(
     camera: CameraConfig,
     config: Arc<NvrConfig>,
@@ -2237,22 +2249,8 @@ fn run_camera(
     while !STOP.load(Ordering::Relaxed) {
         let started = Instant::now();
 
-        // M24.2: consume restart requests atomically (single consumer) so
-        // camera loops and the inner frame loop cannot double-consume.
-        if let Some(db_path) = &options.db_path {
-            if let Ok(db) = RecordDb::open(db_path) {
-                if let Ok(Some(json)) = db.get_setting("camera_restart_requests") {
-                    if let Ok(mut list) = serde_json::from_str::<Vec<String>>(&json) {
-                        if let Some(pos) = list.iter().position(|n| n == &camera.name) {
-                            list.remove(pos);
-                            if let Ok(j) = serde_json::to_string(&list) {
-                                let _ = db.set_setting("camera_restart_requests", &j);
-                            }
-                            tracing::info!(camera = %camera.name, "restart requested from UI");
-                        }
-                    }
-                }
-            }
+        if take_restart_request(options.db_path.as_deref(), &camera.name) {
+            tracing::info!(camera = %camera.name, "restart requested from UI");
         }
 
         match run_camera_once(

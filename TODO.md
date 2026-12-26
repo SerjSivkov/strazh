@@ -78,7 +78,7 @@
       (`rtsp://user:pass@`, `?token=`) и произвольных секретных ключей.
 - [x] **M25.14** O(1) `SessionStore` + очистка/кап `attempts`;
       PBKDF2 310k–600k + dummy-хеш для несуществующего пользователя.
-- [ ] **M25.15** `ConfigSync`: дельта hot-apply в watcher сравнивает
+- [x] **M25.15** `ConfigSync`: дельта hot-apply в watcher сравнивает
       `fresh` с последним применённым конфигом, а не со стартовым;
      атомарный CAS для `camera_restart_requests`; подхват новых/удалённых камер.
 
