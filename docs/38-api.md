@@ -26,7 +26,7 @@ strazh run --config /etc/strazh/config.yml \
 
 | Маршрут | Ответ |
 | --- | --- |
-| `GET /api/version` | `{"service":"strazh","version":"0.5.2"}` |
+| `GET /api/version` | `{"service":"strazh","version":"0.6.0"}` |
 | `GET /api/config` | исходный YAML, `text/yaml; charset=utf-8` |
 | `PUT /api/config` | сохранить YAML (валидация + бэкап, M13.6) |
 | `GET /api/stats` | счётчики по камерам + uptime |
@@ -56,7 +56,7 @@ strazh run --config /etc/strazh/config.yml \
 ```json
 {
   "service": "strazh",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "uptime_seconds": 123.4,
   "cameras": {
     "gcom_00000040": {

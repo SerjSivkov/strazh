@@ -6,6 +6,30 @@
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-27
+
+### Безопасность и корректность (P0, M25.3–M25.8)
+- **M25.3** Дефолтный бинд `127.0.0.1:5000`; публичный `0.0.0.0` требует
+  настроенного auth или `STRAZH_ALLOW_INSECURE=1`; `config.example.yml`
+  включает auth с `password: !env STRAZH_ADMIN_PASSWORD`.
+- **M25.4** Env-секреты (`STRAZH_ADMIN_PASSWORD`, `STRAZH_ADMIN_USER`,
+  `STRAZH_MQTT_PASSWORD`, `STRAZH_TELEGRAM_TOKEN`) больше не попадают в
+  канонический JSON/SQLite: `to_canonical_json_string()` подставляет `!env VAR`.
+- **M25.5** `STRAZH_TRUSTED_PROXIES` проверяется против реального peer IP из
+  `ConnectInfo` с поддержкой IP/CIDR (`ipnet`); подмена XFF больше не обходит
+  rate limit.
+- **M25.6** Rate limit 30/5 мин на 401 при Basic/Bearer-авторизации;
+  Basic проверяется через `verify_user()` (PBKDF2 из `users` + конфиг fallback).
+- **M25.7** Дополнительные `detect`-входы (`detect_inputs`) декодируются в
+  I420 и передаются в общий pipeline с hwaccel и остановкой по STOP.
+- **M25.8** Прод-реdeploy: удалён `docker.sock`, включён
+  `STRAZH_RESTART_ENABLED=0`, добавлены `--read-only`, `--user 1000:1000`,
+  `no-new-privileges`, `pids-limit`, `memory`, `tmpfs`.
+
+### Процесс релиза
+- Введено обязательное правило: **перед проставлением тега `vX.Y.Z` `ci` и
+  `ui-smoke` должны быть зелёными**; добавлен гейт `scripts/check-ci-green.sh`.
+
 ## [0.5.2] — 2026-12-26
 
 ### Исправления CI и безопасности (M25.1, M25.2, M25.9, M25.10, M25.16)
@@ -562,7 +586,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.6.0
 [0.5.2]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.2
 [0.5.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.1
 [0.5.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.5.0
