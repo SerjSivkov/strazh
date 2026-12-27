@@ -693,6 +693,40 @@ async fn config_sync_middleware(
     response
 }
 
+/// M26.13: correlation id for every HTTP request. Accepts X-Request-Id from
+/// the caller (bounded to safe characters) or generates a random hex id.
+async fn request_id_middleware(request: Request<axum::body::Body>, next: Next) -> Response {
+    let supplied = request
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| {
+            !v.is_empty()
+                && v.len() <= 64
+                && v.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+        .map(str::to_string);
+    let request_id = supplied
+        .unwrap_or_else(|| crate::session::random_salt_hex() + &crate::session::random_salt_hex());
+    let method = request.method().clone();
+    let path = request.uri().path().to_string();
+    let span = tracing::info_span!(
+        "http.request",
+        request_id = %request_id,
+        method = %method,
+        path = %path
+    );
+    let _enter = span.enter();
+    let mut response = next.run(request).await;
+    response.headers_mut().insert(
+        "x-request-id",
+        HeaderValue::from_str(&request_id).unwrap_or_else(|_| HeaderValue::from_static("unknown")),
+    );
+    tracing::info!(status = %response.status(), "http.response");
+    response
+}
+
 /// M25.20: baseline security headers for all HTTP responses.
 /// CSP allows inline styles/scripts used by the self-hosted SPA (no inline
 /// event handlers remain after M25.17).
@@ -938,6 +972,7 @@ pub fn router(state: ApiState) -> Router {
                 next.run(req).await
             },
         ))
+        .layer(axum::middleware::from_fn(request_id_middleware))
         .layer(axum::middleware::from_fn(security_headers_middleware))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .with_state(state)
@@ -6097,6 +6132,33 @@ mod tests {
         config.auth.password = "secret".into();
         config.auth.token = "tok".into();
         ApiState::new(config, yaml)
+    }
+
+    #[tokio::test]
+    async fn request_id_echoed_and_generated() {
+        let app = router(test_state());
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/version")
+                    .header("x-request-id", "abc-123")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.headers().get("x-request-id").unwrap(), "abc-123");
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/version")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.headers().get("x-request-id").unwrap().len(), 64);
     }
 
     #[tokio::test]

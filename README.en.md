@@ -39,7 +39,7 @@ Frigate. It was started as a lower-CPU alternative to Frigate.
   purge, "no signal" placeholder, full RU/EN localization.
 - **Observability & integrations:** Prometheus `/metrics` (including
   `strazh_sqlite_busy_total` and disk exhaustion forecast), structured JSON
-  logs (`STRAZH_LOG_FORMAT=json`), OpenAPI 3.0 (`/api/openapi.json`,
+  logs (`STRAZH_LOG_FORMAT=json`, `X-Request-Id` correlation id), OpenAPI 3.0 (`/api/openapi.json`,
   `/api/v2/openapi.json`, `/api/v2/status`), webhooks (`webhooks:`,
   `X-Strazh-Secret`, `labels` filter), MQTT, Telegram.
 - **Reliability:** online SQLite backup (`strazh db backup/restore`,

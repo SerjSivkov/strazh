@@ -40,7 +40,7 @@ Frigate, но не использует его код или процессы. �
   «нет изображения», полная локализация RU/EN.
 - **Наблюдаемость и интеграции:** Prometheus `/metrics` (включая
   `strazh_sqlite_busy_total`, прогноз заполнения диска), structured JSON-логи
-  (`STRAZH_LOG_FORMAT=json`), OpenAPI 3.0 (`/api/openapi.json`,
+  (`STRAZH_LOG_FORMAT=json`, `X-Request-Id` correlation id), OpenAPI 3.0 (`/api/openapi.json`,
   `/api/v2/openapi.json`, `/api/v2/status`), webhooks (`webhooks:`,
   `X-Strazh-Secret`, фильтр `labels`), MQTT, Telegram.
 - **Надёжность:** онлайн-бэкап SQLite (`strazh db backup/restore`,
