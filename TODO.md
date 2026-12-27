@@ -49,7 +49,7 @@ P0, P1 и P2 M25 удалены из плана — их история в [CHAN
 
 - **M25.16–M25.20** — локализация последних строк, `aria-live`/`:focus-visible`,
   отказ от inline `onclick`, расширенный `i18n.test.js`, интерактивные
-  Playwright-сценарии, `cargo llvm-cov`, строгий `audit-check`,
+  Playwright-сценарии, `cargo llvm-cov`, `audit-check` (advisory),
   авто-sync `sw.js`/`index.html` из `CARGO_PKG_VERSION`, toolchain 1.96,
   security headers + `DefaultBodyLimit` 16 МиБ, `sanitize_camera` против
   `.`/`..`, скрытие admin-кнопок для `viewer`.

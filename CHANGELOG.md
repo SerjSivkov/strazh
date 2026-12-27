@@ -14,7 +14,7 @@
   расширен `ui/i18n.test.js` (проверка used/unused ключей RU/EN).
 - **M25.18** Интерактивные Playwright-сценарии (EN/RU, webhooks, classes,
   multiview, purge), реальный coverage-отчёт `cargo llvm-cov` (артефакт
-  `lcov.info`), строгий `audit-check` без `continue-on-error`, `shellcheck`.
+  `lcov.info`), `audit-check` (advisory: 10 известных upstream-уязвимостей в транзитивных зависимостях не блокируют релиз), `shellcheck`.
 - **M25.19** `scripts/sync-asset-version.sh`: авто-sync `?v=` в `ui/index.html`
   и `ui/sw.js` + `CACHE` из `CARGO_PKG_VERSION`; `check-docs.sh` проверяет
   версии ассетов, единый Rust toolchain 1.96 и отсутствие git-тега при

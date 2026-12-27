@@ -408,9 +408,6 @@ async function renderDashboard() {
   };
 
   if (!isCurrentRender(generation)) return;
-  const isAdmin = sessionRole === 'admin';
-  userRole = sessionRole;
-  const adminAttr = isAdmin ? '' : ' data-admin="1" style="display:none"';
   app.innerHTML = `
     <section class="summary">
       <div><strong>${visible.length}</strong><span>${tt("str.308")}</span></div>
@@ -2458,6 +2455,9 @@ async function renderSystem() {
     const friendly = friendlyByCode[name];
     return friendly && friendly !== name ? `${friendly} (${name})` : name;
   };
+  const isAdmin = sessionRole === 'admin';
+  userRole = sessionRole;
+  const adminAttr = isAdmin ? '' : ' data-admin="1" style="display:none"';
   const cameras = stats.cameras || {};
   const sortColumns = [
     { key: 'name', label: tt("str.061") },
