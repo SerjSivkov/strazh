@@ -1,7 +1,7 @@
 # TODO — Strazh (Rust)
 
-Актуально на **0.7.1** (2026-12-27). Выполненные этапы M0–M20, M21/M22/M23,
-P0 и P1 M25 удалены из плана — их история в [CHANGELOG.md](CHANGELOG.md) и
+Актуально на **0.8.0** (2026-12-27). Выполненные этапы M0–M20, M21/M22/M23,
+P0, P1 и P2 M25 удалены из плана — их история в [CHANGELOG.md](CHANGELOG.md) и
 [docs/60-frigate-parity.md](docs/60-frigate-parity.md). Один пункт = один
 коммит. Отмечать `[x]` только после сборки, тестов и (для пунктов с нагрузкой)
 проверки на сервере.
@@ -10,7 +10,7 @@ P0 и P1 M25 удалены из плана — их история в [CHANGELO
 
 ## Текущий прод (контекст для задач)
 
-- Docker `ghcr.io/serjsivkov/strazh:0.7.1`, `:5001 → 5000`, Traefik/k3s HTTPS
+- Docker `ghcr.io/serjsivkov/strazh:0.8.0`, `:5001 → 5000`, Traefik/k3s HTTPS
   `strazh.cloud-basis.ru`, ingress без `basicAuth` (вход через форму в UI).
 - 43 активные камеры (в каноническом конфиге SQLite `config` table), 6 групп,
   `strazh.db` ~129 МБ; YAML-монт `/opt/strazh/config.yml` удалён, канонический
@@ -45,24 +45,14 @@ P0 и P1 M25 удалены из плана — их история в [CHANGELO
 - **M25.9–M25.15 (P1)** — кэш `/api/stats`, семафор FFmpeg, unify enabled
   cameras, гонки рендеров UI, redaction URL, O(1) SessionStore, дельта-watcher.
 
-### P2 — UI, доступность, тесты и документация
+### P2 (закрыто в 0.8.0)
 
-- [x] **M25.16** Локализованы последние 4 RU-строки и оценка архива,
-      удалены 3 мёртвых ключа, `colspan` 15, защита от двойного commit
-      при переименовании, `safeUrl` для `src`/`href`, очистка hover-видео,
-      включена WS-инвалидация с backoff, `rec-purge-camera` guard.
-- [x] **M25.17** Доделать M24.10/M24.12: подписи motion tuner/event modal,
-      `aria-live` для статусов, `:focus-visible`, убрать inline `onclick`,
-      расширить `i18n.test.js` проверкой used/unused.
-- [x] **M25.18** Восстановить интерактивные Playwright-сценарии (EN/RU,
-      webhooks, classes, multiview, purge) и реальный coverage-отчёт
-      (`cargo llvm-cov`), убрать `continue-on-error` у `audit-check`.
-- [ ] **M25.19** Авто-bump `sw.js`/`index.html` из `CARGO_PKG_VERSION`;
-      расширить `check-docs.sh` (проверка `?v=`, `strazh-shell-vN`, git-теги,
-      `RUST_VERSION`); единый Rust toolchain (1.96 везде).
-- [ ] **M25.20** Security headers (CSP, X-Content-Type-Options,
-      X-Frame-Options, Referrer-Policy), `DefaultBodyLimit`,
-      `sanitize_camera` против `.`/`..`, скрытие admin-кнопок для `viewer`.
+- **M25.16–M25.20** — локализация последних строк, `aria-live`/`:focus-visible`,
+  отказ от inline `onclick`, расширенный `i18n.test.js`, интерактивные
+  Playwright-сценарии, `cargo llvm-cov`, строгий `audit-check`,
+  авто-sync `sw.js`/`index.html` из `CARGO_PKG_VERSION`, toolchain 1.96,
+  security headers + `DefaultBodyLimit` 16 МиБ, `sanitize_camera` против
+  `.`/`..`, скрытие admin-кнопок для `viewer`.
 
 ## M26. Новые улучшения и фичи (по аудиту 0.6.1/0.7.0)
 
@@ -73,15 +63,13 @@ P0 и P1 M25 удалены из плана — их история в [CHANGELO
 
 - [ ] **M26.1** Dummy-PBKDF2 для несуществующего пользователя (убрать
       timing-различение имён), `getrandom`/fail-closed при отсутствии entropy.
-- [ ] **M26.2** Security headers (`CSP`, `X-Content-Type-Options`,
-      `X-Frame-Options`, `Referrer-Policy`), `DefaultBodyLimit` и `sanitize_camera`
-      против `.`/`..`.
 - [ ] **M26.3** Защита `/metrics`: отдельный порт или `/api/status/metrics`
       под auth + документирование reverse-proxy gate.
 - [ ] **M26.4** Строгая схема `/api/settings/import` (serde по каждому ключу,
       проверка всех камер, лимит размера).
-- [ ] **M26.5** Uniфицировать роли `admin`/`viewer` для cookie и Basic/Bearer;
-      скрывать admin-кнопки в UI при `role !== 'admin'`.
+- [ ] **M26.5** Унифицировать роли `admin`/`viewer` для Basic/Bearer
+      (сейчас любой Basic/Bearer считается `admin`); пер-камерные права.
+      Скрытие admin-кнопок в UI уже сделано в 0.8.0.
 
 ### Функционал и публичный продукт
 
@@ -99,14 +87,47 @@ P0 и P1 M25 удалены из плана — их история в [CHANGELO
 
 ### Инфраструктура и качество
 
-- [ ] **M26.11** Реальный coverage-отчёт (`cargo llvm-cov`) в CI и
-      актуализация интерактивных Playwright-сценариев из M25.18.
-- [ ] **M26.12** Авто-bump `sw.js`/`index.html` из `CARGO_PKG_VERSION`;
-      единый Rust toolchain 1.96 в `Cargo.toml`/`rust-toolchain.toml`/Dockerfile.
 - [ ] **M26.13** Единый формат JSON-логов для всех потоков (capture, detector,
       API, retention) с correlation id запроса.
 - [ ] **M26.14** Реестр таймеров/HLS/AbortController в UI + полный отказ от
       inline `onclick` ради строгой CSP (M25.12, M25.17).
+
+## M27. Новые фичи и улучшения (по аудиту 0.8.0)
+
+Контекст: после закрытия P2 M25 базовая безопасность, локализация и CI в
+порядке. Дальнейший рост ценности — в НАБЛЮДАЕМОСТИ, отказоустойчивости при
+росте числа камер и удобстве публичного продукта.
+
+### Надёжность и безопасность
+
+- [ ] **M27.1** Проактивный контроль диска: порог свободного места (например
+      10 ГБ) с автоматической эвакуацией самых старых сегментов и метрикой
+      `strazh_disk_pressure`, чтобы повторить инцидент ENOSPC превью не мог.
+- [ ] **M27.2** Автовосстановление камер с экспоненциальным backoff и
+      уведомлением о долгой утрате сигнала (сейчас перезапуск только вручную).
+- [ ] **M27.3** Аудит мутаций конфига: кто/когда изменил камеры, пороги,
+      пользователей (сейчас `auth_log` пишет только входы).
+- [ ] **M27.4** Персональные API-токены с scopes (`read`/`write`/`admin`) и
+      отзывом вместо одного статичного `auth.token`.
+- [ ] **M27.5** `strazh db verify` + регулярная проверка бэкапа в CI
+      (восстановление в tmp-БД и сверка `schema_version`/чек-сумм).
+- [ ] **M27.6** Настраиваемые лимиты логина/API в UI и список активных
+      сессий с принудительным logout.
+
+### Функционал и интерфейс
+
+- [ ] **M27.7** Низколатентный Live (WebRTC через go2rtc) как опция к HLS
+      для мультивью и страницы камеры.
+- [ ] **M27.8** Виртуализация списка событий и ленивая подгрузка снапшотов
+      (при 100k+ событий сейчас рендерятся все строки).
+- [ ] **M27.9** ONVIF-обнаружение камер в локальной сети и мастер добавления
+      с автоподстановкой RTSP-потока.
+- [ ] **M27.10** Закладки и масштабирование на таймлайне (зум по времени,
+      быстрый переход к событиям).
+- [ ] **M27.11** Push-уведомления PWA (Web Push через существующий webhook
+      шлюз) о персонах/событиях при закрытой вкладке.
+- [ ] **M27.12** Экспорт событий в JSONL для внешних SIEM/аналитики
+      (дополнительно к CSV).
 
 ## Отложено (требует внешних ресурсов)
 

@@ -243,7 +243,10 @@ environment variables on the reverse proxy. `!env VAR` in YAML and the environme
 are never written to the canonical JSON). `POST /api/system/restart` is
 disabled by default and only enabled with `STRAZH_RESTART_SOCK` (mounted
 `docker.sock`) and `STRAZH_CONTAINER_NAME`; `STRAZH_RESTART_ENABLED=0`
-forces it off.
+forces it off. Since `0.8.0` all responses include
+security headers (CSP, `X-Content-Type-Options`, `X-Frame-Options`,
+`Referrer-Policy`), a 16 MiB request body limit and dot-safe camera paths;
+admin controls are hidden for the `viewer` role.
 If Traefik sits in front of Strazh, do not attach a `basicAuth` middleware to
 its ingress — it intercepts requests before the login form (see
 [docs/58-traefik.md](docs/58-traefik.md)).

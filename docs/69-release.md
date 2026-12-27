@@ -54,18 +54,25 @@ chmod +x download-models.sh && ./download-models.sh detector
 
 ## Как мейнтейнеру выпустить версию
 
-1. Убедиться, что `master` зелёный (CI: fmt/clippy/test/ONNX smoke/Docker build).
-2. Обновить `CHANGELOG.md`: перенести пункты `[Unreleased]` в новую версию,
+1. **Обязательное правило:** перед проставлением тега CI должен быть зелёным
+   на коммите, который тегируется (`ci` и `ui-smoke`). Проверить:
+   `./scripts/check-ci-green.sh`. Если workflows красные или ещё идут —
+   исправить и дождаться success, тег не создавать.
+2. Синхронизировать версию ассетов и проверить консистентность:
+   `./scripts/sync-asset-version.sh && ./scripts/check-docs.sh`.
+   `Cargo.toml`, `ui/index.html` (`?v=X.Y.Z`), `ui/sw.js` (`CACHE`) и
+   примеры `/api/version` в docs должны совпадать с будущим тегом.
+3. Обновить `CHANGELOG.md`: перенести пункты `[Unreleased]` в новую версию,
    добавить дату и ссылки.
-3. Обновить версию в `Cargo.toml` (workspace `version`) при необходимости.
-4. Создать и запушить тег:
+4. Обновить версию в `Cargo.toml` (workspace `version`) при необходимости.
+5. Создать и запушить тег:
    ```bash
    git tag -a v0.2.1 -m "Strazh 0.2.1"
    git push origin v0.2.1
    ```
-5. Workflow `.github/workflows/publish.yml` соберёт multiarch-образы
+6. Workflow `.github/workflows/publish.yml` соберёт multiarch-образы
    (amd64+arm64) и опубликует их в GHCR и Docker Hub с тегами версии и `latest`.
-6. Создать GitHub Release с тем же тегом и описанием из CHANGELOG.
+7. Создать GitHub Release с тем же тегом и описанием из CHANGELOG.
 
 Права: workflow использует встроенный `GITHUB_TOKEN` с `packages: write`.
 Никаких дополнительных секретов для публикации образа не требуется.

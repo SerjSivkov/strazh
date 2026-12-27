@@ -153,22 +153,24 @@
 3. Новые фичи Frigate добавлять с датой коммита, например
    `TensorRT/CUDA blocking sync (2026-12-18)`.
 
-## Приоритетные пробелы (актуально на 0.7.1)
+## Приоритетные пробелы (актуально на 0.8.0)
 
 Выполненные этапы M16–M20 и M21/M23 (кроме отложенных) закрыты — см.
 [CHANGELOG.md](../CHANGELOG.md) и [TODO.md](../TODO.md). Осталось:
 
-1. **M25.1–M25.4** — WebSocket-инвалидация и гонки UI, M22.2 detect_inputs,
-   кэш `/api/stats`, безопасность webhooks.
-2. **M25.5–M25.10** — дельта hot-apply, uniformity API, локализация/CI,
-   CSRF за reverse proxy, авто-bump SW.
-3. **M21.3 / M21.4 / M21.5 / M22.6–M22.9** — отложено до появления
+1. **M26.1–M26.5** — dummy-PBKDF2, `/metrics` gate, строгая схема import,
+   унификация ролей и security headers (часть закрыта в 0.8.0).
+2. **M26.6–M26.10** — YAML-экспорт, ZIP из «Записей», Telegram digest,
+   пресеты фильтров, health-дашборд.
+3. **M26.11–M26.14** — покрытие и Playwright (часть закрыта в 0.8.0),
+   JSON-логи с correlation id, реестр таймеров/HLS.
+4. **M21.3 / M21.4 / M21.5 / M22.6–M22.9** — отложено до появления
    ARM-хоста, libav-dev, PTZ-камер, GPU и внешнего хранилища.
 
 ## Ссылки
 
-- [TODO.md](../TODO.md) — актуальный план (M21, M25 P2, M26).
-- [CHANGELOG.md](../CHANGELOG.md) — история релизов 0.1–0.7.1.
+- [TODO.md](../TODO.md) — актуальный план (M21, M26, M27).
+- [CHANGELOG.md](../CHANGELOG.md) — история релизов 0.1–0.8.0.
 - [docs/54-motion-bench.md](54-motion-bench.md)
 - [docs/48-face-bench.md](48-face-bench.md)
 - [docs/56-migration.md](56-migration.md)

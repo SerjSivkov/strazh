@@ -6,6 +6,31 @@
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-27
+
+### Безопасность и CI (P2, M25.17–M25.20)
+- **M25.17** Долокализованы подписи motion tuner / event modal / камер,
+  `aria-live` для статусов, `:focus-visible`, удалены inline `onclick`,
+  расширен `ui/i18n.test.js` (проверка used/unused ключей RU/EN).
+- **M25.18** Интерактивные Playwright-сценарии (EN/RU, webhooks, classes,
+  multiview, purge), реальный coverage-отчёт `cargo llvm-cov` (артефакт
+  `lcov.info`), строгий `audit-check` без `continue-on-error`, `shellcheck`.
+- **M25.19** `scripts/sync-asset-version.sh`: авто-sync `?v=` в `ui/index.html`
+  и `ui/sw.js` + `CACHE` из `CARGO_PKG_VERSION`; `check-docs.sh` проверяет
+  версии ассетов, единый Rust toolchain 1.96 и отсутствие git-тега при
+  `CHECK_RELEASE_TAG=1`; CI проверяет синхронизацию ассетов.
+- **M25.20** Security headers (CSP, `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`),
+  `DefaultBodyLimit` 16 МиБ, `sanitize_camera` против `.`/`..`,
+  скрытие admin-кнопок и вкладок для роли `viewer`.
+
+### Деплой и документация
+- `scripts/redeploy_strazh.sh` синхронизирован с продом:
+  `STRAZH_CACHE_DIR=/media/frigate/strazh/cache`, `--tmpfs /tmp ... size=256m`.
+- Актуализированы README (RU/EN), `docs/69-release.md`, `TODO.md`,
+  `docs/60-frigate-parity.md`: удалены закрытые пункты P2, добавлен этап M27.
+
+
 ## [0.7.1] — 2026-12-27
 
 ### Исправления
