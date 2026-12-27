@@ -1687,6 +1687,16 @@ async function renderRecordings() {
       <button id="rec-refresh">${tt("str.355")}</button>
       <span id="rec-status" class="muted"></span>
     </section>
+    <section class="panel" id="rec-zip-panel" style="margin-bottom:1rem">
+      <h3 class="section-title" style="margin:0 0 .5rem">${tt("str.480")}</h3>
+      <div class="row" style="flex-wrap:wrap;align-items:center;gap:.5rem">
+        <label>${tt("str.305")} <input id="rec-zip-start" type="datetime-local"></label>
+        <label>${tt("str.303")} <input id="rec-zip-end" type="datetime-local"></label>
+        <div id="rec-zip-cameras" class="multi-cameras" style="max-height:8rem;overflow:auto"></div>
+        <button id="rec-zip-download" type="button">${tt("str.480")}</button>
+        <span id="rec-zip-status" class="muted small">${tt("str.481")}</span>
+      </div>
+    </section>
     <section class="panel" id="rec-purge-panel" style="margin-bottom:1rem">
       <h3 class="section-title" style="margin:0 0 .5rem">${tt("str.356")}</h3>
       <div class="row" style="flex-wrap:wrap;align-items:center;gap:.5rem">
@@ -1767,6 +1777,35 @@ async function renderRecordings() {
       purgeStatus.textContent = t("str.167", { p0: r.recordings, p1: (r.bytes / 1024 / 1024 / 1024).toFixed(2) });
       loadRecordings();
     } catch (e) { purgeStatus.textContent = t("str.125", { p0: e.message }); }
+  });
+
+  // M26.7: selective ZIP export from the Recordings page.
+  document.getElementById('rec-zip-download')?.addEventListener('click', () => {
+    const chosen = [...document.querySelectorAll('#rec-zip-cameras input:checked')].map((el) => el.value);
+    const status = document.getElementById('rec-zip-status');
+    if (!chosen.length || chosen.length > 9) {
+      status.textContent = tt("str.481");
+      return;
+    }
+    const startVal = document.getElementById('rec-zip-start').value;
+    const endVal = document.getElementById('rec-zip-end').value;
+    if (!startVal || !endVal) {
+      status.textContent = tt("str.481");
+      return;
+    }
+    const start = Date.parse(startVal) / 1000;
+    const end = Date.parse(endVal) / 1000;
+    if (!(end > start)) {
+      status.textContent = tt("str.481");
+      return;
+    }
+    status.textContent = tt("str.482");
+    const q = new URLSearchParams({ cameras: chosen.join(','), start: String(start), end: String(end) });
+    const link = document.createElement('a');
+    link.href = `/api/vod/download?${q}`;
+    link.download = `strazh-${Math.floor(start)}-${Math.floor(end)}.zip`;
+    link.click();
+    setTimeout(() => { status.textContent = tt("str.481"); }, 8000);
   });
 
   document.getElementById('rec-refresh').addEventListener('click', loadRecordings);
