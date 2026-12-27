@@ -1,5 +1,42 @@
 const app = document.getElementById('app');
 let renderGeneration = 0;
+// M26.14: centralized registries so route changes never leak timers or fetches.
+const uiTimers = new Set();
+const uiAbortControllers = new Set();
+
+function registerTimer(id, kind = 'interval') {
+  uiTimers.add({ id, kind });
+  return id;
+}
+function registerTimeout(fn, ms) {
+  const id = setTimeout(() => {
+    uiTimers.delete(entry);
+    fn();
+  }, ms);
+  const entry = { id, kind: 'timeout' };
+  uiTimers.add(entry);
+  return id;
+}
+function registerInterval(fn, ms) {
+  return registerTimer(setInterval(fn, ms), 'interval');
+}
+function clearUiTimers() {
+  for (const { id, kind } of uiTimers) {
+    if (kind === 'interval') clearInterval(id);
+    else clearTimeout(id);
+  }
+  uiTimers.clear();
+}
+function newAbortController() {
+  const controller = new AbortController();
+  uiAbortControllers.add(controller);
+  controller.signal.addEventListener('abort', () => uiAbortControllers.delete(controller), { once: true });
+  return controller;
+}
+function abortUiRequests() {
+  for (const controller of uiAbortControllers) controller.abort();
+  uiAbortControllers.clear();
+}
 const statusPill = document.getElementById('service-status');
 const NO_SIGNAL_URL = '/assets/no-signal.svg';
 
@@ -871,7 +908,7 @@ async function renderDashboard() {
       toggle.textContent = show ? tt("str.154") : tt("str.138");
       if (show) refreshBirdseye();
     });
-    birdseyeTimer = setInterval(() => {
+    birdseyeTimer = registerInterval(() => {
       if (wrap.style.display !== 'none') refreshBirdseye();
     }, 2000);
   }
@@ -879,7 +916,7 @@ async function renderDashboard() {
   updatePreviews();
   // M24.4: only poll previews that are actually visible in the viewport.
   observePreviews();
-  refreshTimer = setInterval(updatePreviews, 2000);
+  refreshTimer = registerInterval(updatePreviews, 2000);
   // M24.4: start WS invalidation only after login, with backoff.
   if (authenticated) connectEventSocket();
 }
@@ -935,13 +972,13 @@ function connectEventSocket() {
     const hash = location.hash.split('/')[0];
     if (hash === '#/events' || hash === '#/log' || hash === '#/timeline') {
       clearTimeout(eventSocketTimer);
-      eventSocketTimer = setTimeout(() => route(), 400);
+      eventSocketTimer = registerTimeout(() => route(), 400);
     }
   });
   socket.addEventListener('close', () => {
     eventSocket = null;
     clearTimeout(eventSocketTimer);
-    eventSocketTimer = setTimeout(connectEventSocket, Math.min(30000, 5000 * (eventSocketAttempts + 1)));
+    eventSocketTimer = registerTimeout(connectEventSocket, Math.min(30000, 5000 * (eventSocketAttempts + 1)));
   });
 }
 
@@ -1897,7 +1934,7 @@ async function renderRecordings() {
     link.href = `/api/vod/download?${q}`;
     link.download = `strazh-${Math.floor(start)}-${Math.floor(end)}.zip`;
     link.click();
-    setTimeout(() => { status.textContent = tt("str.481"); }, 8000);
+    registerTimeout(() => { status.textContent = tt("str.481"); }, 8000);
   });
 
   document.getElementById('rec-refresh').addEventListener('click', loadRecordings);
@@ -2291,7 +2328,7 @@ async function renderCamera(name) {
   }
   setupMotionTuner(name);
   updateCameraPreview();
-  refreshTimer = setInterval(updateCameraPreview, 2000);
+  refreshTimer = registerInterval(updateCameraPreview, 2000);
 
   for (const button of app.querySelectorAll('[data-live]')) {
     button.addEventListener('click', () => {
@@ -2325,7 +2362,7 @@ async function renderCamera(name) {
         video.style.display = 'none';
         image.style.display = 'block';
         updateCameraPreview();
-        refreshTimer = setInterval(updateCameraPreview, 2000);
+        refreshTimer = registerInterval(updateCameraPreview, 2000);
       }
     });
   }
@@ -2921,7 +2958,7 @@ async function renderSystem() {
     try {
       await api(`/api/cameras/${encodeURIComponent(cam)}/restart`, { method: 'POST' });
       btn.title = tt("str.050");
-      setTimeout(() => renderSystem(), 3000);
+      registerTimeout(() => renderSystem(), 3000);
     } catch (e) { alert(t("str.093", { p0: e.message })); }
   });
 
@@ -3250,7 +3287,7 @@ async function renderSystem() {
 
   // Only the tt("str.147") block refreshes; settings inputs stay untouched.
   if (refreshTimer) clearInterval(refreshTimer);
-  refreshTimer = setInterval(async () => {
+  refreshTimer = registerInterval(async () => {
     if (!location.hash.startsWith('#/system')) return;
     try {
       const fresh = await api('/api/stats');
@@ -3271,7 +3308,7 @@ function showToast(message) {
   }
   el.textContent = message;
   clearTimeout(el._timer);
-  el._timer = setTimeout(() => el.remove(), 6000);
+  el._timer = registerTimeout(() => el.remove(), 6000);
 }
 
 function safeUrl(value) {
@@ -3618,7 +3655,7 @@ async function renderPersons() {
         });
         if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
         status.textContent = tt("str.451");
-        setTimeout(() => renderPersons(), 1200);
+        registerTimeout(() => renderPersons(), 1200);
       } catch (error) { status.textContent = t("str.126", { p0: error.message }); }
     });
 
@@ -3690,6 +3727,8 @@ const pages = {
 
 function route() {
   renderGeneration += 1;
+  clearUiTimers();
+  abortUiRequests();
   if (refreshTimer) {
     clearInterval(refreshTimer);
     refreshTimer = null;
@@ -3872,7 +3911,7 @@ initLoginForm();
   await checkAuthSession();
   if (authenticated) {
     refreshStatus();
-    setInterval(refreshStatus, 30000);
+    registerInterval(refreshStatus, 30000);
     route();
   }
 })();
