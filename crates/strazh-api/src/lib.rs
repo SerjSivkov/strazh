@@ -833,6 +833,11 @@ pub fn router(state: ApiState) -> Router {
             get(preview_clip_handler),
         )
         .route("/api/events", get(events_handler))
+        .route(
+            "/api/events/presets",
+            get(event_presets_handler).post(event_preset_create_handler),
+        )
+        .route("/api/events/presets/:name", delete(event_preset_delete_handler))
         .route("/api/events/search", get(events_search_handler))
         .route("/api/events/summary", get(events_summary_handler))
         .route("/api/timeline", get(timeline_handler))
@@ -3961,6 +3966,8 @@ impl EventResponse {
 struct EventsParams {
     camera: Option<String>,
     label: Option<String>,
+    /// M26.9: comma-separated list of labels to include.
+    labels: Option<String>,
     sub_label: Option<String>,
     plate: Option<String>,
     after: Option<f64>,
@@ -5031,6 +5038,78 @@ async fn person_remove_event_handler(
     Ok(Json(serde_json::json!({"success": true})))
 }
 
+/// M26.9: saved event filter presets stored as JSON in SQLite settings.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventPreset {
+    name: String,
+    camera: Option<String>,
+    labels: Vec<String>,
+    after: Option<f64>,
+    before: Option<f64>,
+}
+
+fn load_event_presets(db_path: &std::path::Path) -> Result<Vec<EventPreset>, ApiError> {
+    let db = RecordDb::open(db_path)?;
+    Ok(db
+        .get_setting("event_presets")?
+        .and_then(|s| serde_json::from_str::<Vec<EventPreset>>(&s).ok())
+        .unwrap_or_default())
+}
+
+async fn event_presets_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<Vec<EventPreset>>, ApiError> {
+    let db_path = events_db(&state)?;
+    let presets = tokio::task::spawn_blocking(move || load_event_presets(&db_path))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(presets))
+}
+
+async fn event_preset_create_handler(
+    State(state): State<ApiState>,
+    Json(preset): Json<EventPreset>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if preset.name.trim().is_empty() || preset.name.len() > 64 {
+        return Err(ApiError::bad_request("invalid preset name"));
+    }
+    if let Some(camera) = &preset.camera {
+        ensure_camera(&state, camera)?;
+    }
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let mut presets = load_event_presets(&db_path)?;
+        presets.retain(|p| p.name != preset.name);
+        presets.push(preset);
+        let json =
+            serde_json::to_string(&presets).map_err(|e| ApiError::internal(e.to_string()))?;
+        RecordDb::open(&db_path)?.set_setting("event_presets", &json)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(serde_json::json!({"success": true})))
+}
+
+async fn event_preset_delete_handler(
+    State(state): State<ApiState>,
+    AxumPath(name): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db_path = events_db(&state)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let mut presets = load_event_presets(&db_path)?;
+        presets.retain(|p| p.name != name);
+        let json =
+            serde_json::to_string(&presets).map_err(|e| ApiError::internal(e.to_string()))?;
+        RecordDb::open(&db_path)?.set_setting("event_presets", &json)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(serde_json::json!({"success": true})))
+}
+
 async fn events_handler(
     State(state): State<ApiState>,
     Query(params): Query<EventsParams>,
@@ -5040,19 +5119,30 @@ async fn events_handler(
     }
 
     let db_path = events_db(&state)?;
+    let allowed_labels: Option<Vec<String>> = params.labels.as_deref().map(|raw| {
+        raw.split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect()
+    });
 
     let events = tokio::task::spawn_blocking(move || -> Result<Vec<EventRow>, ApiError> {
         let db = RecordDb::open(&db_path)?;
-        Ok(db.events(&EventsQuery {
+        let mut rows = db.events(&EventsQuery {
             camera: params.camera,
             label: params.label,
             sub_label: params.sub_label,
             plate: params.plate,
             after: params.after,
             before: params.before,
-            limit: params.limit,
+            limit: params.limit.map(|v| v.max(1000)),
             offset: params.offset,
-        })?)
+        })?;
+        if let Some(labels) = allowed_labels {
+            rows.retain(|row| labels.iter().any(|l| l == &row.label));
+        }
+        Ok(rows)
     })
     .await
     .map_err(|error| ApiError::internal(error.to_string()))??;

@@ -1033,6 +1033,14 @@ async function renderEvents() {
       <button id="events-csv" type="button">${tt("str.314")}</button>
       <span id="events-count" class="muted"></span>
     </section>
+    <section class="row" style="gap:.4rem;flex-wrap:wrap;align-items:center;margin-bottom:.4rem">
+      <span class="muted small">${tt("str.486")}:</span>
+      <select id="event-preset-select"><option value="">—</option></select>
+      <button id="event-preset-apply" type="button">${tt("str.138")}</button>
+      <input id="event-preset-name" placeholder="${tt("str.486")}">
+      <button id="event-preset-save" type="button">${tt("str.487")}</button>
+      <button id="event-preset-delete" type="button" class="danger">×</button>
+    </section>
     <section class="row" style="margin-bottom:.6rem">
       <input id="semantic-query" placeholder="${tt("str.152")}" aria-label="${tt("str.151")}" style="flex:1">
       <button id="semantic-search">${tt("str.315")}</button>
@@ -1114,6 +1122,61 @@ async function renderEvents() {
     document.getElementById('custom-period').style.display =
       rangeSelect.value === 'custom' ? 'inline-flex' : 'none';
   });
+  // M26.9: filter presets stored in SQLite.
+  const refreshPresets = async () => {
+    try {
+      const presets = await api('/api/events/presets');
+      const select = document.getElementById('event-preset-select');
+      if (!select) return;
+      select.innerHTML = '<option value="">—</option>' + presets.map((p) =>
+        `<option value="${escapeAttr(p.name)}">${escapeHtml(p.name)}</option>`).join('');
+    } catch { /* non-fatal */ }
+  };
+  await refreshPresets();
+  document.getElementById('event-preset-apply')?.addEventListener('click', () => {
+    const name = document.getElementById('event-preset-select').value;
+    if (!name) return;
+    api('/api/events/presets').then((presets) => {
+      const p = presets.find((x) => x.name === name);
+      if (!p) return;
+      if (p.camera) document.getElementById('filter-camera').value = p.camera;
+      document.getElementById('filter-label').value = (p.labels || []).join(',');
+      if (p.after || p.before) {
+        document.getElementById('filter-range').value = 'custom';
+        document.getElementById('custom-period').style.display = 'inline';
+        if (p.after) document.getElementById('filter-from').value = new Date(p.after * 1000).toISOString().slice(0, 16);
+        if (p.before) document.getElementById('filter-to').value = new Date(p.before * 1000).toISOString().slice(0, 16);
+      }
+      eventsPage = 0; loadEvents();
+    }).catch(() => {});
+  });
+  document.getElementById('event-preset-save')?.addEventListener('click', async () => {
+    const name = document.getElementById('event-preset-name').value.trim();
+    if (!name) return;
+    const q = periodParams();
+    try {
+      await api('/api/events/presets', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          camera: q.get('camera') || null,
+          labels: (q.get('label') || '').split(',').map((s) => s.trim()).filter(Boolean),
+          after: q.get('after') ? Number(q.get('after')) : null,
+          before: q.get('before') ? Number(q.get('before')) : null,
+        }),
+      });
+      await refreshPresets();
+    } catch { /* non-fatal */ }
+  });
+  document.getElementById('event-preset-delete')?.addEventListener('click', async () => {
+    const name = document.getElementById('event-preset-select').value;
+    if (!name) return;
+    try {
+      await api(`/api/events/presets/${encodeURIComponent(name)}`, { method: 'DELETE' });
+      await refreshPresets();
+    } catch { /* non-fatal */ }
+  });
+
   document.getElementById('filter-apply').addEventListener('click', () => { eventsPage = 0; loadEvents(); });
   document.getElementById('filter-summary').addEventListener('click', loadEventSummary);
   document.getElementById('semantic-search').addEventListener('click', runSemanticSearch);
