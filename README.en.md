@@ -288,16 +288,16 @@ Methods: [docs/54](docs/54-motion-bench.md),
   masks; drag-and-drop ordering of cameras and groups, renaming, on-demand
   frame, "no signal" placeholder, recording/detection/power buttons.
 - **Events** — filters (camera/label/plate/period), Today / 7 days quick
-  filters, CSV export, bulk operations, semantic search, detail modal with
+  filters, CSV export, filter presets, bulk operations, semantic search, detail modal with
   snapshot and clip.
-- **Recordings** — day/hour summary, HLS player, manual purge by date range,
-  preview timelapse MP4 export.
+- **Recordings** — day/hour summary, HLS player, manual purge by date range, selective ZIP clip export,
+  Telegram digest, preview timelapse MP4 export.
 - **Multiview** — up to 9 cameras (Live/archive), sync controls, ZIP download.
 - **Persons** — known/unknown faces, photos, manual correction.
 - **Timeline / Logs / System** — review statuses, text summaries, host and
   container metrics, disk exhaustion forecast, "Overview / Recording / Archive /
   Users / API & config" tabs, camera health indicator and per-camera restart,
-  first-run wizard, add camera from UI, settings export/import, config editor,
+  first-run wizard, add camera from UI, settings export/import, YAML export, 24 h camera activity chart, config editor,
   restart button.
 
 ## Architecture
