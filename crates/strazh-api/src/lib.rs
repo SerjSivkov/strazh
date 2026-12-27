@@ -799,6 +799,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/config/canonical",
             get(canonical_config_handler).put(canonical_config_update_handler),
         )
+        .route("/api/config/export", get(config_export_handler))
         .route(
             "/api/settings/retention",
             get(retention_settings_handler).put(retention_settings_update_handler),
@@ -2439,6 +2440,39 @@ async fn canonical_config_handler(State(state): State<ApiState>) -> Result<Respo
         )
             .into_response()),
     }
+}
+
+/// M26.6: export the canonical runtime config from SQLite as redacted YAML.
+/// Safe for download/sharing: secrets are never included.
+async fn config_export_handler(State(state): State<ApiState>) -> Result<Response, ApiError> {
+    let db_path = events_db(&state)?;
+    let stored =
+        tokio::task::spawn_blocking(move || -> Result<Option<(i64, String, f64)>, ApiError> {
+            Ok(RecordDb::open(&db_path)?.get_config()?)
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))??;
+    let (_, json, _) =
+        stored.ok_or_else(|| ApiError::unavailable("canonical config is not initialized"))?;
+    let redacted = redact_config_yaml(&json);
+    let yaml = serde_yaml::to_string(
+        &serde_yaml::from_str::<serde_yaml::Value>(&redacted)
+            .map_err(|e| ApiError::internal(e.to_string()))?,
+    )
+    .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/yaml; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"strazh-config.yaml\"",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        yaml,
+    )
+        .into_response())
 }
 
 /// Replace the canonical config in SQLite and refresh the live cache (M17.2).
@@ -7741,6 +7775,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn config_export_returns_redacted_yaml() {
+        let yaml = "cameras:\n  cam:\n    ffmpeg:\n      inputs:\n        - path: /tmp/x.mp4\nauth:\n  enabled: true\n  user: admin\n  password: secret\n  token: tok\n";
+        let config = NvrConfig::from_yaml_str(yaml).unwrap();
+        let db = std::env::temp_dir().join(format!("strazh-export-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&db);
+        let mut state = ApiState::new(config, yaml);
+        state.db_path = Some(db.clone());
+        let mut rdb = strazh_record::RecordDb::open(&db).unwrap();
+        rdb.set_config(yaml).unwrap();
+        drop(rdb);
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/config/export")
+                    .header(header::AUTHORIZATION, "Bearer tok")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_DISPOSITION).unwrap(),
+            "attachment; filename=\"strazh-config.yaml\""
+        );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(text.contains("cam:"), "export body: {text}");
+        assert!(
+            !text.contains("secret"),
+            "export must redact secrets: {text}"
+        );
+        let _ = std::fs::remove_file(&db);
     }
 
     #[tokio::test]

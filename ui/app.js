@@ -2700,6 +2700,7 @@ async function renderSystem() {
         <button id="config-load">${tt("str.395")}</button>
         <button id="config-save" class="danger">${tt("str.302")}</button>
         <a class="button" href="/api/config" target="_blank" rel="noopener">${tt("str.396")}</a>
+        <a class="button" id="config-export" href="/api/config/export" download="strazh-config.yaml">${tt("str.479")}</a>
       </div>
     </section>
     <section class="panel" data-settings-tab-body="overview">
