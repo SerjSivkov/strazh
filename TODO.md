@@ -54,7 +54,7 @@ P0 и P1 M25 удалены из плана — их история в [CHANGELO
 - [x] **M25.17** Доделать M24.10/M24.12: подписи motion tuner/event modal,
       `aria-live` для статусов, `:focus-visible`, убрать inline `onclick`,
       расширить `i18n.test.js` проверкой used/unused.
-- [ ] **M25.18** Восстановить интерактивные Playwright-сценарии (EN/RU,
+- [x] **M25.18** Восстановить интерактивные Playwright-сценарии (EN/RU,
       webhooks, classes, multiview, purge) и реальный coverage-отчёт
       (`cargo llvm-cov`), убрать `continue-on-error` у `audit-check`.
 - [ ] **M25.19** Авто-bump `sw.js`/`index.html` из `CARGO_PKG_VERSION`;

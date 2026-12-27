@@ -39,6 +39,18 @@ jobs:
       - name: Clippy (optional inference backends)
         run: cargo clippy --all-targets --features openvino,ort-dynamic -- -D warnings
 
+      - name: Coverage (cargo-llvm-cov)
+        run: |
+          cargo install cargo-llvm-cov --locked
+          cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
+          cargo llvm-cov report --workspace --summary-only
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: lcov.info
+
       - name: Test
         run: cargo test --all
 
@@ -47,14 +59,13 @@ jobs:
 
       - name: Audit dependencies
         uses: rustsec/audit-check@v2
-        continue-on-error: true
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Shellcheck
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-          shellcheck scripts/check-docs.sh scripts/backup-db.sh scripts/redeploy_strazh.sh
+          shellcheck scripts/*.sh
 
       - name: Download ONNX smoke-test model
         run: ./scripts/download-models.sh yolo

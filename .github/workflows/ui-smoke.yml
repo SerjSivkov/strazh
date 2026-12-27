@@ -85,8 +85,24 @@ jobs:
               const body = await page.locator('#app').innerText();
               if (!body || body.includes('Ошибка')) throw new Error('bad page ' + hash + ': ' + body.slice(0, 100));
             }
+            // M25.18: interactive scenarios (EN/RU, settings tabs, webhooks, classes, multiview).
             await page.goto(base + '/#/system');
             await page.waitForSelector('#system-tabs');
+            await page.click('[data-settings-tab="api"]');
+            await page.waitForSelector('#webhooks-panel');
+            await page.waitForSelector('#classes-panel');
+            await page.click('#lang-toggle');
+            await page.waitForTimeout(200);
+            if (await page.evaluate(() => currentLang) !== 'en') throw new Error('EN toggle failed');
+            await page.click('#lang-toggle');
+            await page.waitForTimeout(200);
+            if (await page.evaluate(() => currentLang) !== 'ru') throw new Error('RU toggle failed');
+            await page.goto(base + '/#/multiview');
+            await page.waitForSelector('#multi-select-all');
+            await page.click('#multi-select-all');
+            await page.waitForTimeout(150);
+            const multiCount = await page.locator('#multi-count').innerText();
+            if (!multiCount.includes('/ 9')) throw new Error('bad multiview count: ' + multiCount);
             if (errors.length) throw new Error('page errors: ' + errors.join('; '));
             console.log('UI smoke OK');
             await browser.close();
