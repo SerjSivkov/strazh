@@ -4,17 +4,21 @@
 //! A token is derived from `/dev/urandom` and verified in constant time.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::Read;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use getrandom::fill;
 use pbkdf2::pbkdf2_hmac;
 use sha2::Sha256;
 
 const TTL: Duration = Duration::from_secs(12 * 3600);
 const PBKDF2_ROUNDS: u32 = 310_000;
 const MAX_ATTEMPT_KEYS: usize = 10_000;
+
+/// Fixed dummy salt/hash used to equalize login timing for unknown users (M26.1).
+/// The dummy password hash is PBKDF2-HMAC-SHA256("dummy-password", "strazh-dummy-salt", 310_000).
+pub const DUMMY_SALT: &str = "strazh-dummy-salt";
+pub const DUMMY_HASH: &str = "07f8ccf9639d2fe2ef170ea3bacae3900e7dda8476b194fc61582bdf1419f713";
 
 #[derive(Default)]
 pub struct SessionStore {
@@ -42,28 +46,18 @@ pub fn verify_password(password: &str, salt_hex: &str, expected_hex: &str) -> bo
     ct_eq(actual.as_bytes(), expected_hex.as_bytes())
 }
 
-/// Generate a random hex salt (16 bytes).
+/// Fill a buffer with OS entropy, failing closed if unavailable (M26.1).
+/// Never falls back to time/PID-based pseudo-randomness for tokens or salts.
 fn random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
-    if File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .is_ok()
-    {
-        return bytes;
-    }
-    // M24.6: never panic on missing /dev/urandom; still avoid a fixed salt.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    for (i, chunk) in bytes.chunks_mut(8).enumerate() {
-        let word = now
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(std::process::id() as u128)
-            .wrapping_add(i as u128);
-        chunk.copy_from_slice(&word.to_le_bytes()[..chunk.len()]);
-    }
+    fill(&mut bytes).expect("OS CSPRNG unavailable; refusing to issue predictable tokens");
     bytes
+}
+
+/// Fallible entropy check used at startup to fail closed before serving requests.
+pub fn ensure_entropy() -> Result<(), String> {
+    let mut probe = [0u8; 32];
+    fill(&mut probe).map_err(|e| format!("OS CSPRNG unavailable: {e}"))
 }
 
 pub fn random_salt_hex() -> String {
@@ -78,6 +72,11 @@ fn random_token() -> String {
         &base64::engine::general_purpose::URL_SAFE_NO_PAD,
         random_bytes::<32>(),
     )
+}
+
+/// Constant-work dummy PBKDF2 for unknown usernames (M26.1).
+pub fn dummy_verify(password: &str) -> bool {
+    verify_password(password, DUMMY_SALT, DUMMY_HASH)
 }
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
@@ -126,13 +125,10 @@ impl SessionStore {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         tokens.retain(|_, (issued, _, _, _)| now.duration_since(*issued) < TTL);
-        // M25.14: O(1) lookup while still comparing in constant time.
-        tokens
-            .get(token)
-            .filter(|(_, _, _, csrf)| ct_eq(csrf.as_bytes(), csrf.as_bytes()))
-            .map(|(_, user, role, csrf)| {
-                (token.to_string(), user.clone(), role.clone(), csrf.clone())
-            })
+        // M25.14/M26.1: O(1) HashMap lookup; no self-comparison needed.
+        tokens.get(token).map(|(_, user, role, csrf)| {
+            (token.to_string(), user.clone(), role.clone(), csrf.clone())
+        })
     }
 
     pub fn validate(&self, token: &str) -> bool {

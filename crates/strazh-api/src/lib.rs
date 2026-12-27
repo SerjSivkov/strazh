@@ -1949,6 +1949,9 @@ fn verify_user(state: &ApiState, user: &str, password: &str) -> Option<String> {
     {
         return Some("admin".to_string());
     }
+    // M26.1: equalize PBKDF2 work for unknown usernames to prevent timing
+    // enumeration of valid accounts.
+    session::dummy_verify(password);
     None
 }
 
@@ -5706,6 +5709,8 @@ async fn ws_loop(mut socket: WebSocket, mut receiver: broadcast::Receiver<String
 
 /// Serve until the future is cancelled.
 pub async fn serve(state: ApiState, addr: SocketAddr) -> std::io::Result<()> {
+    // M26.1: fail closed before binding if the OS CSPRNG is unavailable.
+    session::ensure_entropy().map_err(std::io::Error::other)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, "api listening");
     axum::serve(
