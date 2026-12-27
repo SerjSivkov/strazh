@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Mandatory release gate: HEAD must have green `ci` and `ui-smoke` workflows.
-# Reads the public Actions page (no API rate limit) and verifies head_sha via
-# the commit status of the newest matching runs.
+# Uses GitHub API when available; falls back to the public Actions page.
+# Both paths verify the run belongs to HEAD's commit SHA.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SHA="$(git rev-parse HEAD)"
+SHORT="${SHA:0:7}"
 echo "check-ci-green: checking HEAD $SHA"
 API="$(curl -fsS 'https://api.github.com/repos/SerjSivkov/strazh/actions/runs?per_page=30' 2>/dev/null || true)"
 PAGE=""
@@ -12,39 +13,42 @@ if [ -z "$API" ]; then
   PAGE="$(curl -fsS 'https://github.com/SerjSivkov/strazh/actions')"
 fi
 
-for wf in ci ui-smoke; do
-  if [ -n "$API" ]; then
-    LINE="$(printf '%s' "$API" | python3 -c "
-import json,sys
-sha='$SHA'; wf='$wf'
-d=json.load(sys.stdin)
-found=[r for r in d.get('workflow_runs',[]) if r['head_sha']==sha and r['name']==wf]
-if not found:
-    print('MISSING')
-else:
-    r=found[0]
-    print(r['id'], 'WORKFLOW_RUN_STATUS_COMPLETED' if r['status']=='completed' else r['status'].upper(), 'WORKFLOW_RUN_CONCLUSION_SUCCESS' if r['conclusion']=='success' else str(r['conclusion']).upper())
-")"
-  else
-    LINE="$(printf '%s' "$PAGE" | python3 -c "
-import sys,re,json
-sha='$SHA'; wf='$wf'
-s=sys.stdin.read()
-runs=re.findall(r'/SerjSivkov/strazh/actions/runs/(\d+)\",\"title\":\"[^\"]+\",\"workflowName\":\"'+re.escape(wf)+r'\",\"state\":\{\"status\":\"([^\"]+)\",\"conclusion\":\"?([^\",}]*)',s)
-print(' '.join(runs[0]) if runs else 'MISSING')
-")"
-  fi
-  if [ "$LINE" = "MISSING" ] || [ -z "$LINE" ]; then
-    echo "check-ci-green: no $wf run found on Actions page" >&2
-    exit 1
-  fi
-  RUN_ID="$(echo "$LINE" | awk '{print $1}')"
-  STATUS="$(echo "$LINE" | awk '{print $2}')"
-  CONCLUSION="$(echo "$LINE" | awk '{print $3}')"
-  if [ "$STATUS" != "WORKFLOW_RUN_STATUS_COMPLETED" ] || [ "$CONCLUSION" != "WORKFLOW_RUN_CONCLUSION_SUCCESS" ]; then
-    echo "check-ci-green: $wf run $RUN_ID is '$STATUS $CONCLUSION' (need success)" >&2
-    exit 1
-  fi
-  echo "check-ci-green: $wf OK (run $RUN_ID)"
-done
-echo "check-ci-green: OK — safe to tag"
+printf '%s\n%s\n%s\n%s' "$SHA" "$SHORT" "$API" "$PAGE" | python3 -c '
+import json, re, sys
+lines = sys.stdin.read().split("\n", 3)
+sha, short, api, page = lines[0], lines[1], lines[2], lines[3]
+for wf in ("ci", "ui-smoke"):
+    status = conclusion = run_id = None
+    if api:
+        try:
+            data = json.loads(api)
+            found = [r for r in data.get("workflow_runs", [])
+                     if r.get("head_sha") == sha and r.get("name") == wf]
+            if found:
+                run = found[0]
+                run_id = run["id"]
+                status = run["status"].upper()
+                conclusion = (run.get("conclusion") or "").upper()
+        except (ValueError, KeyError):
+            pass
+    if status is None:
+        # Actions page embeds run JSON with the short commit SHA in the
+        # description; match that SHA explicitly so older runs cannot pass.
+        for m in re.finditer(r"/SerjSivkov/strazh/actions/runs/(\d+)\"", page):
+            seg = page[m.start():m.start() + 1600]
+            w = re.search(r"\"workflowName\":\"([^\"]+)\"", seg)
+            c = re.search(r"\"linkText\":\"([0-9a-f]{7})\"", seg)
+            st = re.search(r"\"status\":\"([^\"]+)\",\"conclusion\":\"?([^\",}]*)", seg)
+            if w and c and w.group(1) == wf and c.group(1) == short:
+                run_id = m.group(1)
+                status = st.group(1).upper() if st else "IN_PROGRESS"
+                conclusion = st.group(2) if st else ""
+                break
+    if status is None:
+        print("FAIL no %s run found for commit %s" % (wf, short))
+        sys.exit(1)
+    ok = status == "COMPLETED" and conclusion == "SUCCESS"
+    print(("OK  " if ok else "FAIL") + " %s run %s %s %s" % (wf, run_id, status, conclusion))
+    if not ok:
+        sys.exit(1)
+'
