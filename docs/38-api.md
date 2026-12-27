@@ -108,7 +108,8 @@ M7.2–M7.6 добавляют маршруты без изменения CLI.
   `Authorization: Bearer`, HTTP Basic; пользователи с ролями `admin`/`viewer`,
   PBKDF2, rate limit, `auth_log`. TLS terminating на reverse proxy (docs/58).
   Публичный API: `/api/openapi.json`, `/api/v2/openapi.json`, `/api/v2/status`,
-  Prometheus `/metrics`.
+  Prometheus `/metrics` (публичный по умолчанию, `STRAZH_METRICS_AUTH=1`
+  требует auth) и `/api/status/metrics` (всегда под auth, M26.3).
 - `/api/stats` — упрощённая схема, не полный Frigate (`cpu_usages`,
   `service`, `detectors`).
 - `run` не перезапускает API-поток при ошибке bind — ошибка только в логе.

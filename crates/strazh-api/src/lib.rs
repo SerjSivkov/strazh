@@ -563,9 +563,14 @@ pub async fn auth_middleware(
     // basic readiness probes work even when auth is enabled. Static UI assets
     // must be public too so the login form can load before authentication.
     let path = request.uri().path();
+    // M26.3: /metrics may be restricted with STRAZH_METRICS_AUTH=1 (when auth
+    // is enabled). /api/status/metrics is always authenticated. Liveness
+    // endpoints and static UI assets remain public for the login form.
+    let public_metrics =
+        path == "/metrics" && std::env::var("STRAZH_METRICS_AUTH").ok().as_deref() != Some("1");
     if path == "/api/version"
         || path == "/api/version/assets"
-        || path == "/metrics"
+        || public_metrics
         || path == "/status"
         || path == "/"
         || path == "/api/auth/login"
@@ -759,6 +764,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/version", get(version_handler))
         .route("/api/version/assets", get(asset_version_handler))
         .route("/metrics", get(prometheus_handler))
+        .route("/api/status/metrics", get(prometheus_handler))
         .route("/api/v2/status", get(version_handler))
         .route("/api/openapi.json", get(openapi_handler))
         .route("/api/v2/openapi.json", get(openapi_handler))
@@ -7654,6 +7660,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn authenticated_metrics_endpoint_requires_auth() {
+        let app = router(auth_state());
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/status/metrics")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let response = router(auth_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/status/metrics")
+                    .header(header::AUTHORIZATION, "Bearer tok")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
     }
 
     #[tokio::test]

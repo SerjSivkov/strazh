@@ -241,7 +241,9 @@ auth:
 `STRAZH_MQTT_PASSWORD` (имеют приоритет над файлом и не попадают в БД).
 `POST /api/system/restart` по умолчанию выключен и включается только при
 `STRAZH_RESTART_SOCK` (монт `docker.sock`) и `STRAZH_CONTAINER_NAME`;
-`STRAZH_RESTART_ENABLED=0` принудительно отключает его. С `0.8.0` все ответы
+`STRAZH_RESTART_ENABLED=0` принудительно отключает его. С `0.9.0` метрики
+доступны и по `/api/status/metrics` под авторизацией; `STRAZH_METRICS_AUTH=1`
+закрывает публичный `/metrics` (рекомендуется при включённом auth). С `0.8.0` все ответы
 содержат security headers (CSP, `X-Content-Type-Options`, `X-Frame-Options`,
 `Referrer-Policy`), лимит тела запроса 16 МиБ и защиту путей камер от `.`/`..`;admin-кнопки скрыты для роли `viewer`.
 Если Traefik стоит перед Strazh, не вешайте на ingress `basicAuth` middleware —
