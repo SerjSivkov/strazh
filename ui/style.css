@@ -503,6 +503,37 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
 }
 .theme-toggle:hover { border-color: var(--accent); }
 
+/* Language selector dropdown in the topbar. */
+.lang-menu { position: relative; }
+.lang-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + .35rem);
+  z-index: 50;
+  min-width: 9rem;
+  padding: .25rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2, var(--panel));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+}
+.lang-dropdown button {
+  width: 100%;
+  text-align: left;
+  padding: .4rem .6rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: .9rem;
+  cursor: pointer;
+}
+.lang-dropdown button:hover { background: var(--accent); color: #fff; }
+.lang-dropdown button.active { font-weight: 600; color: var(--accent); }
+
 /* M14.7 — person gallery */
 .person-card { position: relative; }
 .person-select {

@@ -3905,7 +3905,37 @@ const modalObserver = new MutationObserver(() => {
 });
 modalObserver.observe(document.body, { childList: true, subtree: true });
 
-document.getElementById("lang-toggle")?.addEventListener("click", () => setLang(currentLang === "ru" ? "en" : "ru"));
+// Language selector: show the active language, choose from a dropdown.
+const langMenu = document.getElementById('lang-menu');
+const langDropdown = document.getElementById('lang-dropdown');
+const langToggle = document.getElementById('lang-toggle');
+function closeLangMenu() {
+  if (!langDropdown) return;
+  langDropdown.style.display = 'none';
+  langToggle?.setAttribute('aria-expanded', 'false');
+}
+langToggle?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (!langDropdown) return;
+  const open = langDropdown.style.display !== 'none';
+  langDropdown.style.display = open ? 'none' : 'flex';
+  langToggle.setAttribute('aria-expanded', open ? 'false' : 'true');
+  if (!open) langDropdown.querySelector(`[data-lang="${currentLang}"]`)?.focus();
+});
+langDropdown?.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-lang]');
+  if (!item) return;
+  event.stopPropagation();
+  setLang(item.dataset.lang);
+  closeLangMenu();
+  langToggle?.focus();
+});
+document.addEventListener('click', (event) => {
+  if (langMenu && !langMenu.contains(event.target)) closeLangMenu();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeLangMenu();
+});
 initLoginForm();
 (async () => {
   await checkAuthSession();

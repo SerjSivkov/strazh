@@ -20,6 +20,8 @@ const STRAZH_I18N = {
     'logout': 'Выйти',
     'theme.toggle': 'Переключить тему',
     'common.language': 'Язык',
+    'lang.ru': 'Русский',
+    'lang.en': 'English',
     'system.recording': 'Настройки записи на диск',
     'system.retention': 'Хранение архивов',
     'common.save': 'Сохранить',
@@ -430,6 +432,8 @@ const STRAZH_I18N = {
     'logout': 'Log out',
     'theme.toggle': 'Toggle theme',
     'common.language': 'Language',
+    'lang.ru': 'Russian',
+    'lang.en': 'English',
     'system.recording': 'Disk recording settings',
     'system.retention': 'Archive retention',
     'common.save': 'Save',
@@ -865,5 +869,13 @@ function applyI18n() {
     el.setAttribute('aria-label', t(el.dataset.i18nAria));
   });
   const btn = document.getElementById('lang-toggle');
-  if (btn) btn.textContent = currentLang === 'ru' ? 'EN' : 'RU';
+  if (btn) {
+    btn.textContent = currentLang.toUpperCase();
+    btn.setAttribute('aria-label', `${t('common.language')}: ${t('lang.' + currentLang)}`);
+  }
+  document.querySelectorAll('#lang-dropdown [data-lang]').forEach((item) => {
+    const active = item.dataset.lang === currentLang;
+    item.setAttribute('aria-checked', active ? 'true' : 'false');
+    item.classList.toggle('active', active);
+  });
 }

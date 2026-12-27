@@ -24,7 +24,13 @@
       <a href="#/system" data-page="system" data-i18n="nav.system">Система</a>
     </nav>
     <div class="topbar-end">
-      <button id="lang-toggle" class="theme-toggle" type="button" data-i18n-title="common.language" data-i18n-aria="common.language">EN</button>
+      <div class="lang-menu" id="lang-menu">
+        <button id="lang-toggle" class="theme-toggle" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n-title="common.language" data-i18n-aria="common.language">RU</button>
+        <div id="lang-dropdown" class="lang-dropdown" role="menu" style="display:none">
+          <button type="button" role="menuitemradio" data-lang="ru" data-i18n="lang.ru">Русский</button>
+          <button type="button" role="menuitemradio" data-lang="en" data-i18n="lang.en">English</button>
+        </div>
+      </div>
       <button id="theme-toggle" class="theme-toggle" type="button" data-i18n-title="theme.toggle" data-i18n-aria="theme.toggle">🌙</button>
       <button id="logout-btn" class="pill" type="button" style="display:none" data-i18n="logout">Выйти</button>
       <span id="service-status" class="pill">…</span>
