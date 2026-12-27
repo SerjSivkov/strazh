@@ -615,26 +615,29 @@ pub async fn auth_middleware(
         diff == 0
     }
 
-    let mut authorized = false;
+    // M26.5: resolve the effective role uniformly for cookie, Bearer and Basic.
+    let mut api_role: Option<String> = None;
     if !auth.token.is_empty() {
         let expected = format!("Bearer {}", auth.token);
-        authorized = ct_eq(header.as_bytes(), expected.as_bytes());
+        if ct_eq(header.as_bytes(), expected.as_bytes()) {
+            api_role = Some("admin".to_string());
+        }
     }
-    if !authorized && !auth.user.is_empty() && header.starts_with("Basic ") {
+    if api_role.is_none() && !auth.user.is_empty() && header.starts_with("Basic ") {
         if let Some(encoded) = header.strip_prefix("Basic ") {
             if let Ok(decoded) =
                 base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded)
             {
                 if let Ok(pair) = std::str::from_utf8(&decoded) {
                     if let Some((user, password)) = pair.split_once(':') {
-                        authorized = verify_user(&state, user, password).is_some();
+                        api_role = verify_user(&state, user, password);
                     }
                 }
             }
         }
     }
 
-    if !authorized {
+    if api_role.is_none() {
         // M25.6: rate-limit Basic/Bearer brute force, not just /api/auth/login.
         let peer = request
             .extensions()
@@ -660,6 +663,12 @@ pub async fn auth_middleware(
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         }
         return response;
+    }
+    // M26.5: viewer role is read-only for Basic/Bearer too.
+    if api_role.as_deref() == Some("viewer")
+        && !matches!(request.method(), &Method::GET | &Method::HEAD)
+    {
+        return (StatusCode::FORBIDDEN, "viewer role is read-only").into_response();
     }
     next.run(request).await
 }
@@ -1859,23 +1868,25 @@ fn auth_enabled(state: &ApiState) -> bool {
     state.config_snapshot().auth.configured()
 }
 
-fn has_session_or_basic(state: &ApiState, headers: &HeaderMap) -> bool {
+/// M26.5: single role resolver for cookie, Bearer and Basic credentials.
+fn request_identity(state: &ApiState, headers: &HeaderMap) -> Option<(String, String)> {
     if let Some(token) = cookie_token(headers, SESSION_COOKIE) {
-        if state.sessions.validate(&token) {
-            return true;
+        if let Some(identity) = state.sessions.identity(&token) {
+            return Some(identity);
         }
     }
     let header = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
-    if !state.config_snapshot().auth.token.is_empty()
+    let auth = &state.config_snapshot().auth;
+    if !auth.token.is_empty()
         && ct_eq(
             header.as_bytes(),
-            format!("Bearer {}", state.config_snapshot().auth.token).as_bytes(),
+            format!("Bearer {}", auth.token).as_bytes(),
         )
     {
-        return true;
+        return Some((auth.user.clone(), "admin".to_string()));
     }
     if let Some(encoded) = header.strip_prefix("Basic ") {
         if let Ok(decoded) =
@@ -1883,18 +1894,16 @@ fn has_session_or_basic(state: &ApiState, headers: &HeaderMap) -> bool {
         {
             if let Ok(pair) = std::str::from_utf8(&decoded) {
                 if let Some((user, password)) = pair.split_once(':') {
-                    return ct_eq(
-                        user.as_bytes(),
-                        state.config_snapshot().auth.user.as_bytes(),
-                    ) && ct_eq(
-                        password.as_bytes(),
-                        state.config_snapshot().auth.password.as_bytes(),
-                    );
+                    return verify_user(state, user, password).map(|role| (user.to_string(), role));
                 }
             }
         }
     }
-    false
+    None
+}
+
+fn has_session_or_basic(state: &ApiState, headers: &HeaderMap) -> bool {
+    request_identity(state, headers).is_some()
 }
 
 async fn auth_session_handler(State(state): State<ApiState>, headers: HeaderMap) -> Response {
@@ -1903,16 +1912,9 @@ async fn auth_session_handler(State(state): State<ApiState>, headers: HeaderMap)
             .into_response();
     }
     let authenticated = has_session_or_basic(&state, &headers);
-    let role = cookie_token(&headers, SESSION_COOKIE)
-        .and_then(|t| state.sessions.identity(&t))
+    let role = request_identity(&state, &headers)
         .map(|(_, role)| role)
-        .unwrap_or_else(|| {
-            if authenticated {
-                "admin".to_string()
-            } else {
-                "".to_string()
-            }
-        });
+        .unwrap_or_default();
     let csrf_token = cookie_token(&headers, SESSION_COOKIE).and_then(|t| state.sessions.csrf(&t));
     let mut response = Json(
         serde_json::json!({"auth_required": true, "authenticated": authenticated, "role": role, "csrf_token": csrf_token}),
@@ -2075,12 +2077,8 @@ async fn auth_logout_handler(State(state): State<ApiState>, headers: HeaderMap) 
     response
 }
 
-fn session_identity(state: &ApiState, headers: &HeaderMap) -> Option<(String, String)> {
-    cookie_token(headers, SESSION_COOKIE).and_then(|t| state.sessions.identity(&t))
-}
-
 fn require_admin(state: &ApiState, headers: &HeaderMap) -> Result<(String, String), ApiError> {
-    let (user, role) = session_identity(state, headers).ok_or_else(ApiError::unauthorized)?;
+    let (user, role) = request_identity(state, headers).ok_or_else(ApiError::unauthorized)?;
     if role != "admin" {
         return Err(ApiError::forbidden("admin role required"));
     }
@@ -2183,7 +2181,7 @@ async fn auth_password_handler(
     headers: HeaderMap,
     Json(body): Json<PasswordBody>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (user, _) = session_identity(&state, &headers).ok_or_else(ApiError::unauthorized)?;
+    let (user, _) = request_identity(&state, &headers).ok_or_else(ApiError::unauthorized)?;
     if body.new_password.len() < 6 {
         return Err(ApiError::bad_request("new password must be >= 6 chars"));
     }
@@ -7743,6 +7741,57 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn basic_auth_role_uses_db_user_role() {
+        let yaml = "cameras:\n  cam:\n    ffmpeg:\n      inputs:\n        - path: /tmp/x.mp4\n";
+        let mut config = NvrConfig::from_yaml_str(yaml).unwrap();
+        config.auth.enabled = true;
+        config.auth.user = "admin".into();
+        config.auth.password = "secret".into();
+        let db = std::env::temp_dir().join(format!("strazh-basic-role-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&db);
+        let mut rdb = strazh_record::RecordDb::open(&db).unwrap();
+        let salt = session::random_salt_hex();
+        let hash = session::hash_password("viewpass", &salt);
+        rdb.create_user("viewer1", "viewer", &salt, &hash).unwrap();
+        drop(rdb);
+        let mut state = ApiState::new(config, yaml);
+        state.db_path = Some(db.clone());
+        let cred = base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            "viewer1:viewpass",
+        );
+        let app = router(state);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/auth/session")
+                    .header(header::AUTHORIZATION, format!("Basic {cred}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["role"], "viewer");
+        // Viewer must not be able to mutate settings via Basic auth.
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/auth/logout")
+                    .header(header::AUTHORIZATION, format!("Basic {cred}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let _ = std::fs::remove_file(&db);
     }
 
     #[tokio::test]
