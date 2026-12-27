@@ -280,7 +280,7 @@ function loadingHtml(label = tt("str.042")) {
 
 function errorHtml(message, retryLabel = null) {
   const retry = retryLabel
-    ? `<div style="margin-top:.8rem"><button type="button" onclick="location.reload()">${escapeHtml(retryLabel)}</button></div>`
+    ? `<div style="margin-top:.8rem"><button type="button" data-reload="1">${escapeHtml(retryLabel)}</button></div>`
     : '';
   return `<div class="error-state" role="alert">
     <strong>${tt("str.117")}</strong>
@@ -959,7 +959,7 @@ function eventCard(event, variant = 'grid') {
 
   return `
     <article class="event-card ${variant === 'tall' ? 'event-card-tall' : ''}" data-event="${escapeHtml(event.id)}" data-has-clip="${event.has_clip ? '1' : '0'}">
-      <label class="event-select" onclick="event.stopPropagation()">
+      <label class="event-select" data-stop-prop="1">
         <input type="checkbox" data-select="${escapeHtml(event.id)}" ${selectedEvents.has(event.id) ? 'checked' : ''}>
       </label>
       ${thumbnail}
@@ -1045,7 +1045,7 @@ async function renderEvents() {
       <button id="events-next">${tt("str.318")} →</button>
     </section>
     <div id="bulk-bar" class="bulk-bar" style="display:none">
-      <span id="bulk-count"></span>
+      <span id="bulk-count" aria-live="polite"></span>
       <input id="bulk-class-key" placeholder="${tt("str.455")}" style="width:8rem" aria-label="${tt("str.455")}">
       <input id="bulk-class-value" placeholder="${tt("str.456")}" style="width:8rem" aria-label="${tt("str.456")}">
       <button id="bulk-classify">${tt("str.457")}</button>
@@ -1363,13 +1363,13 @@ async function openEvent(id) {
         <dl class="details">
           <dt>${tt("str.305")}</dt><dd>${escapeHtml(formatTime(event.start_time))}</dd>
           <dt>${tt("str.303")}</dt><dd>${escapeHtml(formatTime(event.end_time))}</dd>
-          <dt>sub_label</dt><dd>${escapeHtml(event.sub_label || '—')}</dd>
+          <dt>${tt("str.466")}</dt><dd>${escapeHtml(event.sub_label || '—')}</dd>
           <dt>${tt("str.026")}</dt><dd>${escapeHtml(event.recognized_license_plate || '—')}</dd>
           <dt>${tt("str.157")}</dt><dd>${escapeHtml((event.zones || []).join(', ') || '—')}</dd>
-          <dt>Score</dt><dd>${escapeHtml(event.data?.score ?? '—')}</dd>
-          ${event.data?.type === 'audio' ? `<dt>RMS / dBFS</dt><dd>${Math.round(event.data?.rms ?? 0)} / ${escapeHtml((event.data?.dbfs ?? 0).toFixed?.(1) ?? '—')}</dd>` : ''}
+          <dt>${tt("str.467")}</dt><dd>${escapeHtml(event.data?.score ?? '—')}</dd>
+          ${event.data?.type === 'audio' ? `<dt>${tt("str.468")}</dt><dd>${Math.round(event.data?.rms ?? 0)} / ${escapeHtml((event.data?.dbfs ?? 0).toFixed?.(1) ?? '—')}</dd>` : ''}
           ${event.data?.transcript ? `<dt>${tt("str.146")}</dt><dd class="transcript-text">«${escapeHtml(event.data.transcript)}»</dd>` : ''}
-          <dt>False positive</dt><dd>${event.false_positive ? tt("str.191") : tt("str.196")}</dd>
+          <dt>${tt("str.469")}</dt><dd>${event.false_positive ? tt("str.191") : tt("str.196")}</dd>
           <dt>${tt("str.067")}</dt><dd>${escapeHtml(JSON.stringify(event.data?.classification || {}))}</dd>
         </dl>
       </div>
@@ -1516,7 +1516,7 @@ async function renderMultiView() {
         <button id="multi-reset">↺ ${tt("str.352")}</button>
         <button id="multi-download" class="danger">${tt("str.353")} ZIP</button>
       </div>
-      <div id="multi-status" class="muted small" style="margin-top:.5rem"></div>
+      <div id="multi-status" aria-live="polite" class="muted small" style="margin-top:.5rem"></div>
     </section>
     <section id="multi-grid" class="multi-grid"><div class="empty">${tt("str.354")}</div></section>
   `;
@@ -1915,7 +1915,7 @@ async function renderCamera(name) {
         </div>
       </div>
     </section>
-    <div id="camera-action-status" class="muted small" style="margin-bottom:.8rem"></div>
+    <div id="camera-action-status" aria-live="polite" class="muted small" style="margin-bottom:.8rem"></div>
     <section class="panel" id="camera-frame-panel" style="display:none;margin-bottom:1rem">
       <h3 class="section-title" style="margin:0 0 .5rem">${tt("str.404")}</h3>
       <img id="camera-frame-img" class="camera-preview" alt="${tt("str.059")}">
@@ -1923,8 +1923,8 @@ async function renderCamera(name) {
     <section class="camera-layout">
       <div>
         <div class="live-tabs">
-          <button data-live="preview" class="active">Preview 1 fps</button>
-          ${camera.live_url ? '<button data-live="live">Live (go2rtc)</button>' : ''}
+          <button data-live="preview" class="active">${tt("str.470")}</button>
+          ${camera.live_url ? '<button data-live="live">${tt("str.471")}</button>' : ''}
         </div>
         <img class="camera-preview" data-camera-preview="${escapeHtml(camera.name)}" alt="">
         <video class="camera-live" controls playsinline poster="${NO_SIGNAL_URL}" style="display:none"></video>
@@ -1932,21 +1932,21 @@ async function renderCamera(name) {
       <aside class="panel">
         <dl class="details">
           <dt>${tt("str.364")}</dt><dd>${escapeHtml(camera.width)}×${escapeHtml(camera.height)}</dd>
-          <dt>Detect fps</dt><dd>${escapeHtml(camera.fps)}</dd>
-          <dt>Capture fps</dt><dd>${(counters.capture_fps || 0).toFixed(1)}</dd>
+          <dt>${tt("str.472")}</dt><dd>${escapeHtml(camera.fps)}</dd>
+          <dt>${tt("str.473")}</dt><dd>${(counters.capture_fps || 0).toFixed(1)}</dd>
           <dt>${tt("str.034")}</dt><dd>${counters.detections || 0}</dd>
           <dt>${tt("str.158")}</dt><dd>${counters.events || 0}</dd>
           <dt>${tt("str.157")}</dt><dd>${escapeHtml((camera.zones || []).join(', ') || '—')}</dd>
         </dl>
         <div class="motion-tuner">
           <div class="row" style="justify-content:space-between;align-items:center">
-            <b>Motion tuner</b>
-            <span id="motion-status" class="muted small"></span>
+            <b>${tt("str.474")}</b>
+            <span id="motion-status" aria-live="polite" class="muted small"></span>
           </div>
-          <label class="tuner-row">Threshold <input type="range" id="motion-threshold" min="1" max="255" value="30"><span id="motion-threshold-val">—</span></label>
-          <label class="tuner-row">Contour area <input type="range" id="motion-area" min="1" max="500" value="10"><span id="motion-area-val">—</span></label>
-          <label class="tuner-row">Frame height <input type="range" id="motion-height" min="90" max="720" step="30" value="180"><span id="motion-height-val">—</span></label>
-          <label class="tuner-row">Frame alpha <input type="range" id="motion-alpha" min="0.01" max="1" step="0.01" value="0.05"><span id="motion-alpha-val">—</span></label>
+          <label class="tuner-row">${tt("str.475")} <input type="range" id="motion-threshold" min="1" max="255" value="30"><span id="motion-threshold-val">—</span></label>
+          <label class="tuner-row">${tt("str.476")} <input type="range" id="motion-area" min="1" max="500" value="10"><span id="motion-area-val">—</span></label>
+          <label class="tuner-row">${tt("str.477")} <input type="range" id="motion-height" min="90" max="720" step="30" value="180"><span id="motion-height-val">—</span></label>
+          <label class="tuner-row">${tt("str.478")} <input type="range" id="motion-alpha" min="0.01" max="1" step="0.01" value="0.05"><span id="motion-alpha-val">—</span></label>
           <div class="row" style="margin-top:.4rem">
             <button id="motion-save">${tt("str.302")}</button>
             <button id="motion-reset">${tt("str.365")}</button>
@@ -1979,7 +1979,7 @@ async function renderCamera(name) {
       <button id="camera-events-next">${tt("str.318")} →</button>
     </section>
     <div id="bulk-bar" class="bulk-bar" style="display:none">
-      <span id="bulk-count"></span>
+      <span id="bulk-count" aria-live="polite"></span>
       <input id="bulk-class-key" placeholder="${tt("str.455")}" style="width:8rem" aria-label="${tt("str.455")}">
       <input id="bulk-class-value" placeholder="${tt("str.456")}" style="width:8rem" aria-label="${tt("str.456")}">
       <button id="bulk-classify">${tt("str.457")}</button>
@@ -2534,7 +2534,7 @@ async function renderSystem() {
     ${(!cameraNames || Object.keys(cameraNames).length === 0) ? `
     <section class="panel" id="setup-wizard" data-settings-tab-body="overview">
       <h3 class="section-title">${tt("str.410")}</h3>
-      <div class="muted small" id="wizard-status">${tt("str.411")}</div>
+      <div class="muted small" id="wizard-status" aria-live="polite">${tt("str.411")}</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
         <input id="wiz-name" placeholder="${tt("str.068")}" style="width:8rem">
         <input id="wiz-friendly" placeholder="${tt("str.078")}">
@@ -2566,7 +2566,7 @@ async function renderSystem() {
     </section>
     <section class="panel" id="auth-panel" data-settings-tab-body="users" style="display:none">
       <h3 class="section-title">${tt("str.328")}</h3>
-      <div class="muted small" id="auth-status">${tt("str.386")}</div>
+      <div class="muted small" id="auth-status" aria-live="polite">${tt("str.386")}</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
         <input id="pwd-old" type="password" placeholder="${tt("str.164")}" autocomplete="current-password">
         <input id="pwd-new" type="password" placeholder="${tt("str.106")}" autocomplete="new-password">
@@ -2584,7 +2584,7 @@ async function renderSystem() {
     </section>
     <section class="panel" data-settings-tab-body="recording">
       <h3 class="section-title">${tt("system.recording")}</h3>
-      <div class="muted small" id="record-settings-status">
+      <div class="muted small" id="record-settings-status" aria-live="polite">
         ${t("str.412", { p0: escapeHtml(recSettings.source), p1: recSettings.cameras.length, p2: recSettings.all.length })}
       </div>
       <div class="multi-cameras" style="margin-top:.6rem">
@@ -2610,7 +2610,7 @@ async function renderSystem() {
       <div class="row" style="align-items:center;flex-wrap:wrap">
         <label>${tt("str.390")} <input type="number" id="retention-days" min="1" max="365" value="${retention.days}" style="width:5rem"></label>
         <button id="retention-save">${tt("str.302")}</button>
-        <span class="muted small" id="retention-status">${t("str.413", { p0: escapeHtml(retention.source) })}</span>
+        <span class="muted small" id="retention-status" aria-live="polite">${t("str.413", { p0: escapeHtml(retention.source) })}</span>
       </div>
       <div class="muted small" style="margin-top:.5rem" id="retention-estimate">
         ${retention.estimated_bytes_per_day != null
@@ -2639,7 +2639,7 @@ async function renderSystem() {
     </section>
     <section class="panel" id="classes-panel" data-settings-tab-body="api" style="display:none">
       <h3 class="section-title">${tt("str.458")}</h3>
-      <div class="muted small" id="classes-status">${tt("str.459")}</div>
+      <div class="muted small" id="classes-status" aria-live="polite">${tt("str.459")}</div>
       <textarea id="classes-editor" class="config-editor" spellcheck="false" style="min-height:8rem" aria-label="${tt("str.458")}"></textarea>
       <div class="row" style="margin-top:.6rem">
         <button id="classes-load" type="button">${tt("str.395")}</button>
@@ -2648,7 +2648,7 @@ async function renderSystem() {
     </section>
     <section class="panel" id="webhooks-panel" data-settings-tab-body="api" style="display:none">
       <h3 class="section-title">${tt("str.436")}</h3>
-      <div class="muted small" id="webhooks-status">${tt("str.437")}</div>
+      <div class="muted small" id="webhooks-status" aria-live="polite">${tt("str.437")}</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
         <label class="multi-cam"><input id="wh-enabled" type="checkbox"> ${tt("str.438")}</label>
         <input id="wh-url" type="url" placeholder="https://example.com/hook" style="flex:1;min-width:16rem" aria-label="${tt("str.439")}">
@@ -2676,7 +2676,7 @@ async function renderSystem() {
     </section>
     <section class="panel" data-settings-tab-body="api">
       <h3 class="section-title">${tt("str.392")}</h3>
-      <div class="muted small" id="settings-io-status">${tt("str.414")}</div>
+      <div class="muted small" id="settings-io-status" aria-live="polite">${tt("str.414")}</div>
       <div class="row" style="margin-top:.6rem;flex-wrap:wrap;align-items:center">
         <button id="settings-export" type="button">${tt("str.353")} JSON</button>
         <input id="settings-import-file" type="file" accept="application/json,.json">
@@ -3278,7 +3278,7 @@ async function renderPersons() {
 
   const card = (person) => `
     <article class="card person-card" data-person="${escapeHtml(person.id)}">
-      <label class="person-select" onclick="event.stopPropagation()">
+      <label class="person-select" data-stop-prop="1">
         <input type="checkbox" data-select-person="${escapeHtml(person.id)}" ${selectedPersons.has(person.id) ? 'checked' : ''}>
       </label>
       <div class="card-head">
@@ -3670,6 +3670,10 @@ initTheme();
 applyI18n();
 // M24.12: keyboard accessibility for modals (Escape, focus trap, focus restore).
 let lastFocusedBeforeModal = null;
+document.addEventListener('click', (event) => {
+  if (event.target.closest('[data-reload="1"]')) { location.reload(); return; }
+  if (event.target.closest('[data-stop-prop="1"]')) event.stopPropagation();
+}, true);
 document.addEventListener('keydown', (event) => {
   const modal = document.querySelector('.modal-backdrop .modal');
   if (!modal) return;

@@ -669,3 +669,6 @@ button.danger:hover { border-color: var(--err); background: rgba(242, 85, 90, .1
   cursor: pointer;
 }
 .icon-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+/* M25.17: visible keyboard focus for all interactive elements. */
+:focus-visible { outline: 2px solid var(--accent, #4ea1ff); outline-offset: 2px; }

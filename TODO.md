@@ -51,7 +51,7 @@ P0 и P1 M25 удалены из плана — их история в [CHANGELO
       удалены 3 мёртвых ключа, `colspan` 15, защита от двойного commit
       при переименовании, `safeUrl` для `src`/`href`, очистка hover-видео,
       включена WS-инвалидация с backoff, `rec-purge-camera` guard.
-- [ ] **M25.17** Доделать M24.10/M24.12: подписи motion tuner/event modal,
+- [x] **M25.17** Доделать M24.10/M24.12: подписи motion tuner/event modal,
       `aria-live` для статусов, `:focus-visible`, убрать inline `onclick`,
       расширить `i18n.test.js` проверкой used/unused.
 - [ ] **M25.18** Восстановить интерактивные Playwright-сценарии (EN/RU,
