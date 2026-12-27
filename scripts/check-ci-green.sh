@@ -47,6 +47,8 @@ for wf in ("ci", "ui-smoke"):
     if status is None:
         print("FAIL no %s run found for commit %s" % (wf, short))
         sys.exit(1)
+    status = status.replace("WORKFLOW_RUN_STATUS_", "")
+    conclusion = conclusion.replace("WORKFLOW_RUN_CONCLUSION_", "")
     ok = status == "COMPLETED" and conclusion == "SUCCESS"
     print(("OK  " if ok else "FAIL") + " %s run %s %s %s" % (wf, run_id, status, conclusion))
     if not ok:
