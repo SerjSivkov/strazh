@@ -27,7 +27,7 @@ docker run -d --name strazh \
   --user 1000:1000 \
   --security-opt no-new-privileges:true \
   --memory 4g \
-  --tmpfs /tmp:rw,noexec,nosuid,size=512m \
+  --tmpfs /tmp:rw,noexec,nosuid,size=256m \
   --tmpfs /run:rw,noexec,nosuid,size=64m \
   -p 5001:5000 \
   -e TZ=Europe/Moscow \
@@ -35,6 +35,7 @@ docker run -d --name strazh \
   -e STRAZH_FACES=1 \
   -e STRAZH_MAX_REGIONS=2 \
   -e STRAZH_MODEL=/models/ssdlite_mobilenet_v2.xml \
+  -e STRAZH_CACHE_DIR=/media/frigate/strazh/cache \
   -e STRAZH_BIRDSEYE_DIR=/media/frigate/strazh/cache/birdseye \
   -e STRAZH_RECORD=1 \
   -e STRAZH_RETAIN_DAYS=5 \
