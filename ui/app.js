@@ -2694,6 +2694,10 @@ async function renderSystem() {
     <section class="panel" id="host-resources" data-settings-tab-body="overview">
       ${hostResourcesHtml(stats)}
     </section>
+    <section class="panel" id="health-chart" data-settings-tab-body="overview">
+      <h3 class="section-title">${tt("str.488")}</h3>
+      <div id="health-chart-body" class="muted small">…</div>
+    </section>
     <section class="panel"${adminAttr}>
       <h3 class="section-title">${tt("str.381")}</h3>
       <div class="muted small" id="restart-status">${tt("str.382")}</div>
@@ -2850,6 +2854,23 @@ async function renderSystem() {
       <a href="/api/cameras">cameras</a>
     </p>
   `;
+
+  // M26.10: 24-hour camera health chart from /api/health/history.
+  api('/api/health/history').then((data) => {
+    const box = document.getElementById('health-chart-body');
+    if (!box) return;
+    const byCam = data.events_by_camera || {};
+    const names = Object.keys(byCam).sort();
+    if (!names.length) { box.textContent = tt("common.no_data"); return; }
+    const rows = names.map((cam) => {
+      const hours = byCam[cam] || {};
+      const vals = Array.from({ length: 24 }, (_, i) => Number(hours[String(i)] || 0));
+      const max = Math.max(1, ...vals);
+      const bars = vals.map((v) => `<span title="${v}" style="display:inline-block;width:4px;height:${Math.max(2, Math.round(v / max * 28))}px;background:var(--accent,#4ea1ff);margin-right:2px;vertical-align:bottom"></span>`).join('');
+      return `<div class="row" style="gap:.5rem;align-items:center"><span style="width:11rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(cameraLabel(cam))}</span><span>${bars}</span><span class="muted small">${vals.reduce((a, b) => a + b, 0)}</span></div>`;
+    }).join('');
+    box.innerHTML = rows;
+  }).catch(() => { /* non-fatal */ });
 
   document.getElementById('system-cameras-head')?.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-sort]');

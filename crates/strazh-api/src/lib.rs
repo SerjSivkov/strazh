@@ -772,6 +772,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
         .route("/api/version/assets", get(asset_version_handler))
+        .route("/api/health/history", get(health_history_handler))
         .route("/api/telegram/digest", get(telegram_digest_handler))
         .route("/api/telegram/digest/send", post(telegram_digest_send_handler))
         .route("/metrics", get(prometheus_handler))
@@ -1850,6 +1851,44 @@ async fn prometheus_handler(State(state): State<ApiState>) -> Response {
 
 async fn openapi_handler() -> Json<serde_json::Value> {
     Json(openapi_spec())
+}
+
+/// M26.10: 24-hour per-camera health history (events per hour + live stats).
+async fn health_history_handler(
+    State(state): State<ApiState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let db_path = events_db(&state)?;
+    let (sys, _, _) = system::collect(None, state.db_path.as_deref(), None);
+    let snapshot = state.stats.snapshot_json(sys);
+    let history = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, ApiError> {
+        let db = RecordDb::open(&db_path)?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let rows = db.events(&EventsQuery {
+            after: Some(now - 86400.0),
+            limit: Some(1000),
+            ..Default::default()
+        })?;
+        let mut buckets: BTreeMap<String, BTreeMap<u32, u32>> = BTreeMap::new();
+        for row in &rows {
+            let hour = ((now - row.start_time) / 3600.0).floor().clamp(0.0, 23.0) as u32;
+            *buckets
+                .entry(row.camera.clone())
+                .or_default()
+                .entry(23 - hour)
+                .or_default() += 1;
+        }
+        serde_json::to_value(buckets).map_err(|e| ApiError::internal(e.to_string()))
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(serde_json::json!({
+        "hours": 24,
+        "events_by_camera": history,
+        "stats": snapshot,
+    })))
 }
 
 /// M26.8: build a daily/weekly Telegram digest from recorded events.
