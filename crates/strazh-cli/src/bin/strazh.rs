@@ -2761,7 +2761,7 @@ fn run_camera_once(
             }
 
             let should_cleanup = last_preview_cleanup
-                .map_or(true, |last| last.elapsed() >= Duration::from_secs(3600));
+                .map_or(true, |last| last.elapsed() >= Duration::from_secs(600));
             if should_cleanup {
                 match writer.cleanup(frame_time) {
                     Ok(removed) if removed > 0 => tracing::info!(

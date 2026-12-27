@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-27
+
+### Исправления
+- Превью-кадры перенесены из tmpfs `/tmp/cache` на диск
+  `/media/frigate/strazh/cache` (`docker/entrypoint.sh`, `redeploy_strazh.sh`):
+  tmpfs 512 МБ заполнялся кадрами 31 камеры → `ENOSPC` → `/api/<cam>/latest.jpg`
+  отдавал 0 байт и изображение исчезало в UI.
+- Очистка старых превью чаще: раз в 10 минут вместо часа.
+
 ## [0.7.0] — 2026-12-27
 
 ### Производительность и надёжность (P1, M25.11–M25.15)
@@ -615,7 +624,8 @@
 - Лица: ArcFace R50 ~4.1 с против FaceNet small ~0.65 с — ограничение,
   зафиксированное в `docs/48-face-bench.md`.
 
-[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/serjsivkov/strazh/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.7.1
 [0.7.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.7.0
 [0.6.1]: https://github.com/serjsivkov/strazh/releases/tag/v0.6.1
 [0.6.0]: https://github.com/serjsivkov/strazh/releases/tag/v0.6.0

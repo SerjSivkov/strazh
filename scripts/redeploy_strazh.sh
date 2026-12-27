@@ -35,7 +35,7 @@ docker run -d --name strazh \
   -e STRAZH_FACES=1 \
   -e STRAZH_MAX_REGIONS=2 \
   -e STRAZH_MODEL=/models/ssdlite_mobilenet_v2.xml \
-  -e STRAZH_BIRDSEYE_DIR=/tmp/cache/birdseye \
+  -e STRAZH_BIRDSEYE_DIR=/media/frigate/strazh/cache/birdseye \
   -e STRAZH_RECORD=1 \
   -e STRAZH_RETAIN_DAYS=5 \
   -e STRAZH_DETECTOR=openvino \

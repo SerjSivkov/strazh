@@ -4,7 +4,7 @@
 set -eu
 
 CONFIG="${STRAZH_CONFIG:-/config/config.yml}"
-CACHE_DIR="${STRAZH_CACHE_DIR:-/tmp/cache}"
+CACHE_DIR="${STRAZH_CACHE_DIR:-/media/frigate/strazh/cache}"
 RECORDINGS_DIR="${STRAZH_RECORDINGS_DIR:-/media/frigate/recordings}"
 DB_PATH="${STRAZH_DB_PATH:-/media/frigate/strazh/strazh.db}"
 SNAPSHOT_DIR="${STRAZH_SNAPSHOT_DIR:-/media/frigate/strazh/snapshots}"
