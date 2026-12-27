@@ -1687,6 +1687,16 @@ async function renderRecordings() {
       <button id="rec-refresh">${tt("str.355")}</button>
       <span id="rec-status" class="muted"></span>
     </section>
+    <section class="panel" id="rec-digest-panel" style="margin-bottom:1rem">
+      <h3 class="section-title" style="margin:0 0 .5rem">${tt("str.483")}</h3>
+      <div class="row" style="flex-wrap:wrap;align-items:center;gap:.5rem">
+        <label>${tt("str.480")} <select id="digest-hours"><option value="24">24 ч</option><option value="168">7 дней</option></select></label>
+        <button id="digest-preview" type="button">${tt("str.484")}</button>
+        <button id="digest-send" type="button">${tt("str.485")}</button>
+        <span id="digest-status" class="muted small" aria-live="polite"></span>
+      </div>
+      <pre id="digest-text" class="config-editor" style="display:none;min-height:6rem"></pre>
+    </section>
     <section class="panel" id="rec-zip-panel" style="margin-bottom:1rem">
       <h3 class="section-title" style="margin:0 0 .5rem">${tt("str.480")}</h3>
       <div class="row" style="flex-wrap:wrap;align-items:center;gap:.5rem">
@@ -1777,6 +1787,25 @@ async function renderRecordings() {
       purgeStatus.textContent = t("str.167", { p0: r.recordings, p1: (r.bytes / 1024 / 1024 / 1024).toFixed(2) });
       loadRecordings();
     } catch (e) { purgeStatus.textContent = t("str.125", { p0: e.message }); }
+  });
+
+  // M26.8: Telegram digest preview and send.
+  document.getElementById('digest-preview')?.addEventListener('click', async () => {
+    const status = document.getElementById('digest-status');
+    const box = document.getElementById('digest-text');
+    try {
+      const r = await api(`/api/telegram/digest?hours=${document.getElementById('digest-hours').value}`);
+      box.textContent = r.text;
+      box.style.display = 'block';
+      status.textContent = '';
+    } catch (e) { status.textContent = t("str.125", { p0: e.message }); }
+  });
+  document.getElementById('digest-send')?.addEventListener('click', async () => {
+    const status = document.getElementById('digest-status');
+    try {
+      await api(`/api/telegram/digest/send?hours=${document.getElementById('digest-hours').value}`, { method: 'POST' });
+      status.textContent = tt("str.485");
+    } catch (e) { status.textContent = t("str.125", { p0: e.message }); }
   });
 
   // M26.7: selective ZIP export from the Recordings page.

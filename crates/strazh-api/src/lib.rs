@@ -772,6 +772,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
         .route("/api/version/assets", get(asset_version_handler))
+        .route("/api/telegram/digest", get(telegram_digest_handler))
+        .route("/api/telegram/digest/send", post(telegram_digest_send_handler))
         .route("/metrics", get(prometheus_handler))
         .route("/api/status/metrics", get(prometheus_handler))
         .route("/api/v2/status", get(version_handler))
@@ -1843,6 +1845,125 @@ async fn prometheus_handler(State(state): State<ApiState>) -> Response {
 
 async fn openapi_handler() -> Json<serde_json::Value> {
     Json(openapi_spec())
+}
+
+/// M26.8: build a daily/weekly Telegram digest from recorded events.
+#[derive(Debug, Deserialize)]
+struct DigestParams {
+    /// Lookback window in hours (1..=168).
+    #[serde(default = "default_digest_hours")]
+    hours: u64,
+}
+
+fn default_digest_hours() -> u64 {
+    24
+}
+
+fn build_digest_text(db_path: &std::path::Path, hours: u64) -> Result<String, ApiError> {
+    let db = RecordDb::open(db_path)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let rows = db.events(&EventsQuery {
+        after: Some(now - hours as f64 * 3600.0),
+        before: Some(now),
+        limit: Some(1000),
+        ..Default::default()
+    })?;
+    let mut persons: BTreeMap<String, usize> = BTreeMap::new();
+    let mut cameras: BTreeMap<String, usize> = BTreeMap::new();
+    for row in &rows {
+        *cameras.entry(row.camera.clone()).or_default() += 1;
+        if row.label == "person" {
+            let name = row
+                .sub_label
+                .as_deref()
+                .filter(|v| !v.is_empty() && *v != "unknown")
+                .unwrap_or("unknown");
+            *persons.entry(name.to_string()).or_default() += 1;
+        }
+    }
+    let mut text = format!("📊 Сводка Strazh за {} ч: {} событий\n", hours, rows.len());
+    text.push_str("\nКамеры:\n");
+    if cameras.is_empty() {
+        text.push_str("  нет событий\n");
+    } else {
+        for (camera, count) in cameras.iter().take(20) {
+            text.push_str(&format!("  {camera}: {count}\n"));
+        }
+    }
+    text.push_str("\nПерсоны:\n");
+    if persons.is_empty() {
+        text.push_str("  нет распознаваний\n");
+    } else {
+        for (person, count) in persons.iter().take(20) {
+            text.push_str(&format!("  {person}: {count}\n"));
+        }
+    }
+    Ok(text)
+}
+
+async fn telegram_digest_handler(
+    State(state): State<ApiState>,
+    Query(params): Query<DigestParams>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if !(1..=168).contains(&params.hours) {
+        return Err(ApiError::bad_request("hours must be in 1..=168"));
+    }
+    let db_path = events_db(&state)?;
+    let text = tokio::task::spawn_blocking(move || build_digest_text(&db_path, params.hours))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(
+        serde_json::json!({"success": true, "hours": params.hours, "text": text}),
+    ))
+}
+
+async fn telegram_digest_send_handler(
+    State(state): State<ApiState>,
+    Query(params): Query<DigestParams>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if !(1..=168).contains(&params.hours) {
+        return Err(ApiError::bad_request("hours must be in 1..=168"));
+    }
+    let cfg = state.config_snapshot();
+    let token = std::env::var("STRAZH_TELEGRAM_TOKEN")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            (!cfg.telegram.bot_token.is_empty() && !cfg.telegram.bot_token.starts_with("!env"))
+                .then(|| cfg.telegram.bot_token.clone())
+        })
+        .ok_or_else(|| ApiError::bad_request("STRAZH_TELEGRAM_TOKEN is not configured"))?;
+    let chat_id = cfg.telegram.chat_id.clone();
+    if chat_id.is_empty() {
+        return Err(ApiError::bad_request("telegram.chat_id is not configured"));
+    }
+    let db_path = events_db(&state)?;
+    let text = tokio::task::spawn_blocking(move || build_digest_text(&db_path, params.hours))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    let url = format!("https://api.telegram.org/bot{token}/sendMessage");
+    let payload = serde_json::json!({
+        "chat_id": chat_id,
+        "text": text,
+        "disable_web_page_preview": true,
+    })
+    .to_string();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        ureq::post(&url)
+            .timeout(std::time::Duration::from_secs(10))
+            .set("Content-Type", "application/json")
+            .send_string(&payload)
+            .map_err(|e| ApiError::internal(format!("telegram send failed: {e}")))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(
+        serde_json::json!({"success": true, "hours": params.hours, "sent": true}),
+    ))
 }
 
 /// M25.19: asset version for SW/UI cache-busting, derived from CARGO_PKG_VERSION.
