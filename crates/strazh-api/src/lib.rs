@@ -564,6 +564,7 @@ pub async fn auth_middleware(
     // must be public too so the login form can load before authentication.
     let path = request.uri().path();
     if path == "/api/version"
+        || path == "/api/version/assets"
         || path == "/metrics"
         || path == "/status"
         || path == "/"

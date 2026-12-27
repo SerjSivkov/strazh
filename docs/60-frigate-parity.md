@@ -153,7 +153,7 @@
 3. Новые фичи Frigate добавлять с датой коммита, например
    `TensorRT/CUDA blocking sync (2026-12-18)`.
 
-## Приоритетные пробелы (актуально на 0.8.0)
+## Приоритетные пробелы (актуально на 0.8.1)
 
 Выполненные этапы M16–M20 и M21/M23 (кроме отложенных) закрыты — см.
 [CHANGELOG.md](../CHANGELOG.md) и [TODO.md](../TODO.md). Осталось:
@@ -170,7 +170,7 @@
 ## Ссылки
 
 - [TODO.md](../TODO.md) — актуальный план (M21, M26, M27).
-- [CHANGELOG.md](../CHANGELOG.md) — история релизов 0.1–0.8.0.
+- [CHANGELOG.md](../CHANGELOG.md) — история релизов 0.1–0.8.1.
 - [docs/54-motion-bench.md](54-motion-bench.md)
 - [docs/48-face-bench.md](48-face-bench.md)
 - [docs/56-migration.md](56-migration.md)
