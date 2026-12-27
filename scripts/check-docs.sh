@@ -76,4 +76,24 @@ if [ -n "$BROKEN" ]; then
   exit 1
 fi
 
-echo "check-docs: OK (version $VERSION, docs $ACTUAL)"
+# M25.19: UI cache version and SW cache name must match Cargo.toml.
+CACHE="strazh-shell-v${VERSION//./-}"
+if ! grep -q "?v=${VERSION}" ui/index.html || ! grep -q "?v=${VERSION}" ui/sw.js; then
+  echo "check-docs: stale ?v= in ui/index.html or ui/sw.js (expected $VERSION); run scripts/sync-asset-version.sh" >&2
+  exit 1
+fi
+if ! grep -q "const CACHE = '${CACHE}';" ui/sw.js; then
+  echo "check-docs: ui/sw.js CACHE is stale (expected $CACHE); run scripts/sync-asset-version.sh" >&2
+  exit 1
+fi
+if ! grep -q "channel = \"1.96\"" rust-toolchain.toml || ! grep -q 'RUST_VERSION=1\.96' docker/Dockerfile; then
+  echo "check-docs: Rust toolchain mismatch (rust-toolchain.toml / docker/Dockerfile)" >&2
+  exit 1
+fi
+# During release preparation (CHECK_RELEASE_TAG=1) ensure the tag does not exist yet.
+if [ "${CHECK_RELEASE_TAG:-0}" = "1" ] && git rev-parse --verify "refs/tags/v${VERSION}" >/dev/null 2>&1; then
+  echo "check-docs: git tag v${VERSION} already exists; bump Cargo.toml version" >&2
+  exit 1
+fi
+
+echo "check-docs: OK (version $VERSION, docs $ACTUAL, cache $CACHE)"

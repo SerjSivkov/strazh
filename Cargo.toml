@@ -18,7 +18,7 @@ members = [
 [workspace.package]
 version = "0.7.1"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.80"  # toolchain pinned to 1.96 in rust-toolchain.toml
 license = "MIT"
 
 [workspace.dependencies]
