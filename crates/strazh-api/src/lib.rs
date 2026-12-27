@@ -3425,59 +3425,116 @@ async fn settings_export_handler(
     })))
 }
 
-/// Import user settings from a JSON document exported by `/api/settings/export` (M19.5).
+/// M26.4: typed schema for settings import; every key is validated strictly
+/// before anything is written to SQLite.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsImport {
+    #[serde(default)]
+    camera_order: Option<Vec<String>>,
+    #[serde(default)]
+    camera_names: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(default)]
+    camera_groups: Option<CameraGroups>,
+    #[serde(default)]
+    camera_state: Option<CameraState>,
+    #[serde(default)]
+    record_cameras: Option<Vec<String>>,
+    #[serde(default)]
+    retention: Option<RetentionPatch>,
+    #[serde(default)]
+    retention_cameras: Option<std::collections::BTreeMap<String, u32>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetentionPatch {
+    days: u32,
+    #[serde(default)]
+    max_bytes: Option<u64>,
+}
+
+const MAX_IMPORT_BYTES: usize = 2 * 1024 * 1024;
+
+/// Import user settings from a JSON document exported by `/api/settings/export` (M19.5, M26.4).
 async fn settings_import_handler(
     State(state): State<ApiState>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let settings = body
+    let raw = serde_json::to_vec(&body).map_err(|e| ApiError::internal(e.to_string()))?;
+    if raw.len() > MAX_IMPORT_BYTES {
+        return Err(ApiError::bad_request("settings import exceeds 2 MiB limit"));
+    }
+    let imported_count = body
         .get("settings")
         .and_then(|v| v.as_object())
-        .ok_or_else(|| ApiError::bad_request("settings object is required"))?;
-    let allowed = [
-        "camera_order",
-        "camera_names",
-        "camera_groups",
-        "camera_state",
-        "record_cameras",
-        "retention",
-        "retention_cameras",
-    ];
-    let mut entries: Vec<(String, String)> = Vec::new();
-    for (key, value) in settings {
-        if !allowed.contains(&key.as_str()) {
-            return Err(ApiError::bad_request(format!("unknown setting: {key}")));
-        }
-        let value_str =
-            serde_json::to_string(value).map_err(|e| ApiError::internal(e.to_string()))?;
-        entries.push((key.clone(), value_str));
+        .ok_or_else(|| ApiError::bad_request("settings object is required"))?
+        .len();
+    let import: SettingsImport = serde_json::from_value(body)
+        .map_err(|e| ApiError::bad_request(format!("invalid settings schema: {e}")))?;
+
+    // Collect and validate every camera reference before writing anything.
+    let mut cameras: Vec<String> = Vec::new();
+    if let Some(v) = &import.camera_order {
+        cameras.extend(v.iter().cloned());
     }
-    // Validate camera references before writing anything.
-    for (key, value) in &entries {
-        let cameras: Vec<String> = match key.as_str() {
-            "camera_names" | "camera_groups" => serde_json::from_str::<serde_json::Value>(value)
-                .ok()
-                .and_then(|v| v.get("camera_groups").or_else(|| v.get("names")).cloned())
-                .and_then(|v| v.as_object().map(|m| m.keys().cloned().collect()))
-                .unwrap_or_default(),
-            "camera_order" | "record_cameras" => {
-                serde_json::from_str::<Vec<String>>(value).unwrap_or_default()
+    if let Some(v) = &import.camera_names {
+        cameras.extend(v.keys().cloned());
+    }
+    if let Some(v) = &import.camera_groups {
+        cameras.extend(v.camera_groups.keys().cloned());
+        for group in &v.groups {
+            if group.trim().is_empty() || group.len() > 64 {
+                return Err(ApiError::bad_request("invalid camera group name"));
             }
-            "camera_state" => serde_json::from_str::<CameraState>(value)
-                .map(|s| {
-                    s.disabled
-                        .into_iter()
-                        .chain(s.deleted)
-                        .chain(s.record_disabled)
-                        .collect()
-                })
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        };
-        for camera in cameras {
-            ensure_camera(&state, &camera)?;
         }
     }
+    if let Some(v) = &import.camera_state {
+        cameras.extend(v.disabled.iter().cloned());
+        cameras.extend(v.deleted.iter().cloned());
+        cameras.extend(v.record_disabled.iter().cloned());
+        cameras.extend(v.detect_enabled.iter().cloned());
+        cameras.extend(v.detect_disabled.iter().cloned());
+    }
+    if let Some(v) = &import.record_cameras {
+        cameras.extend(v.iter().cloned());
+    }
+    if let Some(v) = &import.retention_cameras {
+        cameras.extend(v.keys().cloned());
+        if v.values().any(|days| *days > 3650) {
+            return Err(ApiError::bad_request("retention days out of range"));
+        }
+    }
+    for camera in &cameras {
+        ensure_camera(&state, camera)?;
+    }
+    if import.retention.as_ref().is_some_and(|r| r.days > 3650) {
+        return Err(ApiError::bad_request("retention days out of range"));
+    }
+
+    let mut entries: Vec<(String, String)> = Vec::new();
+    macro_rules! push {
+        ($field:ident) => {
+            if let Some(value) = &import.$field {
+                entries.push((
+                    stringify!($field).to_string(),
+                    serde_json::to_string(value).map_err(|e| ApiError::internal(e.to_string()))?,
+                ));
+            }
+        };
+    }
+    // Serialize retention in the shape expected by retention_settings_handler.
+    if let Some(r) = &import.retention {
+        let value = serde_json::json!({"days": r.days, "max_bytes": r.max_bytes});
+        entries.push(("retention".to_string(), value.to_string()));
+    }
+    push!(camera_order);
+    push!(camera_names);
+    push!(camera_groups);
+    push!(camera_state);
+    push!(record_cameras);
+    push!(retention_cameras);
+
     let db_path = events_db(&state)?;
     tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
         let db = RecordDb::open(&db_path)?;
@@ -3490,7 +3547,7 @@ async fn settings_import_handler(
     .map_err(|e| ApiError::internal(e.to_string()))??;
     state.reload_config_from_db().await?;
     Ok(Json(
-        serde_json::json!({"success": true, "imported": settings.len()}),
+        serde_json::json!({"success": true, "imported": imported_count}),
     ))
 }
 
@@ -7686,6 +7743,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn settings_import_rejects_unknown_and_invalid_types() {
+        let state = test_state();
+        let app = router(state);
+        for body in [
+            r#"{"settings":{"camera_order":"not-an-array"}}"#,
+            r#"{"settings":{"unknown_key":1}}"#,
+            r#"{"settings":{"retention":{"days":99999}}}"#,
+            r#"{"settings":{"camera_names":{"ghost":"Ghost"}}}"#,
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(Method::POST)
+                        .uri("/api/settings/import")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "body: {body}");
+        }
     }
 
     #[tokio::test]
