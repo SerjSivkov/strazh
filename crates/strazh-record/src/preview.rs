@@ -369,15 +369,26 @@ fn day_dirs(camera_dir: &Path, start: f64, end: f64) -> Vec<PathBuf> {
     dirs
 }
 
-/// Replace path separators so a camera name is safe as a directory.
+/// Replace path separators and dot-segments so a camera name is safe as a directory.
+/// M25.20: `.` and `..` would otherwise resolve outside the target directory.
 pub fn sanitize_camera(camera: &str) -> String {
-    camera
+    let cleaned: String = camera
         .chars()
         .map(|character| match character {
             '/' | '\\' | ':' | '\0' => '_',
             other => other,
         })
-        .collect()
+        .collect();
+    match cleaned.as_str() {
+        "." | ".." => "_".to_string(),
+        other => {
+            if other.starts_with("..") {
+                format!("_{}", other)
+            } else {
+                other.to_string()
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -527,5 +538,8 @@ mod tests {
     #[test]
     fn sanitizes_camera_names() {
         assert_eq!(sanitize_camera("a/b:c"), "a_b_c");
+        assert_eq!(sanitize_camera("."), "_");
+        assert_eq!(sanitize_camera(".."), "_");
+        assert_eq!(sanitize_camera("..hidden"), "_..hidden");
     }
 }

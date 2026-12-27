@@ -70,6 +70,7 @@ function destroyMultiHls() {
 }
 
 let csrfToken = '';
+let userRole = 'admin';  // M25.20: 'admin' | 'viewer'
 function apiHeaders(options) {
   const headers = { Accept: 'application/json', ...(options?.headers || {}) };
   const method = (options?.method || 'GET').toUpperCase();
@@ -407,6 +408,9 @@ async function renderDashboard() {
   };
 
   if (!isCurrentRender(generation)) return;
+  const isAdmin = sessionRole === 'admin';
+  userRole = sessionRole;
+  const adminAttr = isAdmin ? '' : ' data-admin="1" style="display:none"';
   app.innerHTML = `
     <section class="summary">
       <div><strong>${visible.length}</strong><span>${tt("str.308")}</span></div>
@@ -2436,11 +2440,13 @@ async function renderSystem() {
   let retentionCameras;
   let cameraNames = {};
   let camState = { record_disabled: [] };
+  let sessionRole = 'admin';
   try {
-    [stats, version, recSettings, retention, retentionCameras, cameraNames, camState] = await Promise.all([
+    [stats, version, recSettings, retention, retentionCameras, cameraNames, camState, sessionRole] = await Promise.all([
       api('/api/stats'), api('/api/version'), api('/api/settings/record-cameras'),
       api('/api/settings/retention'), api('/api/settings/retention/cameras'),
       getCameraNames(), getCameraState(),
+      fetch('/api/auth/session', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => d.role || 'admin'),
     ]);
   } catch (error) {
     app.innerHTML = errorHtml(error.message, tt("str.136"));
@@ -2551,13 +2557,13 @@ async function renderSystem() {
       <button type="button" class="settings-tab active" data-settings-tab="overview">${tt("str.324")}</button>
       <button type="button" class="settings-tab" data-settings-tab="recording">${tt("str.325")}</button>
       <button type="button" class="settings-tab" data-settings-tab="retention">${tt("str.186c")}</button>
-      <button type="button" class="settings-tab" data-settings-tab="users">${tt("str.326")}</button>
-      <button type="button" class="settings-tab" data-settings-tab="api">${tt("str.327")}</button>
+      <button type="button" class="settings-tab" data-settings-tab="users"${adminAttr}>${tt("str.326")}</button>
+      <button type="button" class="settings-tab" data-settings-tab="api"${adminAttr}>${tt("str.327")}</button>
     </div>
     <section class="panel" id="host-resources" data-settings-tab-body="overview">
       ${hostResourcesHtml(stats)}
     </section>
-    <section class="panel">
+    <section class="panel"${adminAttr}>
       <h3 class="section-title">${tt("str.381")}</h3>
       <div class="muted small" id="restart-status">${tt("str.382")}</div>
       <div class="row" style="margin-top:.6rem">
@@ -3594,8 +3600,10 @@ async function checkAuthSession() {
     authRequired = !!data.auth_required;
     authenticated = !!data.authenticated;
     csrfToken = data.csrf_token || '';
+    userRole = data.role || (data.authenticated ? 'admin' : '');
   } catch {
     authRequired = false;
+    userRole = 'admin';
     authenticated = true;
   }
   showLoginScreen(authRequired && !authenticated);
@@ -3628,6 +3636,7 @@ function initLoginForm() {
       }
       authenticated = true;
       csrfToken = data.csrf_token || '';
+      userRole = data.role || 'admin';
       document.getElementById('login-password').value = '';
       showLoginScreen(false);
       route();

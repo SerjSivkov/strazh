@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::DefaultBodyLimit;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::Next;
@@ -677,6 +678,34 @@ async fn config_sync_middleware(
     response
 }
 
+/// M25.20: baseline security headers for all HTTP responses.
+/// CSP allows inline styles/scripts used by the self-hosted SPA (no inline
+/// event handlers remain after M25.17).
+async fn security_headers_middleware(request: Request<axum::body::Body>, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+        ),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        "Permissions-Policy",
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    );
+    response
+}
+
 pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/", get(ui_index_handler))
@@ -727,6 +756,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/:camera/latest.jpg", get(latest_frame_handler))
         .route("/api/version", get(version_handler))
+        .route("/api/version/assets", get(asset_version_handler))
         .route("/metrics", get(prometheus_handler))
         .route("/api/v2/status", get(version_handler))
         .route("/api/openapi.json", get(openapi_handler))
@@ -883,6 +913,8 @@ pub fn router(state: ApiState) -> Router {
                 next.run(req).await
             },
         ))
+        .layer(axum::middleware::from_fn(security_headers_middleware))
+        .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .with_state(state)
 }
 
@@ -1794,6 +1826,13 @@ async fn prometheus_handler(State(state): State<ApiState>) -> Response {
 
 async fn openapi_handler() -> Json<serde_json::Value> {
     Json(openapi_spec())
+}
+
+/// M25.19: asset version for SW/UI cache-busting, derived from CARGO_PKG_VERSION.
+async fn asset_version_handler() -> Json<serde_json::Value> {
+    Json(
+        serde_json::json!({"version": VERSION, "cache": format!("strazh-shell-v{}", VERSION.replace('.', "-"))}),
+    )
 }
 
 async fn version_handler() -> Json<VersionResponse> {
@@ -5707,6 +5746,56 @@ mod tests {
         config.auth.password = "secret".into();
         config.auth.token = "tok".into();
         ApiState::new(config, yaml)
+    }
+
+    #[tokio::test]
+    async fn security_headers_present() {
+        let app = router(test_state());
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/version")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response
+            .headers()
+            .contains_key(header::CONTENT_SECURITY_POLICY));
+        assert_eq!(
+            response
+                .headers()
+                .get(header::X_CONTENT_TYPE_OPTIONS)
+                .unwrap(),
+            "nosniff"
+        );
+        assert_eq!(
+            response.headers().get(header::X_FRAME_OPTIONS).unwrap(),
+            "DENY"
+        );
+        assert_eq!(
+            response.headers().get(header::REFERRER_POLICY).unwrap(),
+            "strict-origin-when-cross-origin"
+        );
+    }
+
+    #[tokio::test]
+    async fn oversized_body_rejected() {
+        let app = router(test_state());
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(vec![b'x'; 17 * 1024 * 1024]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 
     #[tokio::test]
